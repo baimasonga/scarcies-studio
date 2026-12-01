@@ -8,9 +8,11 @@ import { Measurements, DEFAULT_MEASUREMENTS, Unit } from './measurements';
 import { KaftanParams, DEFAULT_KAFTAN, draftKaftan, KAFTAN_DRAFT_VERSION } from './kaftan';
 import { bounds, round } from './geometry';
 import { Pattern, sewingLoop } from './pattern';
+import { Alteration, Fitting, PieceFabric, effectiveGarment } from './layers';
 
 export const PROJECT_FORMAT = 'scarcies-studio-project';
-export const PROJECT_FORMAT_VERSION = 1;
+// v2 (canvas UI): alteration layers, per-piece fabric fill, named fittings, hidden motifs.
+export const PROJECT_FORMAT_VERSION = 2;
 export const APP_VERSION = '0.1.0';
 
 export interface Asset {
@@ -46,6 +48,8 @@ export interface Motif {
   y: number;
   widthMm: number;
   rotationDeg: number;
+  /** hidden in the layers panel: not drawn on the fabric or exports */
+  hidden?: boolean;
 }
 
 export interface Trim {
@@ -65,10 +69,15 @@ export interface Project {
   savedAt: string;
   template: { id: string; name: string; garment: 'kaftan'; draftVersion: number };
   client: { name: string; unit: Unit; measurements: Measurements };
+  /** the block (base layer); the pattern is drafted from block + visible alterations */
   garment: KaftanParams;
+  alterations: Alteration[];
   fabric: FabricSettings;
+  /** Fabric Fill: other fabrics on some pieces, keyed by piece ("front", "back", "sleeve") */
+  pieceFabrics: Record<string, PieceFabric>;
   motifs: Motif[];
   trims: Trim[];
+  fittings: Fitting[];
   avatar: { armAngleDeg: number };
   assets: Record<string, Asset>;
   patternSnapshot?: PatternSnapshot;
@@ -130,16 +139,34 @@ export function newProjectFromTemplate(t: Template, assets: Asset[], clientName 
     template: { id: t.id, name: t.name, garment: 'kaftan', draftVersion: KAFTAN_DRAFT_VERSION },
     client: { name: clientName, unit: 'cm', measurements: { ...DEFAULT_MEASUREMENTS } },
     garment: structuredClone(t.garment),
+    alterations: [],
     fabric: structuredClone(t.fabric),
+    pieceFabrics: {},
     motifs: structuredClone(t.motifs),
     trims: structuredClone(t.trims),
+    fittings: [],
     avatar: { armAngleDeg: 22 },
     assets: structuredClone(assetMap),
   };
 }
 
+/** The design actually drafted: block plus visible alteration layers. */
+export function designParams(p: Project): KaftanParams {
+  return effectiveGarment(p.garment, p.alterations);
+}
+
 export function draftProject(p: Project): Pattern {
-  return draftKaftan(p.client.measurements, p.garment);
+  return draftKaftan(p.client.measurements, designParams(p));
+}
+
+/** Fabric for one piece: the Fabric Fill choice for that piece, else the main fabric. */
+export function fabricFor(p: Project, pieceId: string): FabricSettings {
+  const f = p.pieceFabrics?.[pieceId.split('#')[0]];
+  return f ? { ...p.fabric, assetId: f.assetId, repeatWidthMm: f.repeatWidthMm } : p.fabric;
+}
+
+export function usedAssetIds(p: Project): string[] {
+  return [p.fabric.assetId, ...Object.values(p.pieceFabrics ?? {}).map((f) => f.assetId), ...p.motifs.map((m) => m.assetId), ...p.trims.map((t) => t.assetId)];
 }
 
 export function snapshot(pattern: Pattern): PatternSnapshot {
@@ -155,7 +182,7 @@ export function snapshot(pattern: Pattern): PatternSnapshot {
 
 /** Drop assets nobody references, add any referenced bundled asset that is missing. */
 export function collectAssets(p: Project, library: Asset[]): Record<string, Asset> {
-  const used = new Set([p.fabric.assetId, ...p.motifs.map((m) => m.assetId), ...p.trims.map((t) => t.assetId)]);
+  const used = new Set(usedAssetIds(p));
   const out: Record<string, Asset> = {};
   for (const id of used) {
     const a = p.assets[id] ?? library.find((x) => x.id === id);
@@ -195,7 +222,7 @@ export function parseProject(text: string): LoadResult {
     throw new Error(`Project format ${raw.formatVersion} is newer than this app supports (${PROJECT_FORMAT_VERSION}). Update Scarcies Studio.`);
   const warnings: string[] = [];
   const p = migrate(raw);
-  for (const id of [p.fabric.assetId, ...p.motifs.map((m) => m.assetId), ...p.trims.map((t) => t.assetId)])
+  for (const id of usedAssetIds(p))
     if (!p.assets[id]) warnings.push(`Asset ${id} is missing from the project file.`);
   if (p.patternSnapshot) {
     const now = snapshot(draftProject(p));
@@ -211,8 +238,12 @@ export function parseProject(text: string): LoadResult {
 }
 
 function migrate(raw: any): Project {
-  // Version 1 is the first format; future versions transform `raw` here step by step.
+  // Each version transforms `raw` step by step. v1 -> v2 adds empty layer data.
   const p = raw as Project;
+  p.alterations ??= [];
+  p.pieceFabrics ??= {};
+  p.fittings ??= [];
+  p.formatVersion = PROJECT_FORMAT_VERSION;
   p.garment = { ...DEFAULT_KAFTAN, ...p.garment };
   p.client.measurements = { ...DEFAULT_MEASUREMENTS, ...p.client.measurements };
   p.motifs ??= [];

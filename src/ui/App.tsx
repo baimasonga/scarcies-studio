@@ -1,14 +1,18 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BUNDLED_ASSETS } from '../assets/catalog';
-import { BUNDLED_TEMPLATES, Project, newProjectFromTemplate, draftProject, serializeProject, parseProject, Asset, Motif } from '../core/project';
-import { MEASUREMENT_INFO, Unit, toDisplay, fromDisplay, fmt, validateMeasurements, MeasurementKey } from '../core/measurements';
-import { KAFTAN_PARAM_INFO, KaftanParams } from '../core/kaftan';
+import { BUNDLED_TEMPLATES, Project, newProjectFromTemplate, draftProject, designParams, serializeProject, parseProject, Asset, Motif } from '../core/project';
+import { MEASUREMENT_INFO, Unit, fmt, validateMeasurements, MeasurementKey } from '../core/measurements';
+import { KAFTAN_PARAM_INFO, KaftanParams, draftKaftan } from '../core/kaftan';
 import { diagnose } from '../core/pattern';
+import { Alteration, History, historyStart, historyPush, historyGo, canUndo, canRedo, newId, mergeIntoBlock, PARAM_LABEL, SHORT_LABEL } from '../core/layers';
+import { ToolId, TOOLS, toolByKey, basePieceId } from '../core/tools';
 import { buildBody } from '../sim/body';
 import { buildClothMesh } from '../sim/clothMesh';
 import { FABRIC_PRESETS, initialPlacement, presetById, SimStats } from '../sim/solver';
 import { BakedPiece, bakePiece, loadAssetImages } from '../render/texture';
-import { PatternView } from './PatternView';
+import { CuttingMat, Selection, AlterDrag } from './Canvas';
+import { ToolRail, LayersPanel, HistoryPanel, ToolOptions } from './Panels';
+import { NumField, fmtSigned } from './fields';
 import { FittingRoom, FittingRoomHandle } from './FittingRoom';
 import { PrintDesk } from './PrintDesk';
 import { openImageFile, openText, saveBytes, isDesktop } from '../platform';
@@ -24,46 +28,17 @@ function useDebounced<T>(value: T, ms: number): T {
   return v;
 }
 
-function NumField({ label, mm, unit, onChange, min, max, step, help, testId, raw }: { label: string; mm: number; unit: Unit; onChange(mm: number): void; min?: number; max?: number; step?: number; help?: string; testId?: string; raw?: string }) {
-  const display = raw ? mm : toDisplay(mm, unit);
-  const [text, setText] = useState(display.toFixed(raw ? 0 : unit === 'cm' ? 1 : 2));
-  useEffect(() => setText(display.toFixed(raw ? 0 : unit === 'cm' ? 1 : 2)), [mm, unit]);
-  const commit = (s: string) => {
-    const val = Number(s);
-    if (!Number.isFinite(val)) return;
-    let out = raw ? val : fromDisplay(val, unit);
-    if (min !== undefined) out = Math.max(min, out);
-    if (max !== undefined) out = Math.min(max, out);
-    onChange(Math.round(out * 10) / 10);
-  };
-  return (
-    <label className="field">
-      <span className="field-label">
-        {label}
-        {help && (
-          <span className="help" title={help} aria-label={help}>
-            ?
-          </span>
-        )}
-      </span>
-      <span className="field-input">
-        <input
-          type="number"
-          value={text}
-          step={raw ? step ?? 1 : unit === 'cm' ? 0.5 : 0.25}
-          data-testid={testId}
-          onChange={(e) => setText(e.target.value)}
-          onBlur={(e) => commit(e.target.value)}
-          onKeyDown={(e) => e.key === 'Enter' && commit((e.target as HTMLInputElement).value)}
-        />
-        <em>{raw ?? unit}</em>
-      </span>
-    </label>
-  );
+/** Copy for a history step. Assets (possibly large photos) are shared, never edited in place. */
+function cloneProject(p: Project): Project {
+  const { assets, ...rest } = p;
+  return { ...structuredClone(rest), assets: { ...assets } } as Project;
 }
 
+const PIECE_NAMES: Record<string, string> = { front: 'Front', back: 'Back', sleeve: 'Sleeve' };
+
 export function App() {
-  const [project, setProject] = useState<Project>(() => newProjectFromTemplate(BUNDLED_TEMPLATES[0], BUNDLED_ASSETS, 'Sample client'));
+  const [history, setHistory] = useState<History<Project>>(() => historyStart(newProjectFromTemplate(BUNDLED_TEMPLATES[0], BUNDLED_ASSETS, 'Sample client'), 'New from Classic kaftan'));
+  const project = history.entries[history.index].state;
   const [path, setPath] = useState<string | null>(null);
   const [dirty, setDirty] = useState(false);
   const [tab, setTab] = useState<'studio' | 'print'>('studio');
@@ -71,24 +46,42 @@ export function App() {
   const [images, setImages] = useState<Map<string, HTMLImageElement>>(new Map());
   const [baked, setBaked] = useState<Map<string, BakedPiece>>(new Map());
   const [bakedUrls, setBakedUrls] = useState<Map<string, string>>(new Map());
-  const [selectedMotif, setSelectedMotif] = useState<string | null>(null);
+  const [selection, setSelection] = useState<Selection>({ kind: 'client' });
+  const [tool, setTool] = useState<ToolId>('reshape');
+  const [hiddenPieces, setHiddenPieces] = useState<Set<string>>(new Set());
+  const [fillAsset, setFillAsset] = useState<string>('fabric:indigo-resist');
+  const [stampAsset, setStampAsset] = useState<string>('motif:medallion');
+  const [stampWidth, setStampWidth] = useState(140);
+  const [showGhost, setShowGhost] = useState(true);
   const [paused, setPaused] = useState(false);
   const [simInfo, setSimInfo] = useState<{ s: SimStats; ms: number } | null>(null);
+  const [seamsOpen, setSeamsOpen] = useState(false);
   const fitting = useRef<FittingRoomHandle>(null);
   const unit = project.client.unit;
+  const f = (mm: number) => fmt(mm, unit);
+  const fs = (mm: number) => fmtSigned(mm, unit);
 
-  const update = useCallback((fn: (p: Project) => Project) => {
-    setProject((p) => fn(structuredClone(p)));
+  /** Every edit goes through here and becomes one History step (a drag with one key is one step). */
+  const update = useCallback((fn: (p: Project) => Project, label = 'Edit', key?: string) => {
+    setHistory((h) => historyPush(h, fn(cloneProject(h.entries[h.index].state)), label, key));
     setDirty(true);
   }, []);
+  const replaceProject = (p: Project, label: string) => {
+    setHistory(historyStart(p, label));
+    setSelection({ kind: 'client' });
+  };
+  const undo = () => canUndo(history) && (setHistory((h) => historyGo(h, h.index - 1)), setDirty(true));
+  const redo = () => canRedo(history) && (setHistory((h) => historyGo(h, h.index + 1)), setDirty(true));
 
-  // drafting is instant; the 3D re-drape waits for typing to pause
-  const pattern = useMemo(() => draftProject(project), [project.client.measurements, project.garment]);
+  // the drafted pattern is block + visible alterations; drafting is instant
+  const design = useMemo(() => designParams(project), [project.garment, project.alterations]);
+  const pattern = useMemo(() => draftProject(project), [project.client.measurements, project.garment, project.alterations]);
+  const ghost = useMemo(() => (showGhost && project.alterations.some((a) => a.visible) ? draftKaftan(project.client.measurements, project.garment) : null), [showGhost, project.client.measurements, project.garment, project.alterations]);
   const diagnostics = useMemo(() => diagnose(pattern), [pattern]);
-  // debounce on a value key: objects are recreated every render
-  const simKey = useDebounced(JSON.stringify({ m: project.client.measurements, g: project.garment, a: project.avatar.armAngleDeg }), 350);
-  const simInputs = useMemo(() => JSON.parse(simKey) as { m: Project['client']['measurements']; g: Project['garment']; a: number }, [simKey]);
-  const simPattern = useMemo(() => draftProject({ ...project, client: { ...project.client, measurements: simInputs.m }, garment: simInputs.g }), [simInputs]);
+  // the 3D re-drape waits for typing or dragging to pause; debounce on a value key, objects are recreated every render
+  const simKey = useDebounced(JSON.stringify({ m: project.client.measurements, g: design, a: project.avatar.armAngleDeg }), 350);
+  const simInputs = useMemo(() => JSON.parse(simKey) as { m: Project['client']['measurements']; g: KaftanParams; a: number }, [simKey]);
+  const simPattern = useMemo(() => draftKaftan(simInputs.m, simInputs.g), [simInputs]);
   const body = useMemo(() => buildBody(simInputs.m, simInputs.a), [simInputs]);
   const mesh = useMemo(() => buildClothMesh(simPattern, 30), [simPattern]);
   const initial = useMemo(() => initialPlacement(simPattern, mesh, body), [mesh, body]);
@@ -116,12 +109,14 @@ export function App() {
     }, 120);
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pattern, project.fabric, project.motifs, project.trims, images]);
+  }, [pattern, project.fabric, project.pieceFabrics, project.motifs, project.trims, images]);
 
   const projectRef = useRef(project);
   projectRef.current = project;
   const patternRef = useRef(pattern);
   patternRef.current = pattern;
+  const selectionRef = useRef(selection);
+  selectionRef.current = selection;
 
   // ---------- file actions ----------
   const saveProject = async (as: boolean) => {
@@ -141,19 +136,19 @@ export function App() {
 
   const loadText = (text: string, name: string, p: string | null) => {
     const { project: loaded, warnings } = parseProject(text);
-    setProject(loaded);
+    replaceProject(loaded, `Opened ${name}`);
     setPath(p);
     setDirty(false);
     setNotice(warnings.length ? { kind: 'warn', text: `Opened ${name} with warnings: ${warnings.join(' ')}` } : { kind: 'info', text: `Opened ${name}` });
   };
 
   const openProject = async () => {
-    const f = await openText(PROJECT_FILTER);
-    if (!f) return;
+    const file = await openText(PROJECT_FILTER);
+    if (!file) return;
     try {
-      loadText(f.text, f.name, f.path);
+      loadText(file.text, file.name, file.path);
     } catch (e) {
-      const readBackup = f.readBackup;
+      const readBackup = file.readBackup;
       setNotice({
         kind: 'error',
         text: `${(e as Error).message}`,
@@ -162,7 +157,7 @@ export function App() {
               label: 'Open last good save (.bak)',
               run: async () => {
                 try {
-                  loadText(await readBackup(), `${f.name}.bak`, null);
+                  loadText(await readBackup(), `${file.name}.bak`, null);
                 } catch (err) {
                   setNotice({ kind: 'error', text: `Backup could not be opened: ${(err as Error).message}` });
                 }
@@ -175,43 +170,196 @@ export function App() {
 
   const newProject = (templateId: string) => {
     const t = BUNDLED_TEMPLATES.find((x) => x.id === templateId)!;
-    setProject(newProjectFromTemplate(t, BUNDLED_ASSETS, 'New client'));
+    replaceProject(newProjectFromTemplate(t, BUNDLED_ASSETS, 'New client'), `New from ${t.name}`);
     setPath(null);
     setDirty(false);
     setNotice({ kind: 'info', text: `New project from "${t.name}". The template itself is never changed.` });
   };
 
   const importFabric = async () => {
-    const f = await openImageFile();
-    if (!f) return;
+    const file = await openImageFile();
+    if (!file) return;
     const img = new Image();
-    img.src = f.dataUrl;
+    img.src = file.dataUrl;
     await img.decode();
     const asset: Asset = {
       id: `fabric:import-${Date.now()}`,
-      name: f.name,
+      name: file.name,
       kind: 'fabric',
-      mime: f.dataUrl.slice(5, f.dataUrl.indexOf(';')),
-      dataUrl: f.dataUrl,
+      mime: file.dataUrl.slice(5, file.dataUrl.indexOf(';')),
+      dataUrl: file.dataUrl,
       widthPx: img.naturalWidth,
       heightPx: img.naturalHeight,
-      origin: `Imported by user from ${f.name}`,
+      origin: `Imported by user from ${file.name}`,
       license: 'Provided by the user',
     };
     update((p) => {
       p.assets[asset.id] = asset;
-      p.fabric.assetId = asset.id;
+      if (tool !== 'fill') p.fabric.assetId = asset.id;
       return p;
-    });
+    }, `Imported ${file.name}`);
+    setFillAsset(asset.id);
     setNotice({ kind: 'info', text: 'Fabric imported. Set "Repeat width" to the real width of one repeat of the photo, measured on the fabric.' });
   };
+
+  // ---------- canvas tool actions ----------
+  const dragTarget = useRef<{ dragId: string; layerId: string; base: number; isNew: boolean; startEffective: number } | null>(null);
+
+  const onAlter = (a: AlterDrag) => {
+    const cur = projectRef.current;
+    let t = dragTarget.current;
+    if (!t || t.dragId !== a.dragId) {
+      // refine the selected alteration if it already changes this measurement; otherwise start a new layer
+      const sel = selectionRef.current;
+      const selAlt = sel.kind === 'alteration' ? cur.alterations.find((x) => x.id === sel.id && x.deltas[a.param] !== undefined) : undefined;
+      t = dragTarget.current = { dragId: a.dragId, layerId: selAlt?.id ?? newId('alt'), base: selAlt?.deltas[a.param] ?? 0, isNew: !selAlt, startEffective: designParams(cur)[a.param] };
+    }
+    const target = t;
+    const delta = a.value !== undefined ? target.base + (a.value - target.startEffective) : target.base + (a.delta ?? 0);
+    const exists = cur.alterations.some((x) => x.id === target.layerId);
+    if (!exists && Math.abs(delta) < 0.5) return;
+    update(
+      (p) => {
+        let layer = p.alterations.find((x) => x.id === target.layerId);
+        if (!layer) {
+          layer = { id: target.layerId, name: a.name, visible: true, tool: a.tool, deltas: {} };
+          p.alterations.push(layer);
+        }
+        layer.visible = true;
+        layer.deltas[a.param] = delta;
+        return p;
+      },
+      a.name,
+      a.dragId,
+    );
+  };
+
+  const onAlterEnd = (dragId: string) => {
+    const t = dragTarget.current;
+    if (!t || t.dragId !== dragId) return;
+    dragTarget.current = null;
+    // the layer may not exist yet in this render; select it on the next tick
+    setTimeout(() => {
+      const layer = projectRef.current.alterations.find((x) => x.id === t.layerId);
+      if (!layer) return;
+      if (t.isNew && Object.values(layer.deltas).every((d) => Math.abs(d ?? 0) < 0.5)) {
+        update((p) => ((p.alterations = p.alterations.filter((x) => x.id !== t.layerId)), p), 'Removed empty alteration', dragId);
+        return;
+      }
+      setSelection({ kind: 'alteration', id: t.layerId });
+    }, 0);
+  };
+
+  const fabricAssets = [...BUNDLED_ASSETS.filter((a) => a.kind === 'fabric'), ...Object.values(project.assets).filter((a) => a.kind === 'fabric' && !BUNDLED_ASSETS.some((b) => b.id === a.id))];
+  const motifAssets = BUNDLED_ASSETS.filter((a) => a.kind === 'motif');
+
+  const onFill = (pieceId: string, reset: boolean) => {
+    const base = basePieceId(pieceId);
+    const asset = fabricAssets.find((a) => a.id === fillAsset);
+    if (!asset && !reset) return;
+    update((p) => {
+      if (reset || asset!.id === p.fabric.assetId) delete p.pieceFabrics[base];
+      else {
+        p.assets[asset!.id] = asset!;
+        p.pieceFabrics[base] = { assetId: asset!.id, repeatWidthMm: p.pieceFabrics[base]?.repeatWidthMm ?? p.fabric.repeatWidthMm };
+      }
+      return p;
+    }, reset ? `Fabric Fill: ${PIECE_NAMES[base]} back to main fabric` : `Fabric Fill: ${PIECE_NAMES[base]} in ${asset!.name}`);
+    setSelection({ kind: 'piece', id: base });
+  };
+
+  const onStamp = (pieceId: string, at: { x: number; y: number }) => {
+    const asset = motifAssets.find((a) => a.id === stampAsset);
+    if (!asset) return;
+    const id = newId('m');
+    update((p) => {
+      p.assets[asset.id] = asset;
+      p.motifs.push({ id, assetId: asset.id, pieceId: basePieceId(pieceId), x: at.x, y: at.y, widthMm: stampWidth, rotationDeg: 0 });
+      return p;
+    }, `Motif Stamp: ${asset.name} on ${PIECE_NAMES[basePieceId(pieceId)]}`);
+    setSelection({ kind: 'motif', id });
+  };
+
+  const setMotif = (id: string, fn: (m: Motif) => void, label = 'Motif changed', key?: string) =>
+    update(
+      (p) => {
+        const m = p.motifs.find((x) => x.id === id);
+        if (m) fn(m);
+        return p;
+      },
+      label,
+      key,
+    );
+
+  const setAlteration = (id: string, fn: (a: Alteration) => void, label: string, key?: string) =>
+    update(
+      (p) => {
+        const a = p.alterations.find((x) => x.id === id);
+        if (a) fn(a);
+        return p;
+      },
+      label,
+      key,
+    );
+
+  const newAlteration = () => {
+    const id = newId('alt');
+    update((p) => {
+      p.alterations.push({ id, name: `Alteration ${p.alterations.length + 1}`, visible: true, tool: 'manual', deltas: { length: 0 } });
+      return p;
+    }, 'New alteration layer');
+    setSelection({ kind: 'alteration', id });
+  };
+
+  const deleteSelected = () => {
+    const s = selectionRef.current;
+    if (s.kind === 'alteration') {
+      update((p) => ((p.alterations = p.alterations.filter((x) => x.id !== s.id)), p), 'Deleted alteration');
+      setSelection({ kind: 'block' });
+    } else if (s.kind === 'motif') {
+      update((p) => ((p.motifs = p.motifs.filter((x) => x.id !== s.id)), p), 'Deleted motif');
+      setSelection({ kind: 'fabric' });
+    } else if (s.kind === 'trim') {
+      update((p) => ((p.trims = p.trims.filter((x) => x.id !== s.id)), p), 'Removed trim');
+      setSelection({ kind: 'fabric' });
+    }
+  };
+
+  // ---------- keyboard: tools, undo/redo, save ----------
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement;
+      const typing = t && (t.tagName === 'INPUT' || t.tagName === 'SELECT' || t.tagName === 'TEXTAREA');
+      const mod = e.ctrlKey || e.metaKey;
+      if (mod && e.key.toLowerCase() === 's') {
+        e.preventDefault();
+        saveProject(e.shiftKey);
+        return;
+      }
+      if (typing || tab !== 'studio') return;
+      if (mod && e.key.toLowerCase() === 'z') {
+        e.preventDefault();
+        e.shiftKey ? redo() : undo();
+      } else if (mod && e.key.toLowerCase() === 'y') {
+        e.preventDefault();
+        redo();
+      } else if (!mod && !e.altKey && (e.key === 'Delete' || e.key === 'Backspace')) {
+        deleteSelected();
+      } else if (!mod && !e.altKey) {
+        const tl = toolByKey(e.key);
+        if (tl) setTool(tl.id);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  });
 
   // test and automation hook (used by the end-to-end checks)
   useEffect(() => {
     (window as any).__scarcies = {
       getProject: () => projectRef.current,
       getPattern: () => patternRef.current,
-      setProject: (fn: (p: Project) => Project) => update(fn),
+      setProject: (fn: (p: Project) => Project) => update(fn, 'Scripted edit'),
       loadProjectText: (text: string) => loadText(text, 'test', null),
       serialize: () => serializeProject(projectRef.current, BUNDLED_ASSETS),
       simStats: () => fitting.current?.stats() ?? null,
@@ -227,6 +375,7 @@ export function App() {
         const v = fitting.current!.renderViews(w, h);
         return { front: v.front.toDataURL('image/png'), side: v.side.toDataURL('image/png'), back: v.back.toDataURL('image/png') };
       },
+      history: () => ({ index: history.index, labels: history.entries.map((e) => e.label) }),
     };
   });
 
@@ -234,14 +383,333 @@ export function App() {
     document.title = `${dirty ? '* ' : ''}${project.name} - Scarcies Studio`;
   }, [project.name, dirty]);
 
-  const motifAssets = BUNDLED_ASSETS.filter((a) => a.kind === 'motif');
-  const fabricAssets = [...BUNDLED_ASSETS.filter((a) => a.kind === 'fabric'), ...Object.values(project.assets).filter((a) => a.kind === 'fabric' && !BUNDLED_ASSETS.some((b) => b.id === a.id))];
   const mProblems = validateMeasurements(project.client.measurements);
-  const setMotif = (id: string, fn: (m: Motif) => void) =>
-    update((p) => {
-      const m = p.motifs.find((x) => x.id === id);
-      if (m) fn(m);
-      return p;
+  const toolInfo = TOOLS.find((t) => t.id === tool)!;
+
+  // ---------- inspector (properties of the selected layer) ----------
+  const inspector = () => {
+    const s = selection;
+    if (s.kind === 'client')
+      return (
+        <>
+          <h2>Client measurements</h2>
+          <p className="sub">The body. Design changes never alter these.</p>
+          <label className="field">
+            <span className="field-label">Client name</span>
+            <input value={project.client.name} onChange={(e) => update((p) => ((p.client.name = e.target.value), p), 'Client name', 'client-name')} />
+          </label>
+          <div className="seg" role="group" aria-label="Units">
+            {(['cm', 'in'] as Unit[]).map((u) => (
+              <button key={u} className={unit === u ? 'on' : ''} onClick={() => update((p) => ((p.client.unit = u), p), `Units: ${u}`)}>
+                {u === 'cm' ? 'Centimetres' : 'Inches'}
+              </button>
+            ))}
+          </div>
+          {MEASUREMENT_INFO.map((info) => (
+            <NumField
+              key={info.key}
+              label={info.label}
+              mm={project.client.measurements[info.key]}
+              unit={unit}
+              min={info.min}
+              max={info.max}
+              help={`${info.how}\n\nAvatar: ${info.avatarUse}`}
+              testId={`m-${info.key}`}
+              onChange={(mm) => update((p) => ((p.client.measurements[info.key as MeasurementKey] = mm), p), `${info.label} ${f(mm)}`)}
+            />
+          ))}
+          {mProblems.map((x) => (
+            <p className="warn" key={x}>
+              {x}
+            </p>
+          ))}
+          <details>
+            <summary>How to measure</summary>
+            <ul className="howto">
+              {MEASUREMENT_INFO.map((i) => (
+                <li key={i.key}>
+                  <b>{i.label}.</b> {i.how}
+                </li>
+              ))}
+            </ul>
+          </details>
+        </>
+      );
+    if (s.kind === 'block')
+      return (
+        <>
+          <h2>Kaftan block</h2>
+          <p className="sub">
+            The base layer, from template "{project.template.name}". Alteration layers add to it; values with alterations are shown in brackets.
+          </p>
+          {(['design', 'ease', 'allowance'] as const).map((group) => (
+            <div key={group}>
+              <h3>{group === 'design' ? 'Design' : group === 'ease' ? 'Ease (added to the body)' : 'Seam allowances (outside sewing line)'}</h3>
+              {KAFTAN_PARAM_INFO.filter((i) => i.group === group).map((info) => (
+                <NumField
+                  key={info.key}
+                  label={design[info.key] !== project.garment[info.key] ? `${info.label} [${f(design[info.key])}]` : info.label}
+                  mm={project.garment[info.key]}
+                  unit={unit}
+                  min={info.min}
+                  max={info.max}
+                  help={info.note}
+                  testId={`g-${info.key}`}
+                  onChange={(mm) => update((p) => ((p.garment[info.key as keyof KaftanParams] = mm), p), `Block: ${SHORT_LABEL[info.key] ?? info.label} ${f(mm)}`)}
+                />
+              ))}
+            </div>
+          ))}
+          <Dims />
+        </>
+      );
+    if (s.kind === 'fabric') {
+      const asset = project.assets[project.fabric.assetId];
+      return (
+        <>
+          <h2>Main fabric</h2>
+          <p className="sub">Every piece is cut from this unless Fabric Fill gave it another.</p>
+          <label className="field">
+            <span className="field-label">Print</span>
+            <select
+              value={project.fabric.assetId}
+              onChange={(e) =>
+                update((p) => {
+                  const a = fabricAssets.find((x) => x.id === e.target.value)!;
+                  p.assets[a.id] = a;
+                  p.fabric.assetId = a.id;
+                  return p;
+                }, 'Main fabric changed')
+              }
+            >
+              {fabricAssets.map((a) => (
+                <option key={a.id} value={a.id}>
+                  {a.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <button className="wide" onClick={importFabric}>
+            Import fabric photo…
+          </button>
+          <NumField label="Repeat width (real)" mm={project.fabric.repeatWidthMm} unit={unit} min={10} max={2000} help="Measure one full repeat of the print across the fabric. The photo is scaled so one image width equals this." testId="f-repeat" onChange={(mm) => update((p) => ((p.fabric.repeatWidthMm = mm), p), `Repeat width ${f(mm)}`)} />
+          <p className="sub">Repeat height {f((project.fabric.repeatWidthMm * (asset?.heightPx ?? 1)) / (asset?.widthPx ?? 1))} (from photo proportions)</p>
+          <div className="seg" role="group" aria-label="Print direction">
+            {(['warp', 'weft'] as const).map((d) => (
+              <button key={d} className={project.fabric.direction === d ? 'on' : ''} onClick={() => update((p) => ((p.fabric.direction = d), p), d === 'warp' ? 'Print along grain' : 'Print across grain')}>
+                {d === 'warp' ? 'Along grain' : 'Across grain'}
+              </button>
+            ))}
+          </div>
+          <NumField label="Rotation" mm={project.fabric.rotationDeg} unit={unit} raw="deg" min={-180} max={180} onChange={(n) => update((p) => ((p.fabric.rotationDeg = n), p), 'Print rotation')} />
+          <NumField label="Offset across" mm={project.fabric.offsetXMm} unit={unit} min={-2000} max={2000} onChange={(n) => update((p) => ((p.fabric.offsetXMm = n), p), 'Print offset')} />
+          <NumField label="Offset down" mm={project.fabric.offsetYMm} unit={unit} min={-2000} max={2000} onChange={(n) => update((p) => ((p.fabric.offsetYMm = n), p), 'Print offset')} />
+          <label className="field">
+            <span className="field-label">Drape (fabric type)</span>
+            <select value={project.fabric.presetId} data-testid="f-preset" onChange={(e) => update((p) => ((p.fabric.presetId = e.target.value), p), `Drape: ${e.target.value}`)}>
+              {FABRIC_PRESETS.map((x) => (
+                <option key={x.id} value={x.id}>
+                  {x.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          <p className="sub">{fabricPhysics.note} Approximated: weight, bending stiffness, stretch resistance, friction. Not modelled: warp/weft differences, shear, fabric thickness.</p>
+          <h3>Trims</h3>
+          {['front', 'back'].map((pid) => {
+            const on = project.trims.some((t) => t.pieceId === pid && t.edgeId === 'neckline');
+            return (
+              <label key={pid} className="check">
+                <input
+                  type="checkbox"
+                  checked={on}
+                  onChange={() =>
+                    update((p) => {
+                      const braid = BUNDLED_ASSETS.find((a) => a.id === 'trim:gold-braid')!;
+                      if (on) p.trims = p.trims.filter((t) => !(t.pieceId === pid && t.edgeId === 'neckline'));
+                      else {
+                        p.assets[braid.id] = braid;
+                        p.trims.push({ id: newId('t'), assetId: braid.id, pieceId: pid, edgeId: 'neckline', widthMm: 25 });
+                      }
+                      return p;
+                    }, `${on ? 'Removed' : 'Added'} gold braid on ${pid} neckline`)
+                  }
+                />
+                Gold braid on {pid} neckline
+              </label>
+            );
+          })}
+        </>
+      );
+    }
+    if (s.kind === 'piece') {
+      const piece = pattern.pieces.find((x) => basePieceId(x.id) === s.id)!;
+      const fill = project.pieceFabrics[s.id];
+      return (
+        <>
+          <h2>{PIECE_NAMES[s.id]}</h2>
+          <p className="sub">
+            Cut {s.id === 'sleeve' ? '2 (a mirrored pair)' : '1'} · {piece.edges.length} edges · {piece.notches.length} notches
+          </p>
+          <label className="check">
+            <input type="checkbox" checked={!hiddenPieces.has(s.id)} onChange={() => togglePiece(s.id)} /> Show on the cutting mat
+          </label>
+          <h3>Fabric</h3>
+          {fill ? (
+            <>
+              <p>
+                Cut from <b>{project.assets[fill.assetId]?.name ?? fill.assetId}</b> (Fabric Fill).
+              </p>
+              <NumField label="Repeat width (real)" mm={fill.repeatWidthMm} unit={unit} min={10} max={2000} onChange={(mm) => update((p) => ((p.pieceFabrics[s.id].repeatWidthMm = mm), p), `${PIECE_NAMES[s.id]} repeat width ${f(mm)}`)} />
+              <button onClick={() => onFill(s.id, true)}>Use the main fabric</button>
+            </>
+          ) : (
+            <p className="sub">Main fabric. Pick Fabric Fill (F) and click this piece to cut it from another fabric.</p>
+          )}
+          <h3>Seams on this piece</h3>
+          <ul className="seams">
+            {diagnostics.seams
+              .filter((x) => pattern.seams.find((sm) => sm.id === x.seamId && (basePieceId(sm.a.piece) === s.id || basePieceId(sm.b.piece) === s.id)))
+              .map((x) => (
+                <li key={x.seamId} className={x.ok ? '' : 'bad'}>
+                  {x.name}: {f(x.lengthA)} / {f(x.lengthB)}
+                </li>
+              ))}
+          </ul>
+        </>
+      );
+    }
+    if (s.kind === 'alteration') {
+      const a = project.alterations.find((x) => x.id === s.id);
+      if (!a) return <p className="sub">This alteration was removed.</p>;
+      const keys = Object.keys(a.deltas) as (keyof KaftanParams)[];
+      const unused = KAFTAN_PARAM_INFO.filter((i) => !keys.includes(i.key) && i.group !== 'allowance');
+      return (
+        <>
+          <h2>Alteration layer</h2>
+          <p className="sub">An adjustment on top of the block. Hide it to compare, merge it into the block to keep it, or delete it.</p>
+          <label className="field">
+            <span className="field-label">Name</span>
+            <input value={a.name} onChange={(e) => setAlteration(a.id, (x) => (x.name = e.target.value), 'Renamed alteration', `name-${a.id}`)} data-testid="alt-name" />
+          </label>
+          <label className="check">
+            <input type="checkbox" checked={a.visible} onChange={() => toggleAlteration(a.id)} /> Visible (applied to the pattern)
+          </label>
+          <h3>Changes</h3>
+          {keys.map((k) => (
+            <div key={k} className="delta">
+              <NumField
+                label={SHORT_LABEL[k] ?? PARAM_LABEL[k]}
+                mm={a.deltas[k] ?? 0}
+                unit={unit}
+                signed
+                testId={`alt-${k}`}
+                onChange={(mm) => setAlteration(a.id, (x) => (x.deltas[k] = mm), `${a.name}: ${SHORT_LABEL[k] ?? k} ${fs(mm)}`)}
+              />
+              <span className="sub">
+                block {f(project.garment[k])} → {f(design[k])}
+              </span>
+            </div>
+          ))}
+          {unused.length > 0 && (
+            <select
+              value=""
+              aria-label="Add a change"
+              onChange={(e) => {
+                const k = e.target.value as keyof KaftanParams;
+                if (k) setAlteration(a.id, (x) => (x.deltas[k] = 0), `${a.name}: added ${SHORT_LABEL[k] ?? k}`);
+              }}
+            >
+              <option value="">Add a change…</option>
+              {unused.map((i) => (
+                <option key={i.key} value={i.key}>
+                  {i.label}
+                </option>
+              ))}
+            </select>
+          )}
+          <div className="row">
+            <button
+              onClick={() => {
+                update((p) => {
+                  const layer = p.alterations.find((x) => x.id === a.id)!;
+                  p.garment = mergeIntoBlock(p.garment, layer);
+                  p.alterations = p.alterations.filter((x) => x.id !== a.id);
+                  return p;
+                }, `Merged "${a.name}" into the block`);
+                setSelection({ kind: 'block' });
+              }}
+              data-testid="merge-alteration"
+              title="Like Merge Down: the change becomes part of the block"
+            >
+              Merge into block
+            </button>
+            <button onClick={deleteSelected}>Delete layer</button>
+          </div>
+          <Dims />
+        </>
+      );
+    }
+    if (s.kind === 'motif') {
+      const m = project.motifs.find((x) => x.id === s.id);
+      if (!m) return <p className="sub">This motif was removed.</p>;
+      return (
+        <>
+          <h2>{project.assets[m.assetId]?.name ?? m.assetId}</h2>
+          <p className="sub">Motif on the {m.pieceId}. Drag its dashed circle with Reshape (V) to move it.</p>
+          <label className="check">
+            <input type="checkbox" checked={!m.hidden} onChange={() => setMotif(m.id, (x) => (x.hidden = !x.hidden), m.hidden ? 'Showed motif' : 'Hid motif')} /> Visible
+          </label>
+          <NumField label="Across from centre" mm={m.x} unit={unit} min={-600} max={600} testId={`motif-x-${m.id}`} onChange={(n) => setMotif(m.id, (x) => (x.x = n), 'Motif moved')} />
+          <NumField label="Down from shoulder" mm={m.y} unit={unit} min={-100} max={1800} testId={`motif-y-${m.id}`} onChange={(n) => setMotif(m.id, (x) => (x.y = n), 'Motif moved')} />
+          <NumField label="Width" mm={m.widthMm} unit={unit} min={10} max={800} onChange={(n) => setMotif(m.id, (x) => (x.widthMm = n), 'Motif resized')} />
+          <NumField label="Rotation" mm={m.rotationDeg} unit={unit} raw="deg" min={-180} max={180} onChange={(n) => setMotif(m.id, (x) => (x.rotationDeg = n), 'Motif rotated')} />
+          <button onClick={deleteSelected}>Delete motif</button>
+        </>
+      );
+    }
+    const t = project.trims.find((x) => x.id === s.id);
+    if (!t) return <p className="sub">This trim was removed.</p>;
+    return (
+      <>
+        <h2>{project.assets[t.assetId]?.name ?? t.assetId}</h2>
+        <p className="sub">
+          Trim along the {t.pieceId} {t.edgeId}.
+        </p>
+        <NumField label="Width" mm={t.widthMm} unit={unit} min={5} max={120} onChange={(n) => update((p) => ((p.trims.find((x) => x.id === t.id)!.widthMm = n), p), 'Trim width')} />
+        <button onClick={deleteSelected}>Remove trim</button>
+      </>
+    );
+  };
+
+  function Dims() {
+    return (
+      <div className="dims">
+        <div>
+          Finished length <b data-testid="dim-length">{f(pattern.dimensions.length)}</b>
+        </div>
+        <div>
+          Finished chest <b data-testid="dim-chest">{f(pattern.dimensions.finishedChest)}</b>
+        </div>
+        <div>
+          Neck opening <b>{f(pattern.dimensions.neckOpeningPerimeter)}</b>
+        </div>
+        <div>
+          Side slit <b>{f(pattern.dimensions.sideSlit)}</b>
+        </div>
+      </div>
+    );
+  }
+
+  const toggleAlteration = (id: string) => {
+    const a = project.alterations.find((x) => x.id === id);
+    if (a) setAlteration(id, (x) => (x.visible = !x.visible), `${a.visible ? 'Hid' : 'Showed'} "${a.name}"`);
+  };
+  const togglePiece = (id: string) =>
+    setHiddenPieces((h) => {
+      const n = new Set(h);
+      n.has(id) ? n.delete(id) : n.add(id);
+      return n;
     });
 
   return (
@@ -253,8 +721,14 @@ export function App() {
           </span>
           Scarcies Studio
         </div>
-        <input className="project-name" value={project.name} onChange={(e) => update((p) => ({ ...p, name: e.target.value }))} aria-label="Project name" />
+        <input className="project-name" value={project.name} onChange={(e) => update((p) => ({ ...p, name: e.target.value }), 'Project name', 'project-name')} aria-label="Project name" />
         {dirty && <span className="dirty">unsaved</span>}
+        <button onClick={undo} disabled={!canUndo(history)} title="Undo (Ctrl+Z)" aria-label="Undo">
+          ↶
+        </button>
+        <button onClick={redo} disabled={!canRedo(history)} title="Redo (Ctrl+Y)" aria-label="Redo">
+          ↷
+        </button>
         <div className="spacer" />
         <select aria-label="New from template" value="" onChange={(e) => e.target.value && newProject(e.target.value)}>
           <option value="">New from template…</option>
@@ -265,7 +739,7 @@ export function App() {
           ))}
         </select>
         <button onClick={openProject}>Open…</button>
-        <button onClick={() => saveProject(false)} data-testid="save">
+        <button onClick={() => saveProject(false)} data-testid="save" title="Save (Ctrl+S)">
           Save
         </button>
         <button onClick={() => saveProject(true)}>Save as…</button>
@@ -287,236 +761,133 @@ export function App() {
           </button>
         </div>
       )}
-      <main className={`workspace ${tab === 'print' ? 'hidden' : ''}`}>
-        <aside className="panel">
-          <section>
-            <h2>Client</h2>
-            <label className="field">
-              <span className="field-label">Name</span>
-              <input value={project.client.name} onChange={(e) => update((p) => ((p.client.name = e.target.value), p))} />
-            </label>
-            <div className="seg" role="group" aria-label="Units">
-              {(['cm', 'in'] as Unit[]).map((u) => (
-                <button key={u} className={unit === u ? 'on' : ''} onClick={() => update((p) => ((p.client.unit = u), p))}>
-                  {u === 'cm' ? 'Centimetres' : 'Inches'}
-                </button>
-              ))}
-            </div>
-            <h3>Body measurements</h3>
-            {MEASUREMENT_INFO.map((info) => (
-              <NumField
-                key={info.key}
-                label={info.label}
-                mm={project.client.measurements[info.key]}
-                unit={unit}
-                min={info.min}
-                max={info.max}
-                help={`${info.how}\n\nAvatar: ${info.avatarUse}`}
-                testId={`m-${info.key}`}
-                onChange={(mm) => update((p) => ((p.client.measurements[info.key as MeasurementKey] = mm), p))}
-              />
-            ))}
-            {mProblems.map((x) => (
-              <p className="warn" key={x}>
-                {x}
-              </p>
-            ))}
-            <details>
-              <summary>How to measure</summary>
-              <ul className="howto">
-                {MEASUREMENT_INFO.map((i) => (
-                  <li key={i.key}>
-                    <b>{i.label}.</b> {i.how}
-                  </li>
-                ))}
-              </ul>
-            </details>
-          </section>
-          <section>
-            <h2>Kaftan</h2>
-            <p className="sub">
-              Template: {project.template.name}. Body measurements, ease and allowances are kept separate.
-            </p>
-            {(['design', 'ease', 'allowance'] as const).map((group) => (
-              <div key={group}>
-                <h3>{group === 'design' ? 'Design' : group === 'ease' ? 'Ease (added to the body)' : 'Seam allowances (outside sewing line)'}</h3>
-                {KAFTAN_PARAM_INFO.filter((i) => i.group === group).map((info) => (
-                  <NumField
-                    key={info.key}
-                    label={info.label}
-                    mm={project.garment[info.key]}
-                    unit={unit}
-                    min={info.min}
-                    max={info.max}
-                    help={info.note}
-                    testId={`g-${info.key}`}
-                    onChange={(mm) => update((p) => ((p.garment[info.key as keyof KaftanParams] = mm), p))}
-                  />
-                ))}
-              </div>
-            ))}
-            <div className="dims">
-              <div>
-                Finished length <b data-testid="dim-length">{fmt(pattern.dimensions.length, unit)}</b>
-              </div>
-              <div>
-                Finished chest <b data-testid="dim-chest">{fmt(pattern.dimensions.finishedChest, unit)}</b>
-              </div>
-              <div>
-                Neck opening <b>{fmt(pattern.dimensions.neckOpeningPerimeter, unit)}</b>
-              </div>
-              <div>
-                Armhole depth <b>{fmt(pattern.dimensions.armholeDepth, unit)}</b>
-              </div>
-            </div>
-          </section>
-          <section>
-            <h2>Fabric</h2>
-            <label className="field">
-              <span className="field-label">Print</span>
-              <select value={project.fabric.assetId} onChange={(e) => update((p) => {
-                const a = fabricAssets.find((x) => x.id === e.target.value)!;
-                p.assets[a.id] = a;
-                p.fabric.assetId = a.id;
-                return p;
-              })}>
-                {fabricAssets.map((a) => (
-                  <option key={a.id} value={a.id}>
-                    {a.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <button className="wide" onClick={importFabric}>
-              Import fabric photo…
-            </button>
-            <NumField label="Repeat width (real)" mm={project.fabric.repeatWidthMm} unit={unit} min={10} max={2000} help="Measure one full repeat of the print across the fabric. The photo is scaled so one image width equals this." testId="f-repeat" onChange={(mm) => update((p) => ((p.fabric.repeatWidthMm = mm), p))} />
-            <p className="sub">
-              Repeat height {fmt((project.fabric.repeatWidthMm * (project.assets[project.fabric.assetId]?.heightPx ?? 1)) / (project.assets[project.fabric.assetId]?.widthPx ?? 1), unit)} (from photo proportions)
-            </p>
-            <div className="seg" role="group" aria-label="Print direction">
-              {(['warp', 'weft'] as const).map((d) => (
-                <button key={d} className={project.fabric.direction === d ? 'on' : ''} onClick={() => update((p) => ((p.fabric.direction = d), p))}>
-                  {d === 'warp' ? 'Along grain' : 'Across grain'}
-                </button>
-              ))}
-            </div>
-            <NumField label="Rotation" mm={project.fabric.rotationDeg} unit={unit} raw="deg" min={-180} max={180} onChange={(n) => update((p) => ((p.fabric.rotationDeg = n), p))} />
-            <NumField label="Offset across" mm={project.fabric.offsetXMm} unit={unit} min={-2000} max={2000} onChange={(n) => update((p) => ((p.fabric.offsetXMm = n), p))} />
-            <NumField label="Offset down" mm={project.fabric.offsetYMm} unit={unit} min={-2000} max={2000} onChange={(n) => update((p) => ((p.fabric.offsetYMm = n), p))} />
-            <label className="field">
-              <span className="field-label">Drape (fabric type)</span>
-              <select value={project.fabric.presetId} data-testid="f-preset" onChange={(e) => update((p) => ((p.fabric.presetId = e.target.value), p))}>
-                {FABRIC_PRESETS.map((f) => (
-                  <option key={f.id} value={f.id}>
-                    {f.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <p className="sub">{fabricPhysics.note} Approximated: weight, bending stiffness, stretch resistance, friction. Not modelled: warp/weft differences, shear, fabric thickness.</p>
-          </section>
-          <section>
-            <h2>Motifs &amp; trims</h2>
-            {project.motifs.map((m) => (
-              <div key={m.id} className={`motif ${selectedMotif === m.id ? 'sel' : ''}`} onClick={() => setSelectedMotif(m.id)}>
-                <div className="motif-head">
-                  <b>{project.assets[m.assetId]?.name ?? m.assetId}</b> on {m.pieceId}
-                  <button className="x" onClick={() => update((p) => ((p.motifs = p.motifs.filter((x) => x.id !== m.id)), p))} aria-label="Remove motif">
-                    ×
-                  </button>
-                </div>
-                <NumField label="Across from centre" mm={m.x} unit={unit} min={-600} max={600} testId={`motif-x-${m.id}`} onChange={(n) => setMotif(m.id, (x) => (x.x = n))} />
-                <NumField label="Down from shoulder" mm={m.y} unit={unit} min={-100} max={1800} testId={`motif-y-${m.id}`} onChange={(n) => setMotif(m.id, (x) => (x.y = n))} />
-                <NumField label="Width" mm={m.widthMm} unit={unit} min={10} max={800} onChange={(n) => setMotif(m.id, (x) => (x.widthMm = n))} />
-                <NumField label="Rotation" mm={m.rotationDeg} unit={unit} raw="deg" min={-180} max={180} onChange={(n) => setMotif(m.id, (x) => (x.rotationDeg = n))} />
-              </div>
-            ))}
-            <div className="row">
-              {motifAssets.map((a) => (
-                <button
-                  key={a.id}
-                  onClick={() =>
-                    update((p) => {
-                      p.assets[a.id] = a;
-                      p.motifs.push({ id: `m${Date.now()}`, assetId: a.id, pieceId: 'front', x: 0, y: 450, widthMm: 140, rotationDeg: 0 });
-                      return p;
-                    })
-                  }
-                >
-                  + {a.name}
-                </button>
-              ))}
-            </div>
-            <p className="sub">Drag a motif's dashed circle on the flat pattern to move it.</p>
-            {['front', 'back'].map((pid) => {
-              const on = project.trims.some((t) => t.pieceId === pid && t.edgeId === 'neckline');
-              return (
-                <label key={pid} className="check">
-                  <input
-                    type="checkbox"
-                    checked={on}
-                    onChange={() =>
-                      update((p) => {
-                        const braid = BUNDLED_ASSETS.find((a) => a.id === 'trim:gold-braid')!;
-                        if (on) p.trims = p.trims.filter((t) => !(t.pieceId === pid && t.edgeId === 'neckline'));
-                        else {
-                          p.assets[braid.id] = braid;
-                          p.trims.push({ id: `t${Date.now()}`, assetId: braid.id, pieceId: pid, edgeId: 'neckline', widthMm: 25 });
-                        }
-                        return p;
-                      })
-                    }
-                  />
-                  Gold braid on {pid} neckline
-                </label>
-              );
-            })}
-          </section>
-          <section>
-            <h2>Seam check</h2>
-            {diagnostics.problems.length === 0 ? <p className="ok">All {diagnostics.seams.length} seams are paired and lengths agree.</p> : diagnostics.problems.map((x) => <p className="warn" key={x}>{x}</p>)}
-            <details>
-              <summary>Seam lengths</summary>
-              <ul className="seams">
-                {diagnostics.seams.map((s) => (
-                  <li key={s.seamId} className={s.ok ? '' : 'bad'}>
-                    {s.name}: {fmt(s.lengthA, unit)} / {fmt(s.lengthB, unit)}
-                  </li>
-                ))}
-              </ul>
-            </details>
-          </section>
+      <main className={`studio ${tab === 'print' ? 'hidden' : ''}`}>
+        <ToolRail tool={tool} onTool={setTool} />
+        <aside className="inspector" aria-label="Properties" data-testid="inspector">
+          {inspector()}
         </aside>
-        <section className="pattern-pane">
-          <div className="pane-title">
-            Design table <span className="sub">flat pattern; solid = cutting line, dashed = sewing line, red = notches</span>
-          </div>
-          <PatternView
+        <section className="table">
+          <ToolOptions
+            tool={tool}
+            fabrics={fabricAssets}
+            motifs={motifAssets}
+            fillAsset={fillAsset}
+            stampAsset={stampAsset}
+            stampWidth={stampWidth}
+            fmt={f}
+            onFillAsset={setFillAsset}
+            onStampAsset={setStampAsset}
+            onStampWidth={setStampWidth}
+            onImportFabric={importFabric}
+            showGhost={showGhost}
+            onShowGhost={setShowGhost}
+          />
+          <CuttingMat
             pattern={pattern}
+            ghost={ghost}
+            design={design}
             baked={baked}
             bakedUrls={bakedUrls}
             motifs={project.motifs}
-            selectedMotif={selectedMotif}
-            onSelectMotif={setSelectedMotif}
-            onMoveMotif={(id, x, y) => setMotif(id, (m) => ((m.x = x), (m.y = y)))}
-            unitLabel={(mm) => fmt(mm, unit)}
+            hiddenPieces={hiddenPieces}
+            tool={tool}
+            unit={unit}
+            selection={selection}
+            fmt={f}
+            onSelect={setSelection}
+            onMoveMotif={(id, x, y, key) => setMotif(id, (m) => ((m.x = x), (m.y = y)), 'Moved motif', key)}
+            onAlter={onAlter}
+            onAlterEnd={onAlterEnd}
+            onFill={onFill}
+            onStamp={onStamp}
           />
         </section>
-        <section className="fitting-pane">
-          <div className="pane-title">
-            Fitting room
-            <span className="views">
-              <button onClick={() => { const next = !paused; setPaused(next); fitting.current?.pause(next); }}>{paused ? 'Resume cloth' : 'Pause cloth'}</button>
-              {(['front', 'side', 'back', 'reset'] as const).map((v) => (
-                <button key={v} onClick={() => fitting.current?.setView(v)}>
-                  {v[0].toUpperCase() + v.slice(1)}
+        <aside className="dockcol">
+          <section className="dock mirror" aria-label="Fitting mirror">
+            <header>
+              <h2>Fitting mirror</h2>
+              <span className="views">
+                <button onClick={() => { const next = !paused; setPaused(next); fitting.current?.pause(next); }} title="Pause or resume the cloth simulation">
+                  {paused ? '▶' : '❚❚'}
                 </button>
-              ))}
-            </span>
-          </div>
-          <FittingRoom ref={fitting} mesh={mesh} initial={initial} body={body} fabric={fabricPhysics} baked={baked} onStats={(s, ms) => setSimInfo({ s, ms })} />
-          <div className="sim-status" data-testid="sim-status">
+                {(['front', 'side', 'back'] as const).map((v) => (
+                  <button key={v} onClick={() => fitting.current?.setView(v)}>
+                    {v[0].toUpperCase() + v.slice(1)}
+                  </button>
+                ))}
+              </span>
+            </header>
+            <FittingRoom ref={fitting} mesh={mesh} initial={initial} body={body} fabric={fabricPhysics} baked={baked} onStats={(st, ms) => setSimInfo({ s: st, ms })} />
+            <details className="approx">
+              <summary>What the avatar and cloth approximate</summary>
+              <p>
+                Avatar is generated from height, chest, waist, hip, neck, shoulder width and arm length. Torso sections are rounded rectangles with the entered girths; depth is estimated. Body heights are fixed proportions of height. Not modelled: bust shape, posture, belly, seat, asymmetry. Arms are held out at {project.avatar.armAngleDeg}° so sleeves can settle.
+              </p>
+              <p>Cloth: position-based solver with stretch, bending, sewing, gravity, body collisions and friction. Cloth self-collision is not modelled yet, so folds can pass through each other.</p>
+            </details>
+          </section>
+          <LayersPanel
+            project={project}
+            selection={selection}
+            hiddenPieces={hiddenPieces}
+            fmtSigned={fs}
+            onSelect={setSelection}
+            onToggleAlteration={toggleAlteration}
+            onToggleMotif={(id) => setMotif(id, (m) => (m.hidden = !m.hidden), 'Motif visibility')}
+            onTogglePiece={togglePiece}
+            onNewAlteration={newAlteration}
+          />
+          <HistoryPanel
+            history={history}
+            project={project}
+            onGo={(i) => (setHistory((h) => historyGo(h, i)), setDirty(true))}
+            onUndo={undo}
+            onRedo={redo}
+            onSaveFitting={(name) =>
+              update((p) => {
+                p.fittings.push({ id: newId('fit'), name, at: new Date().toISOString(), measurements: structuredClone(p.client.measurements), garment: structuredClone(p.garment), alterations: structuredClone(p.alterations) });
+                return p;
+              }, `Saved fitting "${name}"`)
+            }
+            onRestoreFitting={(id) => {
+              const fit = project.fittings.find((x) => x.id === id);
+              if (!fit) return;
+              update((p) => {
+                p.client.measurements = structuredClone(fit.measurements);
+                p.garment = structuredClone(fit.garment);
+                p.alterations = structuredClone(fit.alterations);
+                return p;
+              }, `Restored fitting "${fit.name}"`);
+            }}
+            onDeleteFitting={(id) => update((p) => ((p.fittings = p.fittings.filter((x) => x.id !== id)), p), 'Deleted fitting')}
+          />
+        </aside>
+        <footer className="statusbar">
+          <span className="hint" data-testid="tool-hint">
+            <b>{toolInfo.name}:</b> {toolInfo.hint}
+          </span>
+          <span className="seamcheck">
+            <button className={diagnostics.problems.length ? 'bad' : 'good'} onClick={() => setSeamsOpen((o) => !o)} data-testid="seam-check">
+              {diagnostics.problems.length === 0 ? `✓ ${diagnostics.seams.length} seams match` : `⚠ ${diagnostics.problems.length} seam problem${diagnostics.problems.length > 1 ? 's' : ''}`}
+            </button>
+            {seamsOpen && (
+              <div className="popover" role="dialog" aria-label="Seam check">
+                {diagnostics.problems.map((x) => (
+                  <p className="warn" key={x}>
+                    {x}
+                  </p>
+                ))}
+                <ul className="seams">
+                  {diagnostics.seams.map((x) => (
+                    <li key={x.seamId} className={x.ok ? '' : 'bad'}>
+                      {x.name}: {f(x.lengthA)} / {f(x.lengthB)}
+                    </li>
+                  ))}
+                </ul>
+              </div>
+            )}
+          </span>
+          <span className="sim-status" data-testid="sim-status">
             {simInfo ? (
               <>
                 <b>{simInfo.s.phase === 'sewing' ? 'Sewing panels…' : simInfo.s.phase === 'settling' ? 'Cloth settling…' : 'Settled'}</b> · seam gap {simInfo.s.maxSeamGap.toFixed(1)} mm · body contact {simInfo.s.maxPenetration < 1 ? 'clear' : `${simInfo.s.maxPenetration.toFixed(1)} mm inside`} · stretch {(simInfo.s.meanStretch * 100).toFixed(1)}% · {simInfo.ms.toFixed(0)} ms/step
@@ -524,16 +895,8 @@ export function App() {
             ) : (
               'Starting simulation…'
             )}
-          </div>
-          <details className="approx">
-            <summary>What the avatar and cloth approximate</summary>
-            <p>
-              Avatar is generated from height, chest, waist, hip, neck, shoulder width and arm length. Torso sections are rounded rectangles with the entered girths; depth is estimated. Body heights are fixed proportions of height.
-              Not modelled: bust shape, posture, belly, seat, asymmetry. Arms are held out at {project.avatar.armAngleDeg}° so sleeves can settle.
-            </p>
-            <p>Cloth: position-based solver with stretch, bending, sewing, gravity, body collisions and friction. Cloth self-collision is not modelled yet, so folds can pass through each other.</p>
-          </details>
-        </section>
+          </span>
+        </footer>
       </main>
       {tab === 'print' && <PrintDesk project={project} pattern={pattern} fitting={fitting} baked={baked} onNotice={(t, k) => setNotice({ kind: k ?? 'info', text: t })} />}
     </div>

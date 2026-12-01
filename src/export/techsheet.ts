@@ -3,7 +3,7 @@
 // stated reduced scale; they are NOT a cutting pattern.
 
 import { Pattern, sewingLoop } from '../core/pattern';
-import { Project } from '../core/project';
+import { Project, designParams } from '../core/project';
 import { Vec2, v, bounds } from '../core/geometry';
 import { MEASUREMENT_INFO, fmt } from '../core/measurements';
 import { presetById } from '../sim/solver';
@@ -72,12 +72,12 @@ export function techSheet({ project, pattern, swatchJpeg, date }: TechSheetInput
     if (D.sideSlit > 0) {
       const y = D.length - D.sideSlit;
       for (const side of [1, -1]) {
-        const xw = (D.panelWidth / 2 + project.garment.hemFlare * ((y - (D.armholeDepth + project.garment.shoulderSlope)) / (D.length - D.armholeDepth - project.garment.shoulderSlope))) * side;
+        const xw = (D.panelWidth / 2 + designParams(project).hemFlare * ((y - (D.armholeDepth + designParams(project).shoulderSlope)) / (D.length - D.armholeDepth - designParams(project).shoulderSlope))) * side;
         ops.push({ t: 'path', pts: [tr(v(xw - side * 4, y)), tr(v(xw + side * 2, y))], width: 0.3, stroke: '#c1121f' });
       }
     }
     if (which === 'front')
-      for (const m of project.motifs.filter((x) => x.pieceId === 'front')) {
+      for (const m of project.motifs.filter((x) => x.pieceId === 'front' && !x.hidden)) {
         const c = tr(v(m.x, m.y));
         const r = (m.widthMm / 2) * k;
         ops.push({ t: 'path', pts: Array.from({ length: 33 }, (_, i) => v(c.x + r * Math.cos((i / 32) * Math.PI * 2), c.y + r * Math.sin((i / 32) * Math.PI * 2))), width: 0.25, stroke: '#b8860b', dash: [1, 0.8] });
@@ -85,12 +85,12 @@ export function techSheet({ project, pattern, swatchJpeg, date }: TechSheetInput
     ops.push({ t: 'text', x: ox, y: oy - 6, size: 3.6, bold: true, anchor: 'middle', text: title });
     const hw = D.panelWidth / 2;
     if (which === 'front') {
-      ops.push(...dimLine(tr(v(-hw - project.garment.hemFlare, 0)), tr(v(-hw - project.garment.hemFlare, D.length)), `Length ${fmt(D.length, unit)}`, v(-14, 0)));
-      ops.push(...dimLine(tr(v(-hw, project.garment.shoulderSlope + D.armholeDepth)), tr(v(hw, project.garment.shoulderSlope + D.armholeDepth)), `1/2 chest ${fmt(D.panelWidth, unit)}`, v(0, 0)));
-      ops.push(...dimLine(tr(v(-hw - project.garment.hemFlare, D.length)), tr(v(hw + project.garment.hemFlare, D.length)), `Hem (per panel) ${fmt(D.hemWidthPerPanel, unit)}`, v(0, 6)));
-      ops.push(...dimLine(tr(v(hw, project.garment.shoulderSlope)), tr(v(hw + D.sleevePieceLength, project.garment.shoulderSlope + D.sleevePieceLength * 0.08)), `Sleeve ${fmt(D.sleevePieceLength, unit)}`, v(0, -5)));
+      ops.push(...dimLine(tr(v(-hw - designParams(project).hemFlare, 0)), tr(v(-hw - designParams(project).hemFlare, D.length)), `Length ${fmt(D.length, unit)}`, v(-14, 0)));
+      ops.push(...dimLine(tr(v(-hw, designParams(project).shoulderSlope + D.armholeDepth)), tr(v(hw, designParams(project).shoulderSlope + D.armholeDepth)), `1/2 chest ${fmt(D.panelWidth, unit)}`, v(0, 0)));
+      ops.push(...dimLine(tr(v(-hw - designParams(project).hemFlare, D.length)), tr(v(hw + designParams(project).hemFlare, D.length)), `Hem (per panel) ${fmt(D.hemWidthPerPanel, unit)}`, v(0, 6)));
+      ops.push(...dimLine(tr(v(hw, designParams(project).shoulderSlope)), tr(v(hw + D.sleevePieceLength, designParams(project).shoulderSlope + D.sleevePieceLength * 0.08)), `Sleeve ${fmt(D.sleevePieceLength, unit)}`, v(0, -5)));
     } else {
-      ops.push(...dimLine(tr(v(hw + project.garment.hemFlare, D.length - D.sideSlit)), tr(v(hw + project.garment.hemFlare, D.length)), `Slit ${fmt(D.sideSlit, unit)}`, v(10, 0)));
+      ops.push(...dimLine(tr(v(hw + designParams(project).hemFlare, D.length - D.sideSlit)), tr(v(hw + designParams(project).hemFlare, D.length)), `Slit ${fmt(D.sideSlit, unit)}`, v(10, 0)));
     }
   };
   drawFlat('front', 70, 40, 'FRONT (flat)');
@@ -121,10 +121,10 @@ export function techSheet({ project, pattern, swatchJpeg, date }: TechSheetInput
     y += 3.6;
   }
   y += 1.5;
-  ops.push({ t: 'text', x: sx, y, size: 2.6, text: `Chest ease ${fmt(project.garment.chestEase, unit)} -> finished ${fmt(D.finishedChest, unit)}` });
+  ops.push({ t: 'text', x: sx, y, size: 2.6, text: `Chest ease ${fmt(designParams(project).chestEase, unit)} -> finished ${fmt(D.finishedChest, unit)}` });
 
   const notes = [
-    `Seam allowance ${project.garment.seamAllowance} mm; hem ${project.garment.hemAllowance} mm; neckline ${project.garment.neckAllowance} mm (faced).`,
+    `Seam allowance ${designParams(project).seamAllowance} mm; hem ${designParams(project).hemAllowance} mm; neckline ${designParams(project).neckAllowance} mm (faced).`,
     'Join front to back at shoulders, right sides together. Press seams open.',
     'Set sleeves flat into the straight armholes, matching single notch to front, double to back, top notch to shoulder seam.',
     D.sideSlit > 0
@@ -132,7 +132,8 @@ export function techSheet({ project, pattern, swatchJpeg, date }: TechSheetInput
       : 'Sew side and underarm seams in one pass.',
     'Face the neckline; if the head opening is tight, add a centre-front placket (not drafted in v1).',
     ...project.trims.map((t) => `Trim: ${project.assets[t.assetId]?.name ?? t.assetId}, ${t.widthMm} mm, along ${t.pieceId} ${t.edgeId}.`),
-    ...project.motifs.map((m) => `Motif: ${project.assets[m.assetId]?.name ?? m.assetId}, ${m.widthMm} mm wide, centre ${m.x} mm from CF, ${m.y} mm below HPS on ${m.pieceId}.`),
+    ...Object.entries(project.pieceFabrics ?? {}).map(([pid, f]) => `Contrast fabric on ${pid}: ${project.assets[f.assetId]?.name ?? f.assetId}, repeat width ${fmt(f.repeatWidthMm, unit)}.`),
+    ...project.motifs.filter((m) => !m.hidden).map((m) => `Motif: ${project.assets[m.assetId]?.name ?? m.assetId}, ${m.widthMm} mm wide, centre ${m.x} mm from CF, ${m.y} mm below HPS on ${m.pieceId}.`),
     'Hem sleeves and body with a double-turned hem.',
   ];
   let ny = 40 + (D.length + 40) * k + 16;

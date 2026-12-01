@@ -25,6 +25,25 @@ Date: 2026-12-01. Brief: "Scarcies Studio, Claude Code implementation brief", se
 | Physical print check (measure the square, tile alignment on paper) | **Pending**: needs a printer and a person |
 | Sewn sample fit comparison | **Pending**: needs a tailor |
 
+## Fashion canvas (stacked on milestone 1)
+
+Design: "Scarcies Studio: fashion canvas UI/UX design" (Claude Doc in the project). Implemented:
+
+| Item | Status |
+|---|---|
+| Cutting-mat workspace: tool rail, options bar, mat with 1 cm / 1 in grid, tape rulers, pan/zoom/fit/1:1, inspector, fitting mirror, layers, history, status bar with seam check and sim status | Done; e2e checked |
+| Alteration layers (block + visible alterations), hide/show, merge into block, delete, typed changes | Done; unit + e2e tested |
+| Reshape handles: hem, side seam (chest ease), hem corner (flare), neck point (neck width), neckline depth, sleeve end, cuff | Done; unit tested, hem checked e2e |
+| Fit Warp (chest / hem / cuff zones) | Done; unit + e2e tested |
+| Seam Pen: side slit top, neckline depth | Done; unit + e2e tested. Darts are not drafted yet, so the pen cannot add them |
+| Tape measure: straight line and seam length | Done; unit tested (manual check in the browser) |
+| Fabric Fill (per-piece fabric, contrast sleeves) in the 2D view, 3D and tech sheet notes | Done; e2e tested |
+| Motif Stamp | Done (manual check in the browser) |
+| History: undo/redo, click to jump, a drag is one step; named client fittings saved in the file | Done; unit + e2e tested |
+| Project format v2 (alterations, piece fabrics, fittings, hidden motifs); v1 files open with empty layers | Done; unit tested |
+
+Not done yet: darts, comparing two fittings side by side, and keyboard nudging of handles. The Windows, print and fit pending items below still apply.
+
 ## What was tested, and where
 
 Test environments:
@@ -34,9 +53,9 @@ Test environments:
 
 The desktop app itself (Tauri window, native open/save dialogs, atomic save through the Rust command) has not been launched on any machine yet.
 
-- `npm test`: 18 unit tests: drafting (length +50 mm gives exactly +50 mm on front and back; finished chest = body chest + ease; allowances outside the sewing line; seam mismatch diagnosis respects intended ease), exports (A4 MediaBox exact, 100 mm square drawn at 1:1 under a 72/25.4 transform, tile step = printable minus overlap so neighbours align exactly, registration marks fall inside both neighbouring tiles), project format (round trip, template untouched, damaged/newer files rejected, drift warning), cloth solver (seams close to < 3 mm, no body penetration, hem drops 35 to 65 mm for +50 mm length, presets differ).
+- `npm test`: 28 unit tests (10 added for layers, history and canvas tools). The original 18: drafting (length +50 mm gives exactly +50 mm on front and back; finished chest = body chest + ease; allowances outside the sewing line; seam mismatch diagnosis respects intended ease), exports (A4 MediaBox exact, 100 mm square drawn at 1:1 under a 72/25.4 transform, tile step = printable minus overlap so neighbours align exactly, registration marks fall inside both neighbouring tiles), project format (round trip, template untouched, damaged/newer files rejected, drift warning), cloth solver (seams close to < 3 mm, no body penetration, hem drops 35 to 65 mm for +50 mm length, presets differ).
 - `npm run test:rust`: 4 tests: new file, previous version kept as `.bak`, simulated crash leaves the original intact, failed save leaves the original untouched.
-- `npm run e2e`: 21 checks in the browser with every non-local request blocked (0 external requests): settle; +50 mm length on pattern, 3D hem and export; tiled PDF and SVG downloads; PNG/JPEG/PDF exports; save, reload, reopen with identical dimensions and drape; +120 mm chest with ease unchanged, avatar and garment respond, saved snapshot consistent; motif moved 200 mm moves down in the front render; transparent PNG background; bazin vs chiffon drape differ; pattern edit latency while simulating (about 60 ms). Report: `test-output/e2e-report.json`.
+- `npm run e2e`: 28 checks in the browser (7 added for Reshape, layer visibility, undo/redo, Fit Warp, Seam Pen, Fabric Fill and saving layers) with every non-local request blocked (0 external requests): settle; +50 mm length on pattern, 3D hem and export; tiled PDF and SVG downloads; PNG/JPEG/PDF exports; save, reload, reopen with identical dimensions and drape; +120 mm chest with ease unchanged, avatar and garment respond, saved snapshot consistent; motif moved 200 mm moves down in the front render; transparent PNG background; bazin vs chiffon drape differ; pattern edit latency while simulating (about 60 ms). Report: `test-output/e2e-report.json`.
 
 Found on the Windows runner: with software WebGL, the continuous 3D redraw starved the cloth worker (0.5 to 6 s per simulated frame). Fixed by rendering only when something changes and capping simulation redraws at about 20 per second.
 

@@ -1,0 +1,67 @@
+import { useEffect, useState } from 'react';
+import { Unit, toDisplay, fromDisplay } from '../core/measurements';
+
+interface NumFieldProps {
+  label: string;
+  mm: number;
+  unit: Unit;
+  onChange(mm: number): void;
+  min?: number;
+  max?: number;
+  step?: number;
+  help?: string;
+  testId?: string;
+  /** a unit word for values that are not lengths (e.g. "deg"); the value is used as is */
+  raw?: string;
+  /** allow a + sign and show signed values (alteration deltas) */
+  signed?: boolean;
+}
+
+export function NumField({ label, mm, unit, onChange, min, max, step, help, testId, raw, signed }: NumFieldProps) {
+  const digits = raw ? 0 : unit === 'cm' ? 1 : 2;
+  const display = raw ? mm : toDisplay(mm, unit);
+  const show = (x: number) => (signed && x > 0 ? '+' : '') + x.toFixed(digits);
+  const [text, setText] = useState(show(display));
+  useEffect(() => setText(show(display)), [mm, unit]);
+  const commit = (s: string) => {
+    const val = Number(s.replace('+', ''));
+    if (!Number.isFinite(val)) return;
+    let out = raw ? val : fromDisplay(val, unit);
+    if (min !== undefined) out = Math.max(min, out);
+    if (max !== undefined) out = Math.min(max, out);
+    out = Math.round(out * 10) / 10;
+    if (out !== mm) onChange(out);
+    else setText(show(display));
+  };
+  return (
+    <label className="field">
+      <span className="field-label">
+        {label}
+        {help && (
+          <span className="help" title={help} aria-label={help}>
+            ?
+          </span>
+        )}
+      </span>
+      <span className="field-input">
+        <input
+          type={signed ? 'text' : 'number'}
+          inputMode="decimal"
+          value={text}
+          step={raw ? step ?? 1 : unit === 'cm' ? 0.5 : 0.25}
+          data-testid={testId}
+          onChange={(e) => setText(e.target.value)}
+          onBlur={(e) => commit(e.target.value)}
+          onKeyDown={(e) => e.key === 'Enter' && commit((e.target as HTMLInputElement).value)}
+        />
+        <em>{raw ?? unit}</em>
+      </span>
+    </label>
+  );
+}
+
+/** Signed length for alteration summaries: "+5.0 cm", "-1.25 in". */
+export function fmtSigned(mm: number, unit: Unit) {
+  const d = toDisplay(mm, unit);
+  return `${d > 0 ? '+' : d < 0 ? '−' : ''}${Math.abs(d).toFixed(unit === 'cm' ? 1 : 2)} ${unit}`;
+}
