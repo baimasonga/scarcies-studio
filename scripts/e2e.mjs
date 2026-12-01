@@ -34,14 +34,24 @@ await context.route('**/*', (route) => {
 const page = await context.newPage();
 const errors = [];
 page.on('pageerror', (e) => errors.push(e.message));
+const consoleLines = [];
+page.on('console', (m) => consoleLines.push(`${m.type()}: ${m.text()}`.slice(0, 300)));
 
 const H = (fn, arg) => page.evaluate(fn, arg);
-async function waitSettled(prevTime = Infinity, timeoutMs = 90000) {
+// slow CI machines render WebGL in software and share the CPU with the solver
+const SETTLE_TIMEOUT = Number(process.env.E2E_SETTLE_TIMEOUT_MS ?? 240000);
+async function waitSettled(prevTime = Infinity, timeoutMs = SETTLE_TIMEOUT) {
   const t0 = Date.now();
+  let lastLog = t0;
   // wait for a restart (sim time drops) when prevTime is given, then for 'settled'
   let restarted = prevTime === Infinity;
   while (Date.now() - t0 < timeoutMs) {
     const s = await H(() => window.__scarcies?.simStats());
+    if (Date.now() - lastLog > 15000) {
+      lastLog = Date.now();
+      const status = await H(() => document.querySelector('[data-testid=sim-status]')?.textContent ?? '(no status)');
+      console.log(`  waiting for settle: ${Math.round((Date.now() - t0) / 1000)} s, sim time ${s?.time?.toFixed(2) ?? 'none'}, status: ${status}`);
+    }
     if (s) {
       if (!restarted && s.time < prevTime) restarted = true;
       if (restarted && s.phase === 'settled') return s;
@@ -252,8 +262,11 @@ try {
   check('no page errors', errors.length === 0, { errors });
 } catch (e) {
   check('e2e run completed', false, { error: String(e) });
+  console.log('page errors:', errors);
+  console.log('console (last 30):\n' + consoleLines.slice(-30).join('\n'));
+  await page.screenshot({ path: `${OUT}/e2e-failure.png` }).catch(() => {});
 } finally {
-  writeFileSync(`${OUT}/e2e-report.json`, JSON.stringify({ when: new Date().toISOString(), environment: 'Linux container, headless Chromium (SwiftShader WebGL), vite preview of production build', results }, null, 2));
+  writeFileSync(`${OUT}/e2e-report.json`, JSON.stringify({ when: new Date().toISOString(), environment: `${process.platform} ${process.arch}, headless Chromium (SwiftShader WebGL), vite preview of production build`, results }, null, 2));
   await browser.close();
   server.kill();
   const failed = results.filter((r) => !r.ok).length;
