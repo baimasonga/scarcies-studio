@@ -47,6 +47,8 @@ export const FittingRoom = forwardRef<FittingRoomHandle, Props>(function Fitting
     garment: THREE.Group;
     avatar: THREE.Group | null;
     floor: THREE.Mesh;
+    /** render on demand: only when something changed (keeps CPU free for the solver) */
+    invalidate: () => void;
   } | null>(null);
   const worker = useRef<Worker | null>(null);
   const gen = useRef(0);
@@ -94,7 +96,12 @@ export const FittingRoom = forwardRef<FittingRoomHandle, Props>(function Fitting
     scene.add(floor);
     const garment = new THREE.Group();
     scene.add(garment);
-    three.current = { renderer, scene, camera, controls, garment, avatar: null, floor };
+    let dirty = true;
+    const invalidate = () => {
+      dirty = true;
+    };
+    controls.addEventListener('change', invalidate);
+    three.current = { renderer, scene, camera, controls, garment, avatar: null, floor, invalidate };
 
     const resize = () => {
       const w = el.clientWidth || 1;
@@ -102,18 +109,23 @@ export const FittingRoom = forwardRef<FittingRoomHandle, Props>(function Fitting
       renderer.setSize(w, h);
       camera.aspect = w / h;
       camera.updateProjectionMatrix();
+      invalidate();
     };
     const ro = new ResizeObserver(resize);
     ro.observe(el);
     resize();
     let raf = 0;
     const tick = () => {
-      controls.update();
-      renderer.render(scene, camera);
+      // controls.update() returns true while damping is still moving the camera
+      if (controls.update() || dirty) {
+        dirty = false;
+        renderer.render(scene, camera);
+      }
       raf = requestAnimationFrame(tick);
     };
     tick();
 
+    let lastSimDraw = 0;
     const w = new Worker(new URL('../sim/worker.ts', import.meta.url), { type: 'module' });
     w.onmessage = (ev: MessageEvent<FromWorker>) => {
       const m = ev.data;
@@ -126,6 +138,12 @@ export const FittingRoom = forwardRef<FittingRoomHandle, Props>(function Fitting
         attr.needsUpdate = true;
         pm.mesh.geometry.computeVertexNormals();
         pm.mesh.geometry.computeBoundingSphere();
+      }
+      // cap simulation-driven redraws at ~20 per second; slow (software) GPUs otherwise starve the solver
+      const now = performance.now();
+      if (now - lastSimDraw > 50 || m.stats.phase === 'settled') {
+        lastSimDraw = now;
+        invalidate();
       }
       onStatsRef.current?.(m.stats, m.msPerStep);
     };
@@ -150,6 +168,7 @@ export const FittingRoom = forwardRef<FittingRoomHandle, Props>(function Fitting
     }
     t.avatar = buildAvatarObject(body);
     t.scene.add(t.avatar);
+    t.invalidate();
   }, [body]);
 
   // garment meshes + (re)start the simulation whenever pattern or body changes
@@ -179,6 +198,7 @@ export const FittingRoom = forwardRef<FittingRoomHandle, Props>(function Fitting
     gen.current += 1;
     const msg: ToWorker = { type: 'init', generation: gen.current, mesh, positions: initial, body, fabric };
     worker.current.postMessage(msg);
+    t.invalidate();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [mesh, initial]);
 
@@ -206,6 +226,7 @@ export const FittingRoom = forwardRef<FittingRoomHandle, Props>(function Fitting
       mat.map = tex;
       mat.needsUpdate = true;
     }
+    three.current?.invalidate();
   }, [baked, mesh]);
 
   useImperativeHandle(ref, () => ({
@@ -215,6 +236,7 @@ export const FittingRoom = forwardRef<FittingRoomHandle, Props>(function Fitting
       t.camera.position.copy(viewPosition(v === 'reset' ? 'front' : v));
       t.controls.target.copy(TARGET);
       t.controls.update();
+      t.invalidate();
     },
     stats: () => latest.current,
     positions: () => latestPos.current,
@@ -256,6 +278,7 @@ export const FittingRoom = forwardRef<FittingRoomHandle, Props>(function Fitting
       camera.updateProjectionMatrix();
       camera.position.copy(prevPos);
       t.controls.update();
+      t.invalidate();
       return out;
     },
   }));
