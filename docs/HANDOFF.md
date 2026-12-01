@@ -20,18 +20,25 @@ Date: 2026-12-01. Brief: "Scarcies Studio, Claude Code implementation brief", se
 | Dressed avatar illustration PNG/JPEG/PDF | Done |
 | Technical sheet PDF/SVG/PNG | Done (first version) |
 | Print preview with units, scale, page count | Done (Print desk) |
-| Windows installer | **Pending**: configured (NSIS + MSI with offline WebView2) and built by the GitHub Actions workflow; not built or installed on a Windows machine by me |
+| Windows installer | Built: the GitHub Actions `windows-latest` job produces NSIS and MSI installers (WebView2 offline installer bundled) as the `scarcies-studio-windows` artifact. **Not yet installed or launched on a Windows PC.** |
 | Windows acceptance run with networking disabled | **Pending**: needs a Windows machine |
 | Physical print check (measure the square, tile alignment on paper) | **Pending**: needs a printer and a person |
 | Sewn sample fit comparison | **Pending**: needs a tailor |
 
 ## What was tested, and where
 
-Test environment: Linux container (Ubuntu, x86_64), Node 22, Rust 1.97, headless Chromium 1.63 via Playwright with SwiftShader software WebGL, production web bundle served by `vite preview`. **Not Windows.** The Tauri desktop shell was compile-checked on Linux (`cargo check`) but not launched.
+Test environments:
+
+1. Linux container (Ubuntu, x86_64), Node 22, Rust 1.97, headless Chromium (Playwright 1.63) with SwiftShader software WebGL, production web bundle served by `vite preview`.
+2. GitHub Actions `windows-latest` runner: the same unit, Rust and end-to-end suites pass (21/21 e2e in headless Chromium on Windows), and `tauri build` produces the installers. This is a CI machine with no GPU, testing the web bundle in Chromium, not the installed desktop app in WebView2.
+
+The desktop app itself (Tauri window, native open/save dialogs, atomic save through the Rust command) has not been launched on any machine yet.
 
 - `npm test`: 18 unit tests: drafting (length +50 mm gives exactly +50 mm on front and back; finished chest = body chest + ease; allowances outside the sewing line; seam mismatch diagnosis respects intended ease), exports (A4 MediaBox exact, 100 mm square drawn at 1:1 under a 72/25.4 transform, tile step = printable minus overlap so neighbours align exactly, registration marks fall inside both neighbouring tiles), project format (round trip, template untouched, damaged/newer files rejected, drift warning), cloth solver (seams close to < 3 mm, no body penetration, hem drops 35 to 65 mm for +50 mm length, presets differ).
 - `npm run test:rust`: 4 tests: new file, previous version kept as `.bak`, simulated crash leaves the original intact, failed save leaves the original untouched.
 - `npm run e2e`: 21 checks in the browser with every non-local request blocked (0 external requests): settle; +50 mm length on pattern, 3D hem and export; tiled PDF and SVG downloads; PNG/JPEG/PDF exports; save, reload, reopen with identical dimensions and drape; +120 mm chest with ease unchanged, avatar and garment respond, saved snapshot consistent; motif moved 200 mm moves down in the front render; transparent PNG background; bazin vs chiffon drape differ; pattern edit latency while simulating (about 60 ms). Report: `test-output/e2e-report.json`.
+
+Found on the Windows runner: with software WebGL, the continuous 3D redraw starved the cloth worker (0.5 to 6 s per simulated frame). Fixed by rendering only when something changes and capping simulation redraws at about 20 per second.
 
 ## Solver (engineering decision still open)
 
