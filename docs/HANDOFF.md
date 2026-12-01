@@ -1,0 +1,61 @@
+# Milestone 1 handoff: kaftan end-to-end
+
+Date: 2026-12-01. Brief: "Scarcies Studio, Claude Code implementation brief", section "First implementation assignment".
+
+## Milestone status
+
+| Milestone | Status |
+|---|---|
+| Kaftan block drafted in mm from measurements, ease and allowances | Done, unit tested |
+| Linked pieces with sewing lines, cutting lines, grainlines, notches, cut quantities, mirror rule, paired seams, seam diagnostics | Done, unit tested |
+| Measurements in cm/in with how-to-measure help | Done |
+| Fabric photo import, calibrated repeat width, direction, rotation, offset | Done; checked in the browser build |
+| Motif placement on a piece (drag), neckline trim; same placement in flat view, 3D and illustration | Done; e2e checked |
+| Avatar adjusted to measurements (generated, bundled) | Done; approximations listed in the app and below |
+| Cloth simulation: sewing, gravity, body collisions, settling, fabric presets, worker thread | Done as a prototype solver; see "Solver" |
+| Orbit, zoom, front/side/back/reset views | Done |
+| Portable versioned project file with embedded assets | Done, unit + e2e tested |
+| Restore last saved version after a failed or interrupted save | Done in the desktop build (Rust, unit tested on Linux). **Not yet run on Windows.** |
+| Cutting pattern: tiled A4 PDF (overlap, registration marks, page map, 100 mm square), plotter PDF, SVG | Done; numerically checked |
+| Dressed avatar illustration PNG/JPEG/PDF | Done |
+| Technical sheet PDF/SVG/PNG | Done (first version) |
+| Print preview with units, scale, page count | Done (Print desk) |
+| Windows installer | **Pending**: configured (NSIS + MSI with offline WebView2) and built by the GitHub Actions workflow; not built or installed on a Windows machine by me |
+| Windows acceptance run with networking disabled | **Pending**: needs a Windows machine |
+| Physical print check (measure the square, tile alignment on paper) | **Pending**: needs a printer and a person |
+| Sewn sample fit comparison | **Pending**: needs a tailor |
+
+## What was tested, and where
+
+Test environment: Linux container (Ubuntu, x86_64), Node 22, Rust 1.97, headless Chromium 1.63 via Playwright with SwiftShader software WebGL, production web bundle served by `vite preview`. **Not Windows.** The Tauri desktop shell was compile-checked on Linux (`cargo check`) but not launched.
+
+- `npm test`: 18 unit tests: drafting (length +50 mm gives exactly +50 mm on front and back; finished chest = body chest + ease; allowances outside the sewing line; seam mismatch diagnosis respects intended ease), exports (A4 MediaBox exact, 100 mm square drawn at 1:1 under a 72/25.4 transform, tile step = printable minus overlap so neighbours align exactly, registration marks fall inside both neighbouring tiles), project format (round trip, template untouched, damaged/newer files rejected, drift warning), cloth solver (seams close to < 3 mm, no body penetration, hem drops 35 to 65 mm for +50 mm length, presets differ).
+- `npm run test:rust`: 4 tests: new file, previous version kept as `.bak`, simulated crash leaves the original intact, failed save leaves the original untouched.
+- `npm run e2e`: 21 checks in the browser with every non-local request blocked (0 external requests): settle; +50 mm length on pattern, 3D hem and export; tiled PDF and SVG downloads; PNG/JPEG/PDF exports; save, reload, reopen with identical dimensions and drape; +120 mm chest with ease unchanged, avatar and garment respond, saved snapshot consistent; motif moved 200 mm moves down in the front render; transparent PNG background; bazin vs chiffon drape differ; pattern edit latency while simulating (about 60 ms). Report: `test-output/e2e-report.json`.
+
+## Solver (engineering decision still open)
+
+`src/sim/solver.ts` is an XPBD prototype: stretch and bend distance constraints on a ~30 mm triangle mesh generated from the pattern, virtual sewing (paired seam vertices pulled to zero), gravity, damping, analytic avatar collisions with friction, 16 substeps per frame in a Web Worker. Measured on the Linux container: about 18 to 25 ms per simulated frame, settles in roughly 8 s wall time.
+
+Known limits: no cloth self-collision (folds can interpenetrate), isotropic material (no warp/weft/bias difference), presets are hand-tuned and not calibrated against real fabric tests, the drape difference between presets is visible but modest, and residual jitter is damped once settled. Before adding more garments, decide whether to keep developing this solver or adopt another (for example a native Rust solver in the Tauri backend).
+
+## Avatar approximations
+
+Height, chest, waist, hip, neck, shoulder width and arm length are used. Torso cross-sections are stadiums with the entered girths and estimated depth; landmark heights are fixed proportions of height; arms are held 22 degrees below horizontal. Not modelled: bust shape, posture, back curvature, belly, seat, asymmetry, hand and foot shape.
+
+## Remaining work (suggested order)
+
+1. Windows acceptance run (checklist below), then fix whatever it finds.
+2. Print a tiled PDF at 100%, measure the square and check tile joins; record results here.
+3. Kaftan details not drafted yet: front placket opening, cut-on-fold half pieces (would roughly halve the A4 page count), pockets.
+4. Solver decision, self-collision, anisotropic stiffness.
+5. Next garments from the brief: fitted blouse and wrapper ensemble, long-sleeve shirt; then agbada with undergarments, embroidery and trim libraries, workshop blocks.
+
+## Windows acceptance checklist
+
+1. Install from the NSIS installer produced by the workflow. Disconnect the network.
+2. New from template "Classic kaftan". Change measurements, length, fabric, move the motif. Save, close the app, reopen the file.
+3. Increase length by 5.0 cm: check "Finished length" increases by 5.0 cm, the 3D hem drops, and the exported SVG/PDF piece is 50 mm longer; repeat after reopening.
+4. Change chest only: finished chest = chest + ease; 3D garment widens.
+5. Export all three deliverables. Print the tiled PDF at 100%, measure the square (100 mm).
+6. Kill the app during a save (or make the file read-only) and check that the previous version or the `.bak` opens.

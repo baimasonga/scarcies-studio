@@ -1,0 +1,13 @@
+import { writeFileSync, mkdirSync } from 'fs';
+import { draftKaftan, DEFAULT_KAFTAN } from '../src/core/kaftan';
+import { DEFAULT_MEASUREMENTS } from '../src/core/measurements';
+import { tiledSheets, plotterSheet, sheetToSvg } from '../src/export/cutting';
+import { buildPdf } from '../src/export/pdf';
+mkdirSync('test-output', { recursive: true });
+const meta = { projectName: 'Classic kaftan', clientName: 'Sample client', garment: 'Kaftan', draftVersion: 1, date: '2026-12-01', units: 'cm' as const };
+const p = draftKaftan(DEFAULT_MEASUREMENTS, DEFAULT_KAFTAN);
+const t = tiledSheets(p, meta);
+writeFileSync('test-output/tiled.pdf', buildPdf(t.sheets, { title: 'tiled' }));
+writeFileSync('test-output/plotter.pdf', buildPdf([plotterSheet(p, meta)], { title: 'plotter' }));
+writeFileSync('test-output/plotter.svg', sheetToSvg(plotterSheet(p, meta), 'plotter'));
+console.log('tiles', t.grid.cols, 'x', t.grid.rows);

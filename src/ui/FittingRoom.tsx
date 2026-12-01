@@ -1,0 +1,268 @@
+import { forwardRef, useEffect, useImperativeHandle, useRef, useState } from 'react';
+import * as THREE from 'three';
+import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
+import { ClothMesh } from '../sim/clothMesh';
+import { BodyModel } from '../sim/body';
+import { FabricPhysics, SimStats } from '../sim/solver';
+import { buildAvatarObject, disposeObject } from '../render/avatarMesh';
+import { BakedPiece } from '../render/texture';
+import type { FromWorker, ToWorker } from '../sim/worker';
+
+export type ViewName = 'front' | 'side' | 'back';
+
+export interface FittingRoomHandle {
+  setView(v: ViewName | 'reset'): void;
+  /** renders front, side, back at the given pixel size; transparent background */
+  renderViews(w: number, h: number): Record<ViewName, HTMLCanvasElement>;
+  stats(): SimStats | null;
+  /** latest simulated vertex positions (mm, world), with the mesh they belong to */
+  positions(): { positions: Float32Array; mesh: ClothMesh } | null;
+  pause(paused: boolean): void;
+}
+
+interface Props {
+  mesh: ClothMesh;
+  initial: Float32Array;
+  body: BodyModel;
+  fabric: FabricPhysics;
+  baked: Map<string, BakedPiece>;
+  onStats?: (s: SimStats, msPerStep: number) => void;
+}
+
+const TARGET = new THREE.Vector3(0, 1050, 0);
+
+function viewPosition(v: ViewName, d = 4300) {
+  if (v === 'front') return new THREE.Vector3(0, 1100, d);
+  if (v === 'back') return new THREE.Vector3(0, 1100, -d);
+  return new THREE.Vector3(d, 1100, 0);
+}
+
+export const FittingRoom = forwardRef<FittingRoomHandle, Props>(function FittingRoom({ mesh, initial, body, fabric, baked, onStats }, ref) {
+  const host = useRef<HTMLDivElement>(null);
+  const three = useRef<{
+    renderer: THREE.WebGLRenderer;
+    scene: THREE.Scene;
+    camera: THREE.PerspectiveCamera;
+    controls: OrbitControls;
+    garment: THREE.Group;
+    avatar: THREE.Group | null;
+    floor: THREE.Mesh;
+  } | null>(null);
+  const worker = useRef<Worker | null>(null);
+  const gen = useRef(0);
+  const latest = useRef<SimStats | null>(null);
+  const latestPos = useRef<{ positions: Float32Array; mesh: ClothMesh } | null>(null);
+  const meshRef = useRef(mesh);
+  meshRef.current = mesh;
+  const pieceMeshes = useRef<{ mesh: THREE.Mesh; start: number; count: number }[]>([]);
+  const onStatsRef = useRef(onStats);
+  onStatsRef.current = onStats;
+  const [webglError, setWebglError] = useState<string | null>(null);
+
+  // renderer setup once
+  useEffect(() => {
+    const el = host.current!;
+    let renderer: THREE.WebGLRenderer;
+    try {
+      renderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, preserveDrawingBuffer: true });
+    } catch (e) {
+      setWebglError('3D view needs WebGL, which is not available on this computer.');
+      return;
+    }
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    el.appendChild(renderer.domElement);
+    const scene = new THREE.Scene();
+    scene.background = new THREE.Color(0xefe9df);
+    const camera = new THREE.PerspectiveCamera(30, 1, 50, 30000);
+    camera.position.copy(viewPosition('front'));
+    const controls = new OrbitControls(camera, renderer.domElement);
+    controls.target.copy(TARGET);
+    controls.enableDamping = true;
+    controls.minDistance = 800;
+    controls.maxDistance = 9000;
+    controls.update();
+    scene.add(new THREE.HemisphereLight(0xffffff, 0x8d7b68, 1.4));
+    const key = new THREE.DirectionalLight(0xffffff, 1.6);
+    key.position.set(1500, 3000, 2500);
+    scene.add(key);
+    const rim = new THREE.DirectionalLight(0xffffff, 0.7);
+    rim.position.set(-2000, 1500, -2500);
+    scene.add(rim);
+    const floor = new THREE.Mesh(new THREE.CircleGeometry(900, 64), new THREE.MeshStandardMaterial({ color: 0xd8cfc2, roughness: 1 }));
+    floor.rotation.x = -Math.PI / 2;
+    scene.add(floor);
+    const garment = new THREE.Group();
+    scene.add(garment);
+    three.current = { renderer, scene, camera, controls, garment, avatar: null, floor };
+
+    const resize = () => {
+      const w = el.clientWidth || 1;
+      const h = el.clientHeight || 1;
+      renderer.setSize(w, h);
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+    };
+    const ro = new ResizeObserver(resize);
+    ro.observe(el);
+    resize();
+    let raf = 0;
+    const tick = () => {
+      controls.update();
+      renderer.render(scene, camera);
+      raf = requestAnimationFrame(tick);
+    };
+    tick();
+
+    const w = new Worker(new URL('../sim/worker.ts', import.meta.url), { type: 'module' });
+    w.onmessage = (ev: MessageEvent<FromWorker>) => {
+      const m = ev.data;
+      if (m.type !== 'frame' || m.generation !== gen.current) return;
+      latest.current = m.stats;
+      latestPos.current = { positions: m.positions, mesh: meshRef.current };
+      for (const pm of pieceMeshes.current) {
+        const attr = pm.mesh.geometry.getAttribute('position') as THREE.BufferAttribute;
+        (attr.array as Float32Array).set(m.positions.subarray(pm.start * 3, (pm.start + pm.count) * 3));
+        attr.needsUpdate = true;
+        pm.mesh.geometry.computeVertexNormals();
+        pm.mesh.geometry.computeBoundingSphere();
+      }
+      onStatsRef.current?.(m.stats, m.msPerStep);
+    };
+    worker.current = w;
+    return () => {
+      cancelAnimationFrame(raf);
+      ro.disconnect();
+      w.terminate();
+      controls.dispose();
+      renderer.dispose();
+      el.removeChild(renderer.domElement);
+    };
+  }, []);
+
+  // avatar
+  useEffect(() => {
+    const t = three.current;
+    if (!t) return;
+    if (t.avatar) {
+      t.scene.remove(t.avatar);
+      disposeObject(t.avatar);
+    }
+    t.avatar = buildAvatarObject(body);
+    t.scene.add(t.avatar);
+  }, [body]);
+
+  // garment meshes + (re)start the simulation whenever pattern or body changes
+  useEffect(() => {
+    const t = three.current;
+    if (!t || !worker.current) return;
+    for (const pm of pieceMeshes.current) {
+      t.garment.remove(pm.mesh);
+      pm.mesh.geometry.dispose();
+      (pm.mesh.material as THREE.Material).dispose();
+    }
+    pieceMeshes.current = [];
+    for (const pr of mesh.pieces) {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(initial.slice(pr.start * 3, (pr.start + pr.count) * 3), 3));
+      g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(pr.count * 2), 2));
+      const idx: number[] = [];
+      for (let k = pr.triStart * 3; k < (pr.triStart + pr.triCount) * 3; k++) idx.push(mesh.triangles[k] - pr.start);
+      g.setIndex(idx);
+      g.computeVertexNormals();
+      const mat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, side: THREE.DoubleSide });
+      const m = new THREE.Mesh(g, mat);
+      m.name = pr.id;
+      t.garment.add(m);
+      pieceMeshes.current.push({ mesh: m, start: pr.start, count: pr.count });
+    }
+    gen.current += 1;
+    const msg: ToWorker = { type: 'init', generation: gen.current, mesh, positions: initial, body, fabric };
+    worker.current.postMessage(msg);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [mesh, initial]);
+
+  useEffect(() => {
+    worker.current?.postMessage({ type: 'fabric', fabric } satisfies ToWorker);
+  }, [fabric]);
+
+  // textures and UVs from baked pieces
+  useEffect(() => {
+    for (const pm of pieceMeshes.current) {
+      const b = baked.get(pm.mesh.name);
+      const mat = pm.mesh.material as THREE.MeshStandardMaterial;
+      if (!b) continue;
+      const uv = pm.mesh.geometry.getAttribute('uv') as THREE.BufferAttribute;
+      for (let i = 0; i < pm.count; i++) {
+        const x = mesh.rest2D[2 * (pm.start + i)];
+        const y = mesh.rest2D[2 * (pm.start + i) + 1];
+        uv.setXY(i, (x - b.minX) / b.widthMm, 1 - (y - b.minY) / b.heightMm);
+      }
+      uv.needsUpdate = true;
+      const tex = new THREE.CanvasTexture(b.canvas);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.anisotropy = 4;
+      mat.map?.dispose();
+      mat.map = tex;
+      mat.needsUpdate = true;
+    }
+  }, [baked, mesh]);
+
+  useImperativeHandle(ref, () => ({
+    setView(v) {
+      const t = three.current;
+      if (!t) return;
+      t.camera.position.copy(viewPosition(v === 'reset' ? 'front' : v));
+      t.controls.target.copy(TARGET);
+      t.controls.update();
+    },
+    stats: () => latest.current,
+    positions: () => latestPos.current,
+    pause: (paused) => worker.current?.postMessage({ type: 'pause', paused } satisfies ToWorker),
+    renderViews(w, h) {
+      const t = three.current!;
+      const { renderer, scene, camera, floor } = t;
+      const prevSize = renderer.getSize(new THREE.Vector2());
+      const prevRatio = renderer.getPixelRatio();
+      const prevPos = camera.position.clone();
+      const prevBg = scene.background;
+      const prevAspect = camera.aspect;
+      scene.background = null;
+      floor.visible = false;
+      renderer.setPixelRatio(1);
+      renderer.setSize(w, h, false);
+      renderer.setClearColor(0x000000, 0);
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+      const out = {} as Record<ViewName, HTMLCanvasElement>;
+      // pull back far enough that the outstretched sleeves fit the frame
+      const tanHalf = Math.tan((camera.fov * Math.PI) / 360);
+      const dist = Math.max(1100 / tanHalf, 1050 / (tanHalf * (w / h)));
+      for (const v of ['front', 'side', 'back'] as ViewName[]) {
+        camera.position.copy(viewPosition(v, dist));
+        camera.lookAt(TARGET);
+        renderer.render(scene, camera);
+        const c = document.createElement('canvas');
+        c.width = w;
+        c.height = h;
+        c.getContext('2d')!.drawImage(renderer.domElement, 0, 0, w, h);
+        out[v] = c;
+      }
+      scene.background = prevBg;
+      floor.visible = true;
+      renderer.setPixelRatio(prevRatio);
+      renderer.setSize(prevSize.x, prevSize.y);
+      camera.aspect = prevAspect;
+      camera.updateProjectionMatrix();
+      camera.position.copy(prevPos);
+      t.controls.update();
+      return out;
+    },
+  }));
+
+  return (
+    <div className="fitting-host" ref={host}>
+      {webglError && <div className="webgl-error">{webglError}</div>}
+    </div>
+  );
+});

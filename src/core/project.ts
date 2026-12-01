@@ -1,0 +1,223 @@
+// Portable project format. One JSON file holds the template reference, client
+// measurements, design settings, fabric placement and every image asset
+// (embedded as data URLs), so a project opens on another machine with no
+// network and no missing files. The pattern itself is re-drafted from these
+// inputs; a snapshot of key dimensions is stored to detect drift.
+
+import { Measurements, DEFAULT_MEASUREMENTS, Unit } from './measurements';
+import { KaftanParams, DEFAULT_KAFTAN, draftKaftan, KAFTAN_DRAFT_VERSION } from './kaftan';
+import { bounds, round } from './geometry';
+import { Pattern, sewingLoop } from './pattern';
+
+export const PROJECT_FORMAT = 'scarcies-studio-project';
+export const PROJECT_FORMAT_VERSION = 1;
+export const APP_VERSION = '0.1.0';
+
+export interface Asset {
+  id: string;
+  name: string;
+  kind: 'fabric' | 'motif' | 'trim';
+  mime: string;
+  dataUrl: string;
+  widthPx: number;
+  heightPx: number;
+  origin: string;
+  license: string;
+}
+
+export interface FabricSettings {
+  assetId: string;
+  /** real-world width of one repeat of the image, mm */
+  repeatWidthMm: number;
+  rotationDeg: number;
+  offsetXMm: number;
+  offsetYMm: number;
+  /** 'warp': print runs along the grainline; 'weft': turned 90 degrees */
+  direction: 'warp' | 'weft';
+  presetId: string;
+}
+
+export interface Motif {
+  id: string;
+  assetId: string;
+  pieceId: string;
+  /** centre, piece coordinates (mm) */
+  x: number;
+  y: number;
+  widthMm: number;
+  rotationDeg: number;
+}
+
+export interface Trim {
+  id: string;
+  assetId: string;
+  pieceId: string;
+  edgeId: string;
+  widthMm: number;
+}
+
+export interface Project {
+  format: typeof PROJECT_FORMAT;
+  formatVersion: number;
+  appVersion: string;
+  name: string;
+  createdAt: string;
+  savedAt: string;
+  template: { id: string; name: string; garment: 'kaftan'; draftVersion: number };
+  client: { name: string; unit: Unit; measurements: Measurements };
+  garment: KaftanParams;
+  fabric: FabricSettings;
+  motifs: Motif[];
+  trims: Trim[];
+  avatar: { armAngleDeg: number };
+  assets: Record<string, Asset>;
+  patternSnapshot?: PatternSnapshot;
+}
+
+export interface PatternSnapshot {
+  draftVersion: number;
+  dimensions: Record<string, number>;
+  pieces: Record<string, { width: number; height: number }>;
+}
+
+export interface Template {
+  id: string;
+  name: string;
+  description: string;
+  garment: KaftanParams;
+  fabric: FabricSettings;
+  motifs: Motif[];
+  trims: Trim[];
+}
+
+export const BUNDLED_TEMPLATES: Template[] = [
+  {
+    id: 'kaftan-classic',
+    name: 'Classic kaftan',
+    description: 'Ankle-length drop-shoulder kaftan with side slits and an embroidered medallion at the front neck.',
+    garment: { ...DEFAULT_KAFTAN },
+    fabric: { assetId: 'fabric:sunburst-wax', repeatWidthMm: 300, rotationDeg: 0, offsetXMm: 0, offsetYMm: 0, direction: 'warp', presetId: 'ankara' },
+    motifs: [{ id: 'm1', assetId: 'motif:medallion', pieceId: 'front', x: 0, y: 230, widthMm: 160, rotationDeg: 0 }],
+    trims: [
+      { id: 't1', assetId: 'trim:gold-braid', pieceId: 'front', edgeId: 'neckline', widthMm: 25 },
+      { id: 't2', assetId: 'trim:gold-braid', pieceId: 'back', edgeId: 'neckline', widthMm: 25 },
+    ],
+  },
+  {
+    id: 'kaftan-short',
+    name: 'Short kaftan top',
+    description: 'Hip-length kaftan with short sleeves, no slits.',
+    garment: { ...DEFAULT_KAFTAN, length: 800, sleeveLength: 300, sideSlit: 120, cuffWidth: 420 },
+    fabric: { assetId: 'fabric:indigo-resist', repeatWidthMm: 220, rotationDeg: 0, offsetXMm: 0, offsetYMm: 0, direction: 'warp', presetId: 'linen' },
+    motifs: [],
+    trims: [],
+  },
+];
+
+/** A client variation copies the template, so the template is never modified. */
+export function newProjectFromTemplate(t: Template, assets: Asset[], clientName = 'New client'): Project {
+  const now = new Date().toISOString();
+  const used = new Set([t.fabric.assetId, ...t.motifs.map((m) => m.assetId), ...t.trims.map((x) => x.assetId)]);
+  const assetMap: Record<string, Asset> = {};
+  for (const a of assets) if (used.has(a.id)) assetMap[a.id] = a;
+  return {
+    format: PROJECT_FORMAT,
+    formatVersion: PROJECT_FORMAT_VERSION,
+    appVersion: APP_VERSION,
+    name: `${t.name}, ${clientName}`,
+    createdAt: now,
+    savedAt: now,
+    template: { id: t.id, name: t.name, garment: 'kaftan', draftVersion: KAFTAN_DRAFT_VERSION },
+    client: { name: clientName, unit: 'cm', measurements: { ...DEFAULT_MEASUREMENTS } },
+    garment: structuredClone(t.garment),
+    fabric: structuredClone(t.fabric),
+    motifs: structuredClone(t.motifs),
+    trims: structuredClone(t.trims),
+    avatar: { armAngleDeg: 22 },
+    assets: structuredClone(assetMap),
+  };
+}
+
+export function draftProject(p: Project): Pattern {
+  return draftKaftan(p.client.measurements, p.garment);
+}
+
+export function snapshot(pattern: Pattern): PatternSnapshot {
+  const pieces: PatternSnapshot['pieces'] = {};
+  for (const piece of pattern.pieces) {
+    const b = bounds(sewingLoop(piece));
+    pieces[piece.id] = { width: round(b.maxX - b.minX, 2), height: round(b.maxY - b.minY, 2) };
+  }
+  const dimensions: Record<string, number> = {};
+  for (const [k, val] of Object.entries(pattern.dimensions)) dimensions[k] = round(val, 2);
+  return { draftVersion: pattern.draftVersion, dimensions, pieces };
+}
+
+/** Drop assets nobody references, add any referenced bundled asset that is missing. */
+export function collectAssets(p: Project, library: Asset[]): Record<string, Asset> {
+  const used = new Set([p.fabric.assetId, ...p.motifs.map((m) => m.assetId), ...p.trims.map((t) => t.assetId)]);
+  const out: Record<string, Asset> = {};
+  for (const id of used) {
+    const a = p.assets[id] ?? library.find((x) => x.id === id);
+    if (a) out[id] = a;
+  }
+  return out;
+}
+
+export function serializeProject(p: Project, library: Asset[] = []): string {
+  const out: Project = {
+    ...p,
+    format: PROJECT_FORMAT,
+    formatVersion: PROJECT_FORMAT_VERSION,
+    appVersion: APP_VERSION,
+    savedAt: new Date().toISOString(),
+    assets: collectAssets(p, library),
+    patternSnapshot: snapshot(draftProject(p)),
+  };
+  return JSON.stringify(out, null, 1);
+}
+
+export interface LoadResult {
+  project: Project;
+  warnings: string[];
+}
+
+export function parseProject(text: string): LoadResult {
+  let raw: any;
+  try {
+    raw = JSON.parse(text);
+  } catch {
+    throw new Error('This file is damaged or is not a Scarcies Studio project (not valid JSON).');
+  }
+  if (raw?.format !== PROJECT_FORMAT) throw new Error('This file is not a Scarcies Studio project.');
+  if (typeof raw.formatVersion !== 'number') throw new Error('Project has no format version.');
+  if (raw.formatVersion > PROJECT_FORMAT_VERSION)
+    throw new Error(`Project format ${raw.formatVersion} is newer than this app supports (${PROJECT_FORMAT_VERSION}). Update Scarcies Studio.`);
+  const warnings: string[] = [];
+  const p = migrate(raw);
+  for (const id of [p.fabric.assetId, ...p.motifs.map((m) => m.assetId), ...p.trims.map((t) => t.assetId)])
+    if (!p.assets[id]) warnings.push(`Asset ${id} is missing from the project file.`);
+  if (p.patternSnapshot) {
+    const now = snapshot(draftProject(p));
+    if (p.patternSnapshot.draftVersion !== now.draftVersion)
+      warnings.push(`Pattern was drafted with kaftan draft v${p.patternSnapshot.draftVersion}; this app uses v${now.draftVersion}. Check dimensions before cutting.`);
+    for (const [k, val] of Object.entries(p.patternSnapshot.dimensions)) {
+      const cur = now.dimensions[k];
+      if (cur !== undefined && Math.abs(cur - val) > 0.05)
+        warnings.push(`Saved ${k} was ${val} mm, re-drafted value is ${cur} mm.`);
+    }
+  }
+  return { project: p, warnings };
+}
+
+function migrate(raw: any): Project {
+  // Version 1 is the first format; future versions transform `raw` here step by step.
+  const p = raw as Project;
+  p.garment = { ...DEFAULT_KAFTAN, ...p.garment };
+  p.client.measurements = { ...DEFAULT_MEASUREMENTS, ...p.client.measurements };
+  p.motifs ??= [];
+  p.trims ??= [];
+  p.assets ??= {};
+  p.avatar ??= { armAngleDeg: 22 };
+  return p;
+}
