@@ -67,7 +67,8 @@ interface Props {
   /** resolved points of each piece ("front", "back", "sleeve") with all visible edits */
   nodes: Record<string, ResolvedNode[][]>;
   shapeOpts: ShapeOptions;
-  onShape(dragId: string, label: string, fn: ShapeFn): void;
+  /** `link`: whether this edit moved matching seams too (Alt flips the setting for one drag) */
+  onShape(dragId: string, label: string, fn: ShapeFn, link?: boolean): void;
   onShapeEnd(dragId: string, select?: Selection): void;
 }
 
@@ -98,6 +99,8 @@ const nextDragId = (p: string) => `${DRAG_KEY_PREFIX}${p}-${Date.now().toString(
 
 export function CuttingMat(props: Props) {
   const { pattern, ghost, design, garment, baked, bakedUrls, motifs, hiddenPieces, tool, unit, selection, fmt } = props;
+  // holding Alt while dragging flips "link matching seams" for that drag: one seam on its own, or both together
+  const shapeOptsFor = (alt: boolean): ShapeOptions => (alt ? { ...props.shapeOpts, link: !props.shapeOpts.link } : props.shapeOpts);
   const wrap = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ w: 800, h: 600 });
   const [view, setView] = useState<View>({ s: 0.3, tx: 40, ty: 40 });
@@ -399,8 +402,10 @@ export function CuttingMat(props: Props) {
       props.onMoveMotif(drag.id, Math.round(c.x - drag.pieceOff.x - drag.dx), Math.round(c.y - drag.pieceOff.y - drag.dy), drag.dragId);
     } else if (drag.kind === 'node') {
       const d = sub(c, drag.start);
-      props.onShape(drag.id, `Moved the ${drag.name}`, (layer) => moveNode(layer, props.basePattern, drag.piece, drag.key, v(Math.round(d.x * 2) / 2, Math.round(d.y * 2) / 2), props.shapeOpts));
+      const so = shapeOptsFor(e.altKey);
+      props.onShape(drag.id, `Moved the ${drag.name}`, (layer) => moveNode(layer, props.basePattern, drag.piece, drag.key, v(Math.round(d.x * 2) / 2, Math.round(d.y * 2) / 2), so), so.link);
     } else if (drag.kind === 'hdl') {
+      const so = shapeOptsFor(false); // Alt on a curve handle breaks the handle pair instead
       const vec = add(drag.orig, sub(c, drag.start));
       const h: { hin?: Vec2 | null; hout?: Vec2 | null } = { [drag.which]: vec };
       if (!drag.free && drag.other) {
@@ -408,20 +413,27 @@ export function CuttingMat(props: Props) {
         const n = Math.hypot(vec.x, vec.y) || 1;
         h[drag.which === 'hin' ? 'hout' : 'hin'] = v((-vec.x / n) * L, (-vec.y / n) * L);
       }
-      props.onShape(drag.id, 'Shaped a curve', (layer) => setHandles(layer, props.basePattern, drag.piece, drag.key, h, props.shapeOpts));
+      props.onShape(drag.id, 'Shaped a curve', (layer) => setHandles(layer, props.basePattern, drag.piece, drag.key, h, so), so.link);
     } else if (drag.kind === 'edge') {
       const d = sub(c, drag.start);
       const k = d.x * drag.normal.x + d.y * drag.normal.y;
       const delta = drag.free || e.shiftKey ? d : v(drag.normal.x * k, drag.normal.y * k);
-      props.onShape(drag.id, `Moved the ${(EDGE_NAMES[drag.edgeId] ?? drag.edgeId).toLowerCase()}`, (layer) => moveEdge(layer, props.basePattern, drag.piece, drag.edgeId, v(Math.round(delta.x * 2) / 2, Math.round(delta.y * 2) / 2), props.shapeOpts));
+      const so = shapeOptsFor(e.altKey);
+      props.onShape(drag.id, `Moved the ${(EDGE_NAMES[drag.edgeId] ?? drag.edgeId).toLowerCase()}`, (layer) => moveEdge(layer, props.basePattern, drag.piece, drag.edgeId, v(Math.round(delta.x * 2) / 2, Math.round(delta.y * 2) / 2), so), so.link);
     } else if (drag.kind === 'pull') {
       const d = sub(c, drag.start);
       if (Math.hypot(d.x, d.y) * view.s < 3) return;
-      const r = (layer: ShapeEdits | undefined) => insertNode(layer, props.basePattern, drag.piece, drag.edgeId, drag.t, drag.at, props.shapeOpts, drag.pid);
-      props.onShape(drag.id, 'Seam Pen: pulled a curve', (layer) => {
-        const ins = r(layer);
-        return setHandles(ins.shapes, props.basePattern, drag.piece, ins.key, { hin: v(-d.x, -d.y), hout: d }, props.shapeOpts);
-      });
+      const so = shapeOptsFor(e.altKey);
+      const r = (layer: ShapeEdits | undefined) => insertNode(layer, props.basePattern, drag.piece, drag.edgeId, drag.t, drag.at, so, drag.pid);
+      props.onShape(
+        drag.id,
+        'Seam Pen: pulled a curve',
+        (layer) => {
+          const ins = r(layer);
+          return setHandles(ins.shapes, props.basePattern, drag.piece, ins.key, { hin: v(-d.x, -d.y), hout: d }, so);
+        },
+        so.link,
+      );
     } else if (drag.kind === 'warp') {
       const now = sub(c, drag.off);
       setDrag({ ...drag, now });
