@@ -13,6 +13,8 @@ export type ToWorker =
 export type FromWorker = { type: 'frame'; generation: number; positions: Float32Array; stats: SimStats; msPerStep: number };
 
 let solver: ClothSolver | null = null;
+/** flat starting positions of the current garment, for re-sewing */
+let start: Float32Array | null = null;
 let generation = 0;
 let paused = false;
 let timer: ReturnType<typeof setTimeout> | null = null;
@@ -35,11 +37,13 @@ self.onmessage = (ev: MessageEvent<ToWorker>) => {
   const msg = ev.data;
   if (msg.type === 'init') {
     generation = msg.generation;
+    start = new Float32Array(msg.positions);
     solver = new ClothSolver(msg.mesh, msg.positions, msg.body, msg.fabric);
-  } else if (msg.type === 'fabric' && solver) {
-    solver.setFabric(msg.fabric);
-    // give the new fabric time to show its drape
-    solver.time = Math.min(solver.time, solver.sewDuration + 0.5);
+  } else if (msg.type === 'fabric' && solver && start) {
+    // Re-sew from the flat start with the new fabric. Changing the fabric on a
+    // garment already at rest barely moves it (cloth resting on the body and on
+    // itself stays put), which hides the real difference between fabrics.
+    solver = new ClothSolver(solver.mesh, start, solver.body, msg.fabric);
   } else if (msg.type === 'pause') {
     paused = msg.paused;
   }
