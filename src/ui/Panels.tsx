@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Project, Asset } from '../core/project';
+import { Project, Asset, projectGarment } from '../core/project';
 import type { Palette } from '../library/types';
 import { Alteration, History, describeDeltas, canUndo, canRedo } from '../core/layers';
 import { GarmentDef } from '../core/garment';
@@ -200,7 +200,7 @@ export function LayersPanel(p: LayersProps) {
               ▣
             </span>
             <span className="lname">
-              Kaftan block
+              {projectGarment(project).name} block
               <small>{project.template.name}</small>
             </span>
           </>,

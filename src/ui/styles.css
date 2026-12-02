@@ -245,3 +245,10 @@ button.danger { color: var(--err); }
 .trim-choice .lname small { opacity: 0.7; }
 .trim-spot { display: inline-flex; flex-direction: column; line-height: 1.25; }
 .trim-spot small { font-size: 11px; opacity: 0.65; }
+
+/* workshop blocks */
+.block-form { display: flex; flex-direction: column; gap: 6px; }
+.block-list { list-style: none; margin: 8px 0; padding: 0; }
+.block-list li { display: flex; align-items: center; gap: 6px; padding: 6px 0; border-top: 1px solid var(--line); }
+.block-list .lname { flex: 1; display: flex; flex-direction: column; font-size: 13px; min-width: 0; }
+.block-list .lname small { opacity: 0.7; }

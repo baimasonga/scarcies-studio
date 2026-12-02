@@ -23,7 +23,8 @@ import { PrintDesk } from './PrintDesk';
 import { openImageFile, openText, saveBytes, isDesktop } from '../platform';
 import { LibraryBrowser, LibTab } from './LibraryBrowser';
 import { MATERIALS, materialById, PALETTES, Palette, Material, UserLibrary, findPalette, allPalettes, libraryColourway, allPrints, allMotifs } from '../library';
-import { recolourAsset, loadUserLibrary, storeUserLibrary } from '../library/browser';
+import { recolourAsset, loadUserLibrary, storeUserLibrary, loadBlocks, storeBlocks } from '../library/browser';
+import { BlockLibrary, blockFromProject, projectFromBlock, serializeBlocks, mergeBlocks } from '../core/blocks';
 
 const PROJECT_FILTER = { name: 'Scarcies Studio project', extensions: ['scarcies'] };
 
@@ -51,6 +52,7 @@ function startValue(p: Project, param: string): number {
 const PIECE_NAMES: Record<string, string> = { front: 'Front', back: 'Back', sleeve: 'Sleeve', wrapper: 'Wrapper', cuff: 'Cuff', collar: 'Collar stand', placket: 'Placket strip', pocket: 'Chest pocket', legFront: 'Trouser front', legBack: 'Trouser back' };
 /** a right and left pair (sleeve#R, sleeve#L) is drawn and edited once, as its right piece */
 const isLeftTwin = (id: string) => id.endsWith('#L');
+const BLOCKS_FILTER = { name: 'Scarcies Studio workshop blocks', extensions: ['scarcies-blocks'] };
 
 export function App() {
   const [history, setHistory] = useState<History<Project>>(() => historyStart(newProjectFromTemplate(BUNDLED_TEMPLATES[0], BUNDLED_ASSETS, 'Sample client'), 'New from Classic kaftan'));
@@ -84,6 +86,8 @@ export function App() {
   const [seamsOpen, setSeamsOpen] = useState(false);
   // design library: the user's own additions, the open browser tab, and designs picked this session
   const [userLib, setUserLib] = useState<UserLibrary>(() => loadUserLibrary());
+  const [blocks, setBlocks] = useState<BlockLibrary>(() => loadBlocks());
+  const [blockForm, setBlockForm] = useState<{ name: string; note: string; keepClient: boolean } | null>(null);
   const [libTab, setLibTab] = useState<LibTab | null>(null);
   const [picks, setPicks] = useState<Record<string, Asset>>({});
   const [colourPalette, setColourPalette] = useState<string>('kente-gold');
@@ -258,7 +262,21 @@ export function App() {
     }
   };
 
+  const changeBlocks = (lib: BlockLibrary) => {
+    setBlocks(lib);
+    const err = storeBlocks(lib);
+    if (err) setNotice({ kind: 'error', text: err });
+  };
   const newProject = (templateId: string) => {
+    if (templateId.startsWith('block:')) {
+      const b = blocks.blocks.find((x) => `block:${x.id}` === templateId);
+      if (!b) return;
+      replaceProject(projectFromBlock(b, BUNDLED_ASSETS), `New from block ${b.name}`);
+      setPath(null);
+      setDirty(false);
+      setNotice({ kind: 'info', text: `New project from your block "${b.name}"${b.client ? `, on ${b.client.name}'s measurements` : ''}. Change the measurements to draft it for someone else. The block itself is never changed.` });
+      return;
+    }
     const t = BUNDLED_TEMPLATES.find((x) => x.id === templateId)!;
     replaceProject(newProjectFromTemplate(t, BUNDLED_ASSETS, 'New client'), `New from ${t.name}`);
     setPath(null);
@@ -782,6 +800,84 @@ export function App() {
             </div>
           ))}
           <Dims />
+          <h3>Workshop blocks</h3>
+          <p className="sub">Save this design (the block with its visible alterations and shape edits) as your own starting point. It appears under New from template. Fabric and embellishments are not saved with it.</p>
+          {blockForm ? (
+            <div className="block-form">
+              <label className="field">
+                <span className="field-label">Block name</span>
+                <input value={blockForm.name} onChange={(e) => setBlockForm({ ...blockForm, name: e.target.value })} data-testid="block-name" />
+              </label>
+              <label className="field">
+                <span className="field-label">Note</span>
+                <input value={blockForm.note} placeholder="Who it suits, what was changed" onChange={(e) => setBlockForm({ ...blockForm, note: e.target.value })} />
+              </label>
+              <label className="check">
+                <input type="checkbox" checked={blockForm.keepClient} onChange={(e) => setBlockForm({ ...blockForm, keepClient: e.target.checked })} />
+                Keep {project.client.name}'s measurements with it (untick for a house block on standard measurements)
+              </label>
+              <div className="row">
+                <button
+                  className="primary"
+                  data-testid="block-save"
+                  onClick={() => {
+                    const b = blockFromProject(project, blockForm.name, blockForm.note, blockForm.keepClient);
+                    changeBlocks({ version: 1, blocks: [...blocks.blocks, b] });
+                    setBlockForm(null);
+                    setNotice({ kind: 'info', text: `Saved the workshop block "${b.name}". Start a new project from it under New from template.` });
+                  }}
+                >
+                  Save block
+                </button>
+                <button onClick={() => setBlockForm(null)}>Cancel</button>
+              </div>
+            </div>
+          ) : (
+            <button onClick={() => setBlockForm({ name: `${garment.name}, ${project.client.name}`, note: '', keepClient: true })} data-testid="save-as-block">
+              Save as workshop block…
+            </button>
+          )}
+          {blocks.blocks.length > 0 && (
+            <ul className="block-list" data-testid="block-list">
+              {blocks.blocks.map((b) => (
+                <li key={b.id}>
+                  <span className="lname">
+                    {b.name}
+                    <small>
+                      {garmentDef(b.garmentType).name} · {b.client ? `fitted on ${b.client.name}` : 'standard measurements'} · {b.savedAt.slice(0, 10)}
+                      {b.note ? ` · ${b.note}` : ''}
+                    </small>
+                  </span>
+                  <button onClick={() => newProject(`block:${b.id}`)} title="Start a new project from this block">
+                    Start
+                  </button>
+                  <button className="danger" title="Remove from this computer" onClick={() => changeBlocks({ version: 1, blocks: blocks.blocks.filter((x) => x.id !== b.id) })}>
+                    Remove
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          <div className="row">
+            <button
+              onClick={async () => {
+                const f = await openText(BLOCKS_FILTER);
+                if (!f) return;
+                try {
+                  const { library, added } = mergeBlocks(blocks, f.text);
+                  changeBlocks(library);
+                  setNotice({ kind: 'info', text: `Added ${added} block${added === 1 ? '' : 's'} from ${f.name}.` });
+                } catch (e) {
+                  setNotice({ kind: 'error', text: (e as Error).message });
+                }
+              }}
+            >
+              Import blocks…
+            </button>
+            <button disabled={!blocks.blocks.length} onClick={() => saveBytes('Workshop blocks.scarcies-blocks', serializeBlocks(blocks), BLOCKS_FILTER, 'application/json')}>
+              Export blocks…
+            </button>
+          </div>
         </>
       );
     if (s.kind === 'fabric') {
@@ -1228,11 +1324,22 @@ export function App() {
         <div className="spacer" />
         <select aria-label="New from template" value="" onChange={(e) => e.target.value && newProject(e.target.value)}>
           <option value="">New from template…</option>
-          {BUNDLED_TEMPLATES.map((t) => (
-            <option key={t.id} value={t.id}>
-              {t.name}
-            </option>
-          ))}
+          <optgroup label="Templates">
+            {BUNDLED_TEMPLATES.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.name}
+              </option>
+            ))}
+          </optgroup>
+          {blocks.blocks.length > 0 && (
+            <optgroup label="Workshop blocks">
+              {blocks.blocks.map((b) => (
+                <option key={b.id} value={`block:${b.id}`}>
+                  {b.name}
+                </option>
+              ))}
+            </optgroup>
+          )}
         </select>
         <button onClick={() => setLibTab('material')} data-testid="open-library" title="Fabrics, prints, motifs and colour palettes">
           Library

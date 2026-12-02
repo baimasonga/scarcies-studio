@@ -177,6 +177,16 @@ Template "Agbada ensemble": the agbada robe worn over a buba (a kaftan: 800 mm l
 - **Mat labels.** Tall narrow pieces (height over 1.8 x width, such as trouser legs and the placket strip) now carry their label along the grain and their size on three lines, so neighbours no longer overlap.
 - **Tested.** Unit tests: the parts are worn innermost first; editing the trousers changes only the trousers; save and reopen keeps the parts; the three-garment drape closes its seams, does not penetrate the body, and stays under 60 crossings. The browser e2e checks the tabs, switching to the trousers, and the 3D drape with prefixed pieces (51/51).
 
+## Workshop blocks
+
+A workshop's own starting points (`src/core/blocks.ts`).
+
+- **Saving.** Select the block layer, then "Save as workshop block…". A block keeps the design as drafted now: the block plus every visible alteration (hidden layers are left out) and any free-form shape edits. Values set to 0 (automatic from the body) stay automatic, so a house block drafts to each new body. "Keep the client's measurements" saves whose body it was fitted on; untick it for a house block on standard measurements. Fabric, prints, motifs and trims are not part of a block. In an ensemble, the garment on the open tab is saved.
+- **Using.** Blocks appear under "Workshop blocks" in New from template, and in the block inspector with Start and Remove. A new project from a block uses the block's client measurements (or the standard ones), the plain fabric of that garment's first template, and brings shape edits in as one layer named after the block. The block itself never changes.
+- **Storage.** Kept in the webview's local storage on this computer, like the user library. "Export blocks…" writes a `.scarcies-blocks` file and "Import blocks…" reads one, skipping blocks already there and entries that are not valid garments.
+- **Tested.** Unit tests check: same pattern on the same client, hidden layers left out, automatic values kept automatic, a block from one garment of an ensemble, and export and import. The browser e2e saves a block from an altered agbada and starts a new project from it.
+- **Limits.** A block saved with an older draft version is drafted with the current one, which may differ slightly. Blocks are not yet shared automatically between computers: use export and import.
+
 ## Cloth self-collision
 
 Cloth passing through cloth had two causes, both fixed:
@@ -204,7 +214,7 @@ Height, chest, waist, hip, neck, shoulder width and arm length are used. Torso c
 2. Print a tiled PDF at 100%, measure the square and check tile joins; record results here.
 3. Kaftan details not drafted yet: front placket opening, cut-on-fold half pieces (would roughly halve the A4 page count), pockets.
 4. Solver decision, edge-against-edge contact, anisotropic stiffness.
-5. Next from the brief: reusable workshop blocks (embroidery and trim libraries are done, see Design library). The kaftan, iro and buba, long-sleeve shirt, agbada robe, sokoto and the agbada ensemble are done (see above). Still to add: darts, adding or removing ensemble parts in the UI, a fabric preset per part in the drape.
+5. The brief's garment and library plan is done (kaftan, iro and buba, shirt, agbada, sokoto, the ensemble, embroidery and trim libraries, workshop blocks). Still to add: darts, adding or removing ensemble parts in the UI, a fabric preset per part in the drape, user trim photos. The kaftan, iro and buba, long-sleeve shirt, agbada robe, sokoto and the agbada ensemble are done (see above). Still to add: darts, adding or removing ensemble parts in the UI, a fabric preset per part in the drape.
 
 ## Windows acceptance checklist
 
