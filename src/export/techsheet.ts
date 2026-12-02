@@ -9,6 +9,7 @@ import { MEASUREMENT_INFO, fmt } from '../core/measurements';
 import { presetById } from '../sim/solver';
 import { materialById } from '../library/materials';
 import { Op, Sheet, rect } from './drawing';
+import { trimNeeds, embroideryNotes } from './notions';
 
 function dimLine(a: Vec2, b: Vec2, label: string, offset: Vec2): Op[] {
   const A = v(a.x + offset.x, a.y + offset.y);
@@ -143,9 +144,10 @@ export function techSheet({ project, pattern, swatchJpeg, date }: TechSheetInput
   const notes = [
     `Seam allowance ${P.seamAllowance} mm; hem ${P.hemAllowance} mm; neckline ${P.neckAllowance} mm${project.template.garment === 'shirt' ? '' : ' (faced)'}.`,
     ...constructionNotes(project, pattern),
-    ...project.trims.map((t) => `Trim: ${project.assets[t.assetId]?.name ?? t.assetId}, ${t.widthMm} mm, along ${t.pieceId} ${t.edgeId}.`),
+    ...trimNeeds(project, pattern).map((t) => `Trim: ${t.name}, ${t.widthMm} mm wide, on ${t.spots.join(', ')}: ${fmt(t.lengthMm, unit)} in all; buy ${(t.buyMm / 1000).toFixed(1)} m (adds 5% and 10 cm for joins).`),
     ...Object.entries(project.pieceFabrics ?? {}).map(([pid, f]) => `Contrast fabric on ${pid}: ${project.assets[f.assetId]?.name ?? f.assetId}, repeat width ${fmt(f.repeatWidthMm, unit)}.`),
-    ...project.motifs.filter((m) => !m.hidden).map((m) => `Motif: ${project.assets[m.assetId]?.name ?? m.assetId}, ${m.widthMm} mm wide, centre ${m.x} mm from CF, ${m.y} mm below HPS on ${m.pieceId}.`),
+    ...embroideryNotes(project).map((e) => `Embroidery: ${e.name}, ${e.widthMm} x ${e.heightMm} mm on ${e.pieceId}, centre ${e.x} mm from centre, ${e.y} mm below the shoulder line. Stitches: ${e.stitch}. Threads: ${e.threads.join(', ')}.`),
+    ...project.motifs.filter((m) => !m.hidden && project.assets[m.assetId]?.recipe?.library !== 'embroidery').map((m) => `Motif: ${project.assets[m.assetId]?.name ?? m.assetId}, ${m.widthMm} mm wide, centre ${m.x} mm from CF, ${m.y} mm below HPS on ${m.pieceId}.`),
   ];
   let ny = 40 + (D.length + 40) * k + 16;
   ops.push({ t: 'text', x: 12, y: ny, size: 3.4, bold: true, text: 'Construction notes' });

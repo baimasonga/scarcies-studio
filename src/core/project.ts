@@ -40,7 +40,7 @@ export interface Asset {
 }
 
 export interface AssetRecipe {
-  library: 'print' | 'motif' | 'recolour';
+  library: 'print' | 'motif' | 'recolour' | 'embroidery' | 'trim';
   /** library design id (print or motif) */
   designId?: string;
   paletteId?: string;
@@ -49,7 +49,7 @@ export interface AssetRecipe {
   /** colourways of photos keep the original, so colourways never stack */
   sourceAssetId?: string;
   materialId?: string;
-  /** suggested real repeat (prints) or placed width (motifs), mm */
+  /** suggested real repeat (prints) or placed width (motifs, embroidery) or trim width, mm */
   repeatMm?: number;
   widthMm?: number;
 }
