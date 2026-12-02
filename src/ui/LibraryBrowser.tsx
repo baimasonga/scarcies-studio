@@ -8,7 +8,7 @@ import {
   libraryItems, searchLibrary, printAsset, motifAsset, embroideryAsset, trimAsset, findPalette, allPrints, renderPrint, renderMotif, renderEmbroidery, renderTrim, svgDataUrl,
   serializeUserLibrary, mergeUserLibrary, newUserPalette, isHexColor,
 } from '../library';
-import { paletteFromImage, shrinkImage } from '../library/browser';
+import { paletteFromImage, shrinkImage, turnImage } from '../library/browser';
 import { presetById } from '../sim/solver';
 import { openImageFile, openText, saveBytes } from '../platform';
 
@@ -56,7 +56,8 @@ export interface LibraryBrowserProps {
 type Editor =
   | { kind: 'palette'; name: string; colors: string[] }
   | { kind: 'print'; name: string; tags: string; repeatMm: number; dataUrl: string; w: number; h: number }
-  | { kind: 'motif'; name: string; tags: string; widthMm: number; dataUrl: string; w: number; h: number };
+  | { kind: 'motif'; name: string; tags: string; widthMm: number; dataUrl: string; w: number; h: number }
+  | { kind: 'trim'; name: string; tags: string; widthMm: number; dataUrl: string; w: number; h: number };
 
 export function LibraryBrowser(p: LibraryBrowserProps) {
   const [tab, setTab] = useState<LibTab>(p.initialTab);
@@ -88,13 +89,21 @@ export function LibraryBrowser(p: LibraryBrowserProps) {
   const setUser = (fn: (l: UserLibrary) => UserLibrary) => p.onUserChange(fn(structuredClone(p.user)));
 
   // ---------- add your own ----------
-  const startPhoto = async (kind: 'print' | 'motif') => {
+  const startPhoto = async (kind: 'print' | 'motif' | 'trim') => {
     const f = await openImageFile();
     if (!f) return;
     try {
-      const s = await shrinkImage(f.dataUrl, kind === 'print' ? 1200 : 800);
+      let s = await shrinkImage(f.dataUrl, kind === 'print' ? 1200 : 800);
+      // a trim runs along the edge: a photo taken upright is turned to run left to right
+      if (kind === 'trim' && s.height > s.width) s = await turnImage(s.dataUrl);
       const name = f.name.replace(/\.[a-z0-9]+$/i, '');
-      setEditor(kind === 'print' ? { kind, name, tags: '', repeatMm: 300, dataUrl: s.dataUrl, w: s.width, h: s.height } : { kind, name, tags: '', widthMm: 140, dataUrl: s.dataUrl, w: s.width, h: s.height });
+      setEditor(
+        kind === 'print'
+          ? { kind, name, tags: '', repeatMm: 300, dataUrl: s.dataUrl, w: s.width, h: s.height }
+          : kind === 'trim'
+            ? { kind, name, tags: '', widthMm: 25, dataUrl: s.dataUrl, w: s.width, h: s.height }
+            : { kind, name, tags: '', widthMm: 140, dataUrl: s.dataUrl, w: s.width, h: s.height },
+      );
     } catch (e) {
       p.onNotice(`Could not read that image: ${(e as Error).message}`, 'error');
     }
@@ -119,6 +128,10 @@ export function LibraryBrowser(p: LibraryBrowserProps) {
       const d: PrintDesign = { id, name: editor.name || 'My fabric', family: 'My fabrics', region: 'Pan-African', seed: 0, defaultPalette: 'monochrome', repeatMm: editor.repeatMm, tags: ['mine', ...tags], note: 'Your photo.', dataUrl: editor.dataUrl, widthPx: editor.w, heightPx: editor.h, user: true };
       setUser((l) => ((l.prints = [...l.prints, d]), l));
       setSelKey(`print:${id}`);
+    } else if (editor.kind === 'trim') {
+      const d: TrimDesign = { id, name: editor.name || 'My trim', family: 'My trims', region: 'Pan-African', seed: 0, defaultPalette: 'monochrome', widthMm: editor.widthMm, tags: ['mine', ...tags], note: 'Your photo of a trim.', dataUrl: editor.dataUrl, widthPx: editor.w, heightPx: editor.h, user: true };
+      setUser((l) => ((l.trims = [...(l.trims ?? []), d]), l));
+      setSelKey(`trim:${id}`);
     } else {
       const d: MotifDesign = { id, name: editor.name || 'My motif', family: 'My motifs', region: 'Pan-African', seed: 0, defaultPalette: 'monochrome', widthMm: editor.widthMm, tags: ['mine', ...tags], note: 'Your image.', dataUrl: editor.dataUrl, widthPx: editor.w, heightPx: editor.h, user: true };
       setUser((l) => ((l.motifs = [...l.motifs, d]), l));
@@ -133,6 +146,7 @@ export function LibraryBrowser(p: LibraryBrowserProps) {
       if (x.kind === 'palette') l.palettes = l.palettes.filter((y) => y.id !== x.item.id);
       if (x.kind === 'print') l.prints = l.prints.filter((y) => y.id !== x.item.id);
       if (x.kind === 'motif') l.motifs = l.motifs.filter((y) => y.id !== x.item.id);
+      if (x.kind === 'trim') l.trims = (l.trims ?? []).filter((y) => y.id !== x.item.id);
       return l;
     });
   const exportLibrary = async () => {
@@ -257,6 +271,7 @@ export function LibraryBrowser(p: LibraryBrowserProps) {
           <p className="sub">The top of the strip sits on the edge of the garment. The tech sheet lists the length to buy.</p>
           <div className="row">
             <button className="primary" onClick={() => p.onUseTrim(assetFor(x)!, t.widthMm)} data-testid="lib-use-trim">Use this trim</button>
+            {userBadge}
           </div>
           <p className="tags">{t.tags.map((g) => <span key={g}>{g}</span>)}</p>
         </>
@@ -328,7 +343,7 @@ export function LibraryBrowser(p: LibraryBrowserProps) {
     if (!editor) return null;
     return (
       <div className="lib-editor" role="dialog" aria-label="Add to my library">
-        <h2>{editor.kind === 'palette' ? 'New colour palette' : editor.kind === 'print' ? 'Add a fabric photo' : 'Add a motif'}</h2>
+        <h2>{editor.kind === 'palette' ? 'New colour palette' : editor.kind === 'print' ? 'Add a fabric photo' : editor.kind === 'trim' ? 'Add a trim photo' : 'Add a motif'}</h2>
         <label className="field">
           <span className="field-label">Name</span>
           <input value={editor.name} onChange={(e) => setEditor({ ...editor, name: e.target.value } as Editor)} data-testid="lib-ed-name" />
@@ -349,19 +364,21 @@ export function LibraryBrowser(p: LibraryBrowserProps) {
           </>
         ) : (
           <>
-            <div className={`lib-big ${editor.kind === 'motif' ? 'motif' : ''}`} style={{ backgroundImage: `url("${editor.dataUrl}")`, backgroundSize: editor.kind === 'motif' ? 'contain' : 'cover' }} />
+            <div className={`lib-big ${editor.kind === 'motif' ? 'motif' : editor.kind === 'trim' ? 'trim' : ''}`} style={{ backgroundImage: `url("${editor.dataUrl}")`, backgroundSize: editor.kind === 'print' ? 'cover' : 'contain' }} />
+            {editor.kind === 'trim' && <p className="sub">Crop the photo to the trim, lying flat and running left to right; the top of the photo goes along the edge of the garment. It repeats along the edge.</p>}
             <label className="field">
               <span className="field-label">Tags (comma separated)</span>
               <input value={editor.tags} onChange={(e) => setEditor({ ...editor, tags: e.target.value } as Editor)} placeholder="e.g. ankara, blue, wedding" />
             </label>
             <label className="field">
-              <span className="field-label">{editor.kind === 'print' ? 'Real width of the photo (one repeat), mm' : 'Usual width on the garment, mm'}</span>
+              <span className="field-label">{editor.kind === 'print' ? 'Real width of the photo (one repeat), mm' : editor.kind === 'trim' ? 'Real width of the trim (top to bottom), mm' : 'Usual width on the garment, mm'}</span>
               <input
                 type="number"
                 min={10}
                 max={2000}
                 value={editor.kind === 'print' ? editor.repeatMm : editor.widthMm}
-                onChange={(e) => setEditor(editor.kind === 'print' ? { ...editor, repeatMm: Number(e.target.value) || 300 } : { ...editor, widthMm: Number(e.target.value) || 140 })}
+                onChange={(e) => setEditor(editor.kind === 'print' ? { ...editor, repeatMm: Number(e.target.value) || 300 } : { ...editor, widthMm: Number(e.target.value) || (editor.kind === 'trim' ? 25 : 140) })}
+                data-testid="lib-ed-width"
               />
             </label>
           </>
@@ -415,6 +432,7 @@ export function LibraryBrowser(p: LibraryBrowserProps) {
             {tab === 'palette' && <button className="lib-card add" onClick={() => setEditor({ kind: 'palette', name: 'My palette', colors: ['#f2ead6', '#1d3b6b', '#e0662a', '#f4c542'] })} data-testid="lib-add-palette">+<b>New palette</b><small>or from a photo</small></button>}
             {tab === 'print' && <button className="lib-card add" onClick={() => startPhoto('print')}>+<b>Add fabric photo</b><small>your own print</small></button>}
             {tab === 'motif' && <button className="lib-card add" onClick={() => startPhoto('motif')}>+<b>Add motif image</b><small>PNG with transparency works best</small></button>}
+            {tab === 'trim' && <button className="lib-card add" onClick={() => startPhoto('trim')} data-testid="lib-add-trim">+<b>Add trim photo</b><small>braid, lace or ribbon you bought</small></button>}
             {items.map(card)}
           </div>
           <aside className="lib-detail">{editor ? editorView() : details(sel)}</aside>
@@ -424,7 +442,7 @@ export function LibraryBrowser(p: LibraryBrowserProps) {
             All prints, motifs, embroidery and trims here are original designs drawn by the app in the style of each tradition, not copies of branded prints. Your own photos and palettes are kept on this computer.
           </span>
           <button onClick={importLibrary}>Import library…</button>
-          <button onClick={exportLibrary} disabled={!p.user.palettes.length && !p.user.prints.length && !p.user.motifs.length}>Export my library…</button>
+          <button onClick={exportLibrary} disabled={!p.user.palettes.length && !p.user.prints.length && !p.user.motifs.length && !p.user.trims?.length}>Export my library…</button>
         </footer>
       </div>
     </div>
