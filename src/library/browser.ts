@@ -73,6 +73,22 @@ export async function shrinkImage(dataUrl: string, maxPx = 1200): Promise<{ data
   return { dataUrl: isPng ? canvas.toDataURL('image/png') : canvas.toDataURL('image/jpeg', 0.88), width: canvas.width, height: canvas.height };
 }
 
+/** Turns a photo a quarter turn (clockwise), so an upright strip runs left to right. */
+export async function turnImage(dataUrl: string): Promise<{ dataUrl: string; width: number; height: number }> {
+  const img = new Image();
+  img.src = dataUrl;
+  await img.decode();
+  const canvas = document.createElement('canvas');
+  canvas.width = img.naturalHeight;
+  canvas.height = img.naturalWidth;
+  const ctx = canvas.getContext('2d')!;
+  ctx.translate(canvas.width, 0);
+  ctx.rotate(Math.PI / 2);
+  ctx.drawImage(img, 0, 0);
+  const isPng = dataUrl.startsWith('data:image/png');
+  return { dataUrl: isPng ? canvas.toDataURL('image/png') : canvas.toDataURL('image/jpeg', 0.88), width: canvas.width, height: canvas.height };
+}
+
 // ---------- user library storage ----------
 // Kept in the webview's local storage on this computer (WebView2 keeps it in
 // the app's data folder). Export/import a library file to move or back it up.
@@ -83,7 +99,7 @@ export function loadUserLibrary(): UserLibrary {
   try {
     const raw = JSON.parse(localStorage.getItem(KEY) ?? 'null');
     if (raw && raw.format === USER_LIBRARY_FORMAT)
-      return { version: 1, palettes: raw.palettes ?? [], prints: raw.prints ?? [], motifs: raw.motifs ?? [] };
+      return { version: 1, palettes: raw.palettes ?? [], prints: raw.prints ?? [], motifs: raw.motifs ?? [], trims: raw.trims ?? [] };
   } catch {
     /* unreadable: start empty */
   }
