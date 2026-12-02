@@ -352,20 +352,25 @@ try {
   }
   // darts: click the side seam with the Dart tool, drag its point, type a width; sewn closed in 3D; then undone
   {
-    // a point on the side seam itself (the seam is curved by now): the point the Seam Pen added
-    const onSide = added ? await node(`front-${added}`) : null;
     const darts = () => H(() => {
       const p = window.__scarcies.getPattern();
       const e = (id) => p.pieces.find((x) => x.id === 'front').edges.find((x) => x.id === id);
       return { R: (e('sideR').darts ?? []).length, L: (e('sideL').darts ?? []).length, layer: window.__scarcies.getProject().alterations.flatMap((a) => a.shape?.front?.darts ?? []) };
     });
     const tD = await simTime();
-    // the tool options bar changes height with the tool, which moves the mat: follow the front piece
-    const before = await page.locator('[data-piece="front"]').boundingBox();
     await page.keyboard.press('d');
     await page.waitForTimeout(250);
-    const after = await page.locator('[data-piece="front"]').boundingBox();
-    if (onSide) await page.mouse.click(onSide.x + after.x - before.x, onSide.y + after.y - before.y);
+    // a point on the front side seam, mapped from pattern millimetres to the screen through the piece's own transform
+    const onSide = await H(() => {
+      const e = window.__scarcies.getPattern().pieces.find((x) => x.id === 'front').edges.find((x) => x.id === 'sideR');
+      const q = e.points[Math.floor(e.points.length * 0.3)];
+      const g = document.querySelector('[data-piece="front"]');
+      const m = g.getScreenCTM();
+      const pt = new DOMPoint(q.x, q.y).matrixTransform(m);
+      return { x: pt.x, y: pt.y };
+    });
+    await page.mouse.move(onSide.x, onSide.y);
+    await page.mouse.click(onSide.x, onSide.y);
     await page.waitForTimeout(300);
     const d1 = await darts();
     check('Dart tool: clicking the side seam adds a dart there, mirrored on the other side seam', d1.R === 1 && d1.L === 1 && d1.layer.length === 2, d1);
