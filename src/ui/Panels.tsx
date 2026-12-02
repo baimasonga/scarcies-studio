@@ -380,9 +380,19 @@ export function ToolOptions(p: OptionsProps) {
           <label className="check" title="An edit on one half is copied to the other half">
             <input type="checkbox" checked={p.shapeOpts.mirror} onChange={(e) => p.onShapeOpts({ ...p.shapeOpts, mirror: e.target.checked })} data-testid="opt-mirror" /> Mirror left and right
           </label>
-          <label className="check" title="Shoulder, armhole, side, slit and hem points move on front and back together, and the sleeve head follows the armhole, so seams that sew together keep the same length">
-            <input type="checkbox" checked={p.shapeOpts.link} onChange={(e) => p.onShapeOpts({ ...p.shapeOpts, link: e.target.checked })} data-testid="opt-link" /> Link matching seams
-          </label>
+          <span className="seg link-seg" role="group" aria-label="Matching seams" title="Seams that sew together (front and back side seams, trouser inseams) can move together or one at a time. Hold Alt while dragging to do the other for one drag. Set single seams in the line's properties.">
+            <button className={p.shapeOpts.link ? 'on' : ''} aria-pressed={p.shapeOpts.link} onClick={() => p.onShapeOpts({ ...p.shapeOpts, link: true })} data-testid="opt-link">
+              🔗 Seams together
+            </button>
+            <button className={p.shapeOpts.link ? '' : 'on'} aria-pressed={!p.shapeOpts.link} onClick={() => p.onShapeOpts({ ...p.shapeOpts, link: false })} data-testid="opt-unlink">
+              One seam
+            </button>
+          </span>
+          {p.shapeOpts.link && (p.shapeOpts.unlinked?.length ?? 0) > 0 && (
+            <button className="link-reset" onClick={() => p.onShapeOpts({ ...p.shapeOpts, unlinked: [] })} title="Seams set to move on their own will follow their matching seam again">
+              {p.shapeOpts.unlinked!.length} on their own · relink all
+            </button>
+          )}
         </span>
       )}
       <span className="spacer" />

@@ -338,6 +338,18 @@ try {
   check('Seam Pen: a point added on the side seam and pulled makes a curved side; front and back side seams stay equal and every seam still matches',
     !!added && fg3.sidePts > 10 && Math.abs(fg3.sideF - fg3.sideB) < 0.1 && fg3.seamText.includes('seams match'), { added, sidePts: fg3.sidePts, front: fg3.sideF, back: fg3.sideB, seamCheck: fg3.seamText });
   await page.screenshot({ path: `${OUT}/e2e-07b-freehand.png` });
+  // one seam on its own: Alt-drag moves only the front side seam; Ctrl+Z puts it back
+  if (added) {
+    const from = await node(`front-${added}`);
+    await page.keyboard.down('Alt');
+    await dragBy(from, -12, 0);
+    await page.keyboard.up('Alt');
+    const fg4 = await geo();
+    check('Matching seams: Alt-drag moves the front side seam on its own; the back side seam stays', Math.abs(fg4.sideF - fg3.sideF) > 0.5 && Math.abs(fg4.sideB - fg3.sideB) < 0.01, { front: [fg3.sideF, fg4.sideF], back: [fg3.sideB, fg4.sideB] });
+    await page.mouse.click(5, 300);
+    await page.keyboard.press('Control+z');
+    await page.waitForTimeout(300);
+  }
   const k3 = await state();
 
   // Fabric Fill: sleeves in the indigo fabric
