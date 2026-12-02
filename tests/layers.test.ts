@@ -93,6 +93,16 @@ describe('history', () => {
     h = historyPush(h, 4, 'drag', 'k', 9000); // after a pause: new step
     expect(h.entries.length).toBe(3);
   });
+
+  it('one drag gesture is one step even when its frames arrive seconds apart (slow machine)', () => {
+    let h = historyStart(0);
+    h = historyPush(h, 1, 'drag', 'drag:reshape-a-1', 1000);
+    h = historyPush(h, 2, 'drag', 'drag:reshape-a-1', 4000);
+    h = historyPush(h, 3, 'drag', 'drag:reshape-a-1', 9000);
+    expect(h.entries.map((e) => e.state)).toEqual([0, 3]);
+    h = historyPush(h, 4, 'drag', 'drag:reshape-b-2', 9100); // the next gesture is its own step
+    expect(h.entries.map((e) => e.state)).toEqual([0, 3, 4]);
+  });
 });
 
 describe('canvas tools', () => {

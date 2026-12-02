@@ -112,6 +112,12 @@ export interface History<T> {
 
 export const HISTORY_LIMIT = 100;
 export const MERGE_WINDOW_MS = 1200;
+/**
+ * Keys of one pointer gesture (a drag). Every step of a gesture is one undo
+ * step however slowly the frames arrive; other keys (nudges, typing) merge
+ * only within MERGE_WINDOW_MS.
+ */
+export const DRAG_KEY_PREFIX = 'drag:';
 
 export function historyStart<T>(state: T, label = 'Opened'): History<T> {
   return { entries: [{ label, state, at: Date.now() }], index: 0 };
@@ -120,7 +126,7 @@ export function historyStart<T>(state: T, label = 'Opened'): History<T> {
 /** Record a new state. Redo steps after the current one are dropped, as in a photo editor. */
 export function historyPush<T>(h: History<T>, state: T, label: string, key?: string, now = Date.now()): History<T> {
   const cur = h.entries[h.index];
-  if (key && cur.key === key && h.index === h.entries.length - 1 && now - cur.at < MERGE_WINDOW_MS && h.index > 0) {
+  if (key && cur.key === key && h.index === h.entries.length - 1 && (key.startsWith(DRAG_KEY_PREFIX) || now - cur.at < MERGE_WINDOW_MS) && h.index > 0) {
     const entries = h.entries.slice(0, h.index);
     entries.push({ label, state, key, at: now });
     return { entries, index: h.index };
