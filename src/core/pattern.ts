@@ -1,0 +1,147 @@
+import { Vec2, polylineLength, offsetLoop, pointAt } from './geometry';
+
+export type EdgeKind = 'seam' | 'hem' | 'neck' | 'open';
+
+/** One named part of a piece boundary, in sewing-line coordinates (mm, y down). */
+export interface PieceEdge {
+  id: string;
+  kind: EdgeKind;
+  points: Vec2[];
+  /** cutting allowance added outside the sewing line, mm */
+  allowance: number;
+}
+
+export interface Notch {
+  edgeId: string;
+  /** arc-length fraction along the edge */
+  t: number;
+  count: 1 | 2;
+}
+
+export interface PatternPiece {
+  id: string;
+  name: string;
+  /** boundary as consecutive edges; last point of edge i equals first of edge i+1 */
+  edges: PieceEdge[];
+  grainline: [Vec2, Vec2];
+  notches: Notch[];
+  cutQuantity: number;
+  /** 'mirror-pair': cut pairs face to face; 'single': cut once on open fabric */
+  mirror: 'single' | 'mirror-pair';
+  labelAt: Vec2;
+}
+
+export interface SeamSide {
+  piece: string;
+  edge: string;
+  /** walk the edge backwards so both sides run in the same sewing direction */
+  reversed: boolean;
+}
+
+export interface Seam {
+  id: string;
+  name: string;
+  a: SeamSide;
+  b: SeamSide;
+  /** intentional length difference (eased side longer), mm */
+  ease: number;
+}
+
+export interface Pattern {
+  garment: string;
+  draftVersion: number;
+  pieces: PatternPiece[];
+  seams: Seam[];
+  /** key finished dimensions for display and checks, mm */
+  dimensions: Record<string, number>;
+}
+
+export function sewingLoop(piece: PatternPiece): Vec2[] {
+  const pts: Vec2[] = [];
+  for (const e of piece.edges) pts.push(...e.points.slice(0, -1));
+  return pts;
+}
+
+/** Cutting line: sewing line pushed outward by each edge's allowance. */
+export function cuttingLoop(piece: PatternPiece): Vec2[] {
+  const pts: Vec2[] = [];
+  const d: number[] = [];
+  for (const e of piece.edges) {
+    for (let i = 0; i < e.points.length - 1; i++) {
+      pts.push(e.points[i]);
+      d.push(e.allowance);
+    }
+  }
+  return offsetLoop(pts, d);
+}
+
+export function edgeOf(p: Pattern, side: SeamSide): PieceEdge {
+  const piece = p.pieces.find((x) => x.id === side.piece);
+  const edge = piece?.edges.find((e) => e.id === side.edge);
+  if (!edge) throw new Error(`Seam refers to missing edge ${side.piece}.${side.edge}`);
+  return edge;
+}
+
+export function sidePoints(p: Pattern, side: SeamSide): Vec2[] {
+  const pts = edgeOf(p, side).points;
+  return side.reversed ? [...pts].reverse() : pts;
+}
+
+export const edgeLength = (e: PieceEdge) => polylineLength(e.points);
+
+export function notchGeometry(piece: PatternPiece, n: Notch): { p: Vec2; tangent: Vec2 } {
+  const e = piece.edges.find((x) => x.id === n.edgeId)!;
+  return pointAt(e.points, n.t);
+}
+
+export interface SeamCheck {
+  seamId: string;
+  name: string;
+  lengthA: number;
+  lengthB: number;
+  difference: number;
+  ease: number;
+  ok: boolean;
+  message: string;
+}
+
+export interface Diagnostics {
+  seams: SeamCheck[];
+  unpaired: { piece: string; edge: string }[];
+  problems: string[];
+}
+
+/** Check that every seam edge has a partner and that paired lengths agree after ease. */
+export function diagnose(p: Pattern, toleranceMm = 2): Diagnostics {
+  const seams: SeamCheck[] = [];
+  const used = new Set<string>();
+  const problems: string[] = [];
+  for (const s of p.seams) {
+    let la = 0;
+    let lb = 0;
+    try {
+      la = edgeLength(edgeOf(p, s.a));
+      lb = edgeLength(edgeOf(p, s.b));
+    } catch (err) {
+      problems.push(String((err as Error).message));
+      continue;
+    }
+    used.add(`${s.a.piece}.${s.a.edge}`);
+    used.add(`${s.b.piece}.${s.b.edge}`);
+    const diff = Math.abs(la - lb);
+    const ok = diff <= s.ease + toleranceMm;
+    const message = ok
+      ? `${s.name}: lengths match (${la.toFixed(1)} / ${lb.toFixed(1)} mm${s.ease ? `, ${s.ease} mm ease allowed` : ''}).`
+      : `${s.name}: ${la.toFixed(1)} mm vs ${lb.toFixed(1)} mm differs by ${diff.toFixed(1)} mm, more than the ${s.ease} mm intended ease.`;
+    if (!ok) problems.push(message);
+    seams.push({ seamId: s.id, name: s.name, lengthA: la, lengthB: lb, difference: diff, ease: s.ease, ok, message });
+  }
+  const unpaired: { piece: string; edge: string }[] = [];
+  for (const piece of p.pieces)
+    for (const e of piece.edges)
+      if (e.kind === 'seam' && !used.has(`${piece.id}.${e.id}`)) {
+        unpaired.push({ piece: piece.id, edge: e.id });
+        problems.push(`${piece.name}: seam edge "${e.id}" has no partner.`);
+      }
+  return { seams, unpaired, problems };
+}

@@ -3,3 +3,4 @@ dist
 src-tauri/target
 test-output
 *.log
+target/

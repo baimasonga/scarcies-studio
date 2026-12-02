@@ -1,0 +1,7 @@
+[package]
+name = "safe-save"
+version = "0.1.0"
+edition = "2021"
+description = "Atomic file save with last-good backup, for Scarcies Studio projects"
+
+[dependencies]

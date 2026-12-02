@@ -1,0 +1,46 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="300" height="300" viewBox="0 0 300 300">
+<rect width="300" height="300" fill="#1c2f5e"/>
+<g fill="none" stroke="#dfe6f2" stroke-width="5">
+<rect x="15" y="15" width="120" height="120" transform="rotate(45 75 75)" opacity="0.85"/>
+<rect x="30" y="30" width="90" height="90" transform="rotate(45 75 75)" opacity="0.7"/>
+<rect x="45" y="45" width="60" height="60" transform="rotate(45 75 75)" opacity="0.55"/>
+<rect x="60" y="60" width="30" height="30" transform="rotate(45 75 75)" opacity="0.4"/>
+<rect x="165" y="15" width="120" height="120" transform="rotate(45 225 75)" opacity="0.85"/>
+<rect x="180" y="30" width="90" height="90" transform="rotate(45 225 75)" opacity="0.7"/>
+<rect x="195" y="45" width="60" height="60" transform="rotate(45 225 75)" opacity="0.55"/>
+<rect x="210" y="60" width="30" height="30" transform="rotate(45 225 75)" opacity="0.4"/>
+<rect x="15" y="165" width="120" height="120" transform="rotate(45 75 225)" opacity="0.85"/>
+<rect x="30" y="180" width="90" height="90" transform="rotate(45 75 225)" opacity="0.7"/>
+<rect x="45" y="195" width="60" height="60" transform="rotate(45 75 225)" opacity="0.55"/>
+<rect x="60" y="210" width="30" height="30" transform="rotate(45 75 225)" opacity="0.4"/>
+<rect x="165" y="165" width="120" height="120" transform="rotate(45 225 225)" opacity="0.85"/>
+<rect x="180" y="180" width="90" height="90" transform="rotate(45 225 225)" opacity="0.7"/>
+<rect x="195" y="195" width="60" height="60" transform="rotate(45 225 225)" opacity="0.55"/>
+<rect x="210" y="210" width="30" height="30" transform="rotate(45 225 225)" opacity="0.4"/>
+</g><g fill="#dfe6f2">
+<circle cx="0" cy="0" r="5"/>
+<circle cx="0" cy="100" r="5"/>
+<circle cx="0" cy="200" r="5"/>
+<circle cx="0" cy="300" r="5"/>
+<circle cx="50" cy="50" r="5"/>
+<circle cx="50" cy="150" r="5"/>
+<circle cx="50" cy="250" r="5"/>
+<circle cx="100" cy="0" r="5"/>
+<circle cx="100" cy="100" r="5"/>
+<circle cx="100" cy="200" r="5"/>
+<circle cx="100" cy="300" r="5"/>
+<circle cx="150" cy="50" r="5"/>
+<circle cx="150" cy="150" r="5"/>
+<circle cx="150" cy="250" r="5"/>
+<circle cx="200" cy="0" r="5"/>
+<circle cx="200" cy="100" r="5"/>
+<circle cx="200" cy="200" r="5"/>
+<circle cx="200" cy="300" r="5"/>
+<circle cx="250" cy="50" r="5"/>
+<circle cx="250" cy="150" r="5"/>
+<circle cx="250" cy="250" r="5"/>
+<circle cx="300" cy="0" r="5"/>
+<circle cx="300" cy="100" r="5"/>
+<circle cx="300" cy="200" r="5"/>
+<circle cx="300" cy="300" r="5"/>
+</g></svg>

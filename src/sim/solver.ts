@@ -1,0 +1,282 @@
+// Cloth solver: extended position-based dynamics (XPBD) with small substeps.
+//
+// Engineering note (brief: "treat the cloth solver as a separate decision"):
+// this is a prototype solver written for one garment so that seam constraints,
+// bending, body collisions and mesh updates can be evaluated before choosing a
+// production solver. Implemented: stretch and bend distance constraints,
+// virtual sewing (seam pairs pulled to zero length), gravity, damping,
+// collisions with the analytic avatar, friction. Not implemented: cloth
+// self-collision, anisotropic (warp/weft) stiffness, real material calibration.
+
+import { ClothMesh } from './clothMesh';
+import { BodyModel, collide } from './body';
+import { Pattern } from '../core/pattern';
+
+export interface FabricPhysics {
+  id: string;
+  name: string;
+  /** areal density, kg/m^2 */
+  density: number;
+  /** compliance of stretch constraints (lower = stiffer) */
+  stretchCompliance: number;
+  /** compliance of bending constraints (higher = drapier) */
+  bendCompliance: number;
+  /** velocity damping per second, 0..1 */
+  damping: number;
+  friction: number;
+  /** what this preset approximates, shown to the user */
+  note: string;
+}
+
+export const FABRIC_PRESETS: FabricPhysics[] = [
+  { id: 'ankara', name: 'Ankara wax cotton', density: 0.13, stretchCompliance: 1e-7, bendCompliance: 4e-4, damping: 0.6, friction: 0.5, note: 'Medium-weight plain-weave cotton, fairly crisp.' },
+  { id: 'bazin', name: 'Bazin riche (damask)', density: 0.2, stretchCompliance: 1e-7, bendCompliance: 6e-5, damping: 0.7, friction: 0.5, note: 'Heavy polished damask, stiff, holds its shape.' },
+  { id: 'linen', name: 'Linen', density: 0.16, stretchCompliance: 1e-7, bendCompliance: 1.5e-4, damping: 0.6, friction: 0.6, note: 'Medium linen, between Ankara and Bazin in stiffness.' },
+  { id: 'chiffon', name: 'Chiffon', density: 0.05, stretchCompliance: 3e-7, bendCompliance: 3e-2, damping: 1.2, friction: 0.4, note: 'Light sheer fabric, very drapey.' },
+];
+
+export const presetById = (id: string) => FABRIC_PRESETS.find((f) => f.id === id) ?? FABRIC_PRESETS[0];
+
+/** Where each flat piece starts in 3D before sewing, from the avatar landmarks. */
+export function initialPlacement(pattern: Pattern, mesh: ClothMesh, body: BodyModel): Float32Array {
+  const out = new Float32Array(mesh.vertexCount * 3);
+  const L = body.landmarks;
+  const Y0 = L.hpsY + 15;
+  const zF = L.maxHalfDepth + 70;
+  const Rw = 700;
+  const AH = pattern.dimensions.armholeDepth;
+  const panelHalf = pattern.dimensions.panelWidth / 2;
+  const sleeveLen = pattern.dimensions.sleevePieceLength;
+  const cuffHalf = pattern.dimensions.cuff / 2;
+  for (const pr of mesh.pieces) {
+    for (let k = pr.start; k < pr.start + pr.count; k++) {
+      const x = mesh.rest2D[2 * k];
+      const y = mesh.rest2D[2 * k + 1];
+      let X: number, Y: number, Z: number;
+      if (pr.id === 'front' || pr.id === 'back') {
+        const s = pr.id === 'front' ? 1 : -1;
+        X = x;
+        Y = Y0 - y;
+        Z = s * Math.max(30, zF - (x * x) / (2 * Rw));
+      } else {
+        const right = pr.id.endsWith('#R');
+        const J = right ? L.armJointR : L.armJointL;
+        const d = right ? L.armDirR : L.armDirL;
+        // perpendicular to the arm in the XY plane, pointing upward
+        const sinA = -d[1];
+        const upv = [(right ? 1 : -1) * sinA, Math.abs(d[0]), 0];
+        const t0 = (panelHalf - Math.abs(J[0])) / Math.abs(d[0]);
+        const along = t0 + y;
+        const hwv = AH + (cuffHalf - AH) * (y / sleeveLen);
+        const rho = Math.max(hwv / Math.PI, 20);
+        const phi = (Math.PI * x) / Math.max(hwv, 1);
+        const cx = J[0] + d[0] * along;
+        const cy = J[1] + d[1] * along;
+        const cz = J[2];
+        X = cx + rho * Math.cos(phi) * upv[0];
+        Y = cy + rho * Math.cos(phi) * upv[1];
+        Z = cz - rho * Math.sin(phi);
+      }
+      out[3 * k] = X;
+      out[3 * k + 1] = Y;
+      out[3 * k + 2] = Z;
+    }
+  }
+  return out;
+}
+
+export interface SimStats {
+  time: number;
+  phase: 'sewing' | 'settling' | 'settled';
+  maxSeamGap: number;
+  maxPenetration: number;
+  meanStretch: number;
+  kineticPerVertex: number;
+}
+
+export class ClothSolver {
+  readonly n: number;
+  x: Float32Array;
+  prev: Float32Array;
+  vel: Float32Array;
+  invMass: Float32Array;
+  restEdge: Float32Array;
+  restBend: Float32Array;
+  seamRest0: Float32Array;
+  time = 0;
+  sewDuration = 1.0;
+  gravityRamp = 0.4;
+  substeps = 16;
+  thickness = 4;
+  private nrm = [0, 0, 0];
+
+  constructor(
+    readonly mesh: ClothMesh,
+    init: Float32Array,
+    public body: BodyModel,
+    public fabric: FabricPhysics,
+  ) {
+    this.n = mesh.vertexCount;
+    this.x = new Float32Array(init);
+    this.prev = new Float32Array(init);
+    this.vel = new Float32Array(this.n * 3);
+    // vertex masses from rest triangle areas
+    const mass = new Float32Array(this.n);
+    const r = mesh.rest2D;
+    const t = mesh.triangles;
+    for (let k = 0; k < t.length; k += 3) {
+      const a = t[k], b = t[k + 1], c = t[k + 2];
+      const area = Math.abs((r[2 * b] - r[2 * a]) * (r[2 * c + 1] - r[2 * a + 1]) - (r[2 * c] - r[2 * a]) * (r[2 * b + 1] - r[2 * a + 1])) / 2;
+      const m = (area * 1e-6 * fabric.density) / 3; // kg
+      mass[a] += m;
+      mass[b] += m;
+      mass[c] += m;
+    }
+    this.invMass = new Float32Array(this.n);
+    for (let i = 0; i < this.n; i++) this.invMass[i] = mass[i] > 0 ? 1 / mass[i] : 0;
+    const restLen = (i: number, j: number) => Math.hypot(r[2 * i] - r[2 * j], r[2 * i + 1] - r[2 * j + 1]);
+    const e = mesh.edges;
+    this.restEdge = new Float32Array(e.length / 2);
+    for (let k = 0; k < e.length; k += 2) this.restEdge[k / 2] = restLen(e[k], e[k + 1]);
+    const bd = mesh.bends;
+    this.restBend = new Float32Array(bd.length / 2);
+    for (let k = 0; k < bd.length; k += 2) this.restBend[k / 2] = restLen(bd[k], bd[k + 1]);
+    const s = mesh.seamPairs;
+    this.seamRest0 = new Float32Array(s.length / 2);
+    for (let k = 0; k < s.length; k += 2) this.seamRest0[k / 2] = this.dist(s[k], s[k + 1]);
+  }
+
+  private dist(i: number, j: number) {
+    const x = this.x;
+    return Math.hypot(x[3 * i] - x[3 * j], x[3 * i + 1] - x[3 * j + 1], x[3 * i + 2] - x[3 * j + 2]);
+  }
+
+  setBody(body: BodyModel) {
+    this.body = body;
+  }
+
+  setFabric(f: FabricPhysics) {
+    const ratio = this.fabric.density / f.density;
+    for (let i = 0; i < this.n; i++) this.invMass[i] *= ratio;
+    this.fabric = f;
+  }
+
+  get phase(): SimStats['phase'] {
+    if (this.time < this.sewDuration) return 'sewing';
+    return this.time < this.sewDuration + 4 ? 'settling' : 'settled';
+  }
+
+  private solveDistance(i: number, j: number, rest: number, alphaTilde: number) {
+    const x = this.x;
+    const wi = this.invMass[i];
+    const wj = this.invMass[j];
+    const w = wi + wj;
+    if (w === 0) return;
+    const dx = x[3 * i] - x[3 * j];
+    const dy = x[3 * i + 1] - x[3 * j + 1];
+    const dz = x[3 * i + 2] - x[3 * j + 2];
+    const d = Math.sqrt(dx * dx + dy * dy + dz * dz);
+    if (d < 1e-9) return;
+    const C = d - rest;
+    const dl = -C / (w + alphaTilde);
+    const sx = (dx / d) * dl;
+    const sy = (dy / d) * dl;
+    const sz = (dz / d) * dl;
+    x[3 * i] += sx * wi;
+    x[3 * i + 1] += sy * wi;
+    x[3 * i + 2] += sz * wi;
+    x[3 * j] -= sx * wj;
+    x[3 * j + 1] -= sy * wj;
+    x[3 * j + 2] -= sz * wj;
+  }
+
+  /** Advance by frameDt seconds of simulated time. */
+  step(frameDt = 1 / 60) {
+    const h = frameDt / this.substeps;
+    const n = this.n;
+    const x = this.x;
+    const prev = this.prev;
+    const vel = this.vel;
+    const f = this.fabric;
+    const e = this.mesh.edges;
+    const bd = this.mesh.bends;
+    const sp = this.mesh.seamPairs;
+    // compliance is in m/N; positions are mm, masses kg => scale to mm/N
+    const aS = (f.stretchCompliance * 1000) / (h * h);
+    const aB = (f.bendCompliance * 1000) / (h * h);
+    for (let s = 0; s < this.substeps; s++) {
+      const t = this.time;
+      const sewing = t < this.sewDuration;
+      const gScale = sewing ? 0 : Math.min(1, (t - this.sewDuration) / this.gravityRamp);
+      const g = -9810 * gScale;
+      // once settled, damp harder so residual solver jitter dies out
+      const settled = t > this.sewDuration + 4;
+      const damp = Math.max(0, 1 - (sewing ? 12 : settled ? Math.max(f.damping, 6) : f.damping) * h);
+      for (let i = 0; i < n; i++) {
+        vel[3 * i + 1] += g * h;
+        vel[3 * i] *= damp;
+        vel[3 * i + 1] *= damp;
+        vel[3 * i + 2] *= damp;
+        prev[3 * i] = x[3 * i];
+        prev[3 * i + 1] = x[3 * i + 1];
+        prev[3 * i + 2] = x[3 * i + 2];
+        x[3 * i] += vel[3 * i] * h;
+        x[3 * i + 1] += vel[3 * i + 1] * h;
+        x[3 * i + 2] += vel[3 * i + 2] * h;
+      }
+      const sewF = sewing ? Math.max(0, 1 - t / (this.sewDuration * 0.8)) : 0;
+      for (let k = 0; k < sp.length; k += 2) this.solveDistance(sp[k], sp[k + 1], this.seamRest0[k / 2] * sewF, 0);
+      for (let k = 0; k < e.length; k += 2) this.solveDistance(e[k], e[k + 1], this.restEdge[k / 2], aS);
+      for (let k = 0; k < bd.length; k += 2) this.solveDistance(bd[k], bd[k + 1], this.restBend[k / 2], aB);
+      // seams again so they stay closed against stretch corrections
+      for (let k = 0; k < sp.length; k += 2) this.solveDistance(sp[k], sp[k + 1], this.seamRest0[k / 2] * sewF, 0);
+      // collisions + friction
+      const mu = f.friction;
+      const nr = this.nrm;
+      for (let i = 0; i < n; i++) {
+        const pen = collide(this.body, x, 3 * i, this.thickness, nr);
+        if (pen > 0) {
+          const dx = x[3 * i] - prev[3 * i];
+          const dy = x[3 * i + 1] - prev[3 * i + 1];
+          const dz = x[3 * i + 2] - prev[3 * i + 2];
+          const dn = dx * nr[0] + dy * nr[1] + dz * nr[2];
+          const tx = dx - dn * nr[0];
+          const ty = dy - dn * nr[1];
+          const tz = dz - dn * nr[2];
+          x[3 * i] -= tx * mu;
+          x[3 * i + 1] -= ty * mu;
+          x[3 * i + 2] -= tz * mu;
+        }
+      }
+      for (let i = 0; i < 3 * n; i++) vel[i] = (x[i] - prev[i]) / h;
+      this.time += h;
+    }
+  }
+
+  stats(): SimStats {
+    const sp = this.mesh.seamPairs;
+    let maxGap = 0;
+    for (let k = 0; k < sp.length; k += 2) maxGap = Math.max(maxGap, this.dist(sp[k], sp[k + 1]));
+    let maxPen = 0;
+    const tmp = new Float32Array(3);
+    for (let i = 0; i < this.n; i++) {
+      tmp[0] = this.x[3 * i];
+      tmp[1] = this.x[3 * i + 1];
+      tmp[2] = this.x[3 * i + 2];
+      maxPen = Math.max(maxPen, collide(this.body, tmp, 0, 0));
+    }
+    const e = this.mesh.edges;
+    let stretch = 0;
+    for (let k = 0; k < e.length; k += 2) stretch += this.dist(e[k], e[k + 1]) / this.restEdge[k / 2] - 1;
+    let ke = 0;
+    for (let i = 0; i < 3 * this.n; i++) ke += this.vel[i] * this.vel[i];
+    return {
+      time: this.time,
+      phase: this.phase,
+      maxSeamGap: maxGap,
+      maxPenetration: maxPen,
+      meanStretch: stretch / (e.length / 2),
+      kineticPerVertex: Math.sqrt(ke / this.n),
+    };
+  }
+}

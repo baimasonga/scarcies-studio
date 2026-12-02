@@ -1,0 +1,44 @@
+name: Windows build and checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri -> target
+      - run: npm ci
+      - name: Unit tests (drafting, exports, project format, cloth solver)
+        run: npm test
+      - name: Safe-save tests (Rust)
+        run: npm run test:rust
+      - name: Web bundle
+        run: npm run build
+      - name: End-to-end checks in Chromium (external network blocked in the page)
+        run: |
+          npx playwright install chromium
+          npm run e2e
+      - name: Desktop installer (NSIS + MSI, WebView2 offline installer bundled)
+        run: npx tauri build
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: scarcies-studio-windows
+          path: |
+            src-tauri/target/release/bundle/nsis/*.exe
+            src-tauri/target/release/bundle/msi/*.msi
+            test-output/
+          if-no-files-found: warn

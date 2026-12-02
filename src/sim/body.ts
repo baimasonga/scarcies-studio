@@ -1,0 +1,239 @@
+// Parametric fitting avatar built from client measurements. Original geometry,
+// generated in code (no third-party avatar asset). World units: mm, Y up,
+// +Z = front of the body, origin on the floor between the feet.
+//
+// What it approximates (shown in the UI):
+//  - Torso cross-sections are stadiums (rounded rectangles) whose girth equals
+//    the entered chest, waist and hip; depth is estimated from girth.
+//  - Shoulders are a rounded bar whose width equals the shoulder measurement.
+//  - Arms, legs, neck are tapered capsules; the head is a sphere.
+//  - Heights of chest, waist, hip, knee etc. are fixed proportions of height.
+//  - Not modelled: bust shape, posture, back curve, belly, asymmetry.
+
+import { Measurements } from '../core/measurements';
+
+export type V3 = [number, number, number];
+
+export interface Station {
+  y: number;
+  /** half length of the straight part of the stadium */
+  l: number;
+  r: number;
+}
+
+export interface Capsule {
+  name: string;
+  a: V3;
+  b: V3;
+  ra: number;
+  rb: number;
+}
+
+export interface BodyModel {
+  torso: Station[]; // ascending y
+  top: { y: number; l: number; r: number };
+  limbs: Capsule[];
+  head: { c: V3; r: number };
+  landmarks: {
+    hpsY: number;
+    shoulderY: number;
+    chestY: number;
+    waistY: number;
+    hipY: number;
+    armAngleDeg: number;
+    armJointR: V3;
+    armJointL: V3;
+    armDirR: V3;
+    armDirL: V3;
+    maxHalfDepth: number;
+  };
+}
+
+const stadium = (girth: number, depth: number) => {
+  const r = depth / 2;
+  const l = Math.max(0, (girth - Math.PI * depth) / 4);
+  return { l, r };
+};
+
+export function buildBody(m: Measurements, armAngleDeg = 22): BodyModel {
+  const H = m.height;
+  const hpsY = 0.818 * H;
+  const topR = Math.max(60, 0.085 * m.chest);
+  const topY = hpsY - topR; // centre line of the shoulder bar = shoulder tip height
+  const topL = Math.max(10, m.shoulderWidth / 2 - topR);
+
+  const st = (y: number, girth: number, depthRatio: number): Station => ({ y, ...stadium(girth, girth * depthRatio) });
+  const torso: Station[] = [
+    st(0.47 * H, 0.92 * m.hip, 0.3),
+    st(0.52 * H, m.hip, 0.29),
+    st(0.62 * H, m.waist, 0.27),
+    st(0.72 * H, m.chest, 0.25),
+    st(0.755 * H, 0.98 * m.chest, 0.24),
+  ];
+  // blend into the shoulder bar so the loft is continuous
+  torso.push({ y: topY, l: topL, r: topR });
+  torso.sort((a, b) => a.y - b.y);
+
+  const a = (armAngleDeg * Math.PI) / 180;
+  const rUpper = 0.052 * m.chest;
+  const rElbow = 0.04 * m.chest;
+  const rWrist = 0.027 * m.chest;
+  const mkArm = (side: 1 | -1): Capsule[] => {
+    const J: V3 = [side * (m.shoulderWidth / 2 - rUpper * 0.9), topY - 8, 0];
+    const d: V3 = [side * Math.cos(a), -Math.sin(a), 0];
+    const at = (t: number): V3 => [J[0] + d[0] * t, J[1] + d[1] * t, J[2] + d[2] * t];
+    const upper = 0.46 * m.armLength;
+    const fore = 0.54 * m.armLength;
+    const E = at(upper);
+    const Wr = at(upper + fore);
+    const Hd = at(upper + fore + 0.1 * H);
+    const s = side > 0 ? 'R' : 'L';
+    return [
+      { name: `upperArm${s}`, a: J, b: E, ra: rUpper, rb: rElbow },
+      { name: `forearm${s}`, a: E, b: Wr, ra: rElbow, rb: rWrist },
+      { name: `hand${s}`, a: Wr, b: Hd, ra: rWrist * 1.1, rb: rWrist * 0.9 },
+    ];
+  };
+  const hipHalf = torso[1].l + torso[1].r;
+  const rThigh = 0.092 * m.hip;
+  const rKnee = 0.058 * m.hip;
+  const rAnkle = 0.036 * m.hip;
+  const mkLeg = (side: 1 | -1): Capsule[] => {
+    const x = side * hipHalf * 0.48;
+    const s = side > 0 ? 'R' : 'L';
+    const Hp: V3 = [x, 0.49 * H, 0];
+    const K: V3 = [x * 0.85, 0.285 * H, 0];
+    const A: V3 = [x * 0.8, 0.05 * H, -10];
+    return [
+      { name: `thigh${s}`, a: Hp, b: K, ra: rThigh, rb: rKnee },
+      { name: `shin${s}`, a: K, b: A, ra: rKnee, rb: rAnkle },
+      { name: `foot${s}`, a: [A[0], 40, -20], b: [A[0] * 1.05, 35, 0.12 * H], ra: 40, rb: 32 },
+    ];
+  };
+  const rNeck = m.neck / (2 * Math.PI);
+  const neck: Capsule = { name: 'neck', a: [0, topY + topR * 0.5, -10], b: [0, 0.875 * H, 5], ra: rNeck, rb: rNeck * 0.95 };
+  const armR = mkArm(1);
+  const armL = mkArm(-1);
+  return {
+    torso,
+    top: { y: topY, l: topL, r: topR },
+    limbs: [...armR, ...armL, ...mkLeg(1), ...mkLeg(-1), neck],
+    head: { c: [0, 0.932 * H, 12], r: 0.062 * H },
+    landmarks: {
+      hpsY,
+      shoulderY: topY,
+      chestY: 0.72 * H,
+      waistY: 0.62 * H,
+      hipY: 0.52 * H,
+      armAngleDeg,
+      armJointR: armR[0].a,
+      armJointL: armL[0].a,
+      armDirR: [Math.cos(a), -Math.sin(a), 0],
+      armDirL: [-Math.cos(a), -Math.sin(a), 0],
+      maxHalfDepth: Math.max(...torso.map((s) => s.r)),
+    },
+  };
+}
+
+export function stationAt(body: BodyModel, y: number): Station | null {
+  const t = body.torso;
+  if (y < t[0].y || y > t[t.length - 1].y) return null;
+  for (let i = 1; i < t.length; i++) {
+    if (y <= t[i].y) {
+      const s0 = t[i - 1];
+      const s1 = t[i];
+      const f = (y - s0.y) / (s1.y - s0.y || 1);
+      const k = f * f * (3 - 2 * f); // smoothstep for a softer silhouette
+      return { y, l: s0.l + (s1.l - s0.l) * k, r: s0.r + (s1.r - s0.r) * k };
+    }
+  }
+  return null;
+}
+
+/** Torso girth at height y (mm), from the stadium model. */
+export function girthAt(body: BodyModel, y: number): number {
+  const s = stationAt(body, y);
+  return s ? 4 * s.l + 2 * Math.PI * s.r : 0;
+}
+
+/**
+ * Push point (x,y,z) out of the body by `thickness`. Returns penetration depth
+ * resolved (0 if outside) and writes the corrected position into out[o..o+2].
+ * Also writes the contact normal into nrm if provided.
+ */
+export function collide(body: BodyModel, p: Float32Array, o: number, thickness: number, nrm?: number[]): number {
+  let resolved = 0;
+  let x = p[o];
+  let y = p[o + 1];
+  let z = p[o + 2];
+  const push = (nx: number, ny: number, nz: number, depth: number) => {
+    x += nx * depth;
+    y += ny * depth;
+    z += nz * depth;
+    resolved = Math.max(resolved, depth);
+    if (nrm) {
+      nrm[0] = nx;
+      nrm[1] = ny;
+      nrm[2] = nz;
+    }
+  };
+  // torso below the shoulder bar: horizontal stadium cross-section
+  const top = body.top;
+  if (y <= top.y) {
+    const s = stationAt(body, y);
+    if (s) {
+      const qx = Math.max(-s.l, Math.min(s.l, x));
+      const dx = x - qx;
+      const d = Math.hypot(dx, z);
+      const pen = s.r + thickness - d;
+      if (pen > 0) {
+        if (d > 1e-6) push(dx / d, 0, z / d, pen);
+        else push(0, 0, 1, pen);
+      }
+    }
+  } else {
+    // shoulder bar: capsule along X
+    const qx = Math.max(-top.l, Math.min(top.l, x));
+    const dx = x - qx;
+    const dy = y - top.y;
+    const d = Math.hypot(dx, dy, z);
+    const pen = top.r + thickness - d;
+    if (pen > 0 && d > 1e-6) push(dx / d, dy / d, z / d, pen);
+  }
+  for (const c of body.limbs) {
+    const abx = c.b[0] - c.a[0];
+    const aby = c.b[1] - c.a[1];
+    const abz = c.b[2] - c.a[2];
+    const l2 = abx * abx + aby * aby + abz * abz;
+    let t = ((x - c.a[0]) * abx + (y - c.a[1]) * aby + (z - c.a[2]) * abz) / l2;
+    t = t < 0 ? 0 : t > 1 ? 1 : t;
+    const dx = x - (c.a[0] + abx * t);
+    const dy = y - (c.a[1] + aby * t);
+    const dz = z - (c.a[2] + abz * t);
+    const r = c.ra + (c.rb - c.ra) * t + thickness;
+    const d2 = dx * dx + dy * dy + dz * dz;
+    if (d2 < r * r) {
+      const d = Math.sqrt(d2);
+      if (d > 1e-6) push(dx / d, dy / d, dz / d, r - d);
+    }
+  }
+  {
+    const h = body.head;
+    const dx = x - h.c[0];
+    const dy = y - h.c[1];
+    const dz = z - h.c[2];
+    const d = Math.hypot(dx, dy, dz);
+    const r = h.r + thickness;
+    if (d < r && d > 1e-6) push(dx / d, dy / d, dz / d, r - d);
+  }
+  p[o] = x;
+  p[o + 1] = y;
+  p[o + 2] = z;
+  return resolved;
+}
+
+/** Penetration of a point into the body (positive = inside), ignoring thickness. */
+export function penetration(body: BodyModel, x: number, y: number, z: number): number {
+  const tmp = new Float32Array([x, y, z]);
+  return collide(body, tmp, 0, 0);
+}
