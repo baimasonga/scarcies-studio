@@ -1,9 +1,8 @@
 // Notions for the tech sheet: how much of each trim to buy, and the
 // embroidery to commission (size, place, stitches and thread colours).
 
-import { Pattern } from '../core/pattern';
+import { Pattern, edgeLength } from '../core/pattern';
 import { Project } from '../core/project';
-import { polylineLength } from '../core/geometry';
 import { basePieceId, EDGE_NAMES } from '../core/tools';
 import { embroideryById } from '../library';
 
@@ -28,7 +27,7 @@ export function trimNeeds(project: Project, pattern: Pattern): TrimNeed[] {
     let len = 0;
     for (const p of pieces) {
       const e = p.edges.find((x) => x.id === t.edgeId);
-      if (e) len += polylineLength(e.points);
+      if (e) len += edgeLength(e);
     }
     if (!len) continue;
     const key = `${t.assetId}|${t.widthMm}`;

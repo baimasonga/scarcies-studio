@@ -8,9 +8,10 @@ import { garmentDef } from '../core/garments';
 import { printablePieces } from '../core/kaftan';
 import { diagnose } from '../core/pattern';
 import { Alteration, History, historyStart, historyPush, historyGo, canUndo, canRedo, newId, mergeIntoBlock, paramLabel, visibleShapes, hasShape } from '../core/layers';
-import { ShapeEdits, ShapeOptions, seamPartners, mirrorEdgeId, applyShapes, resolvePiece, trueSleeveToArmholes, moveNode, deleteNode, toggleSmooth, setEdgeLength, setEdgeAngle, edgeAngle, moveEdge, nodeName, selfIntersects, ResolvedNode } from '../core/shape';
+import { ShapeEdits, ShapeOptions, seamPartners, mirrorEdgeId, applyShapes, resolvePiece, trueSleeveToArmholes, moveNode, deleteNode, toggleSmooth, setEdgeLength, setEdgeAngle, edgeAngle, moveEdge, nodeName, selfIntersects, ResolvedNode, shapePiece, combineShapes, shapedEdgeLength } from '../core/shape';
 import { edgeLength } from '../core/pattern';
-import { v, bounds } from '../core/geometry';
+import { v, bounds, polylineLength } from '../core/geometry';
+import { addDart, updateDart, removeDart, findDart, dartsOf, defaultDart, newDartId, DART_LIMITS } from '../core/darts';
 import { ToolId, TOOLS, toolByKey, basePieceId, EDGE_NAMES } from '../core/tools';
 import { buildBody } from '../sim/body';
 import { dressLayers } from '../sim/ensemble';
@@ -422,6 +423,31 @@ export function App() {
     onShape(id, label, fn);
     onShapeEnd(id);
   };
+  /** Change a dart on the layer that holds it (and its mirrored twin with it). */
+  const editDart = (base: string, id: string, label: string, fn: (s: ShapeEdits | undefined) => ShapeEdits, key?: string) =>
+    update(
+      (p) => {
+        const layer = [...p.alterations].reverse().find((a) => a.shape?.[base]?.darts?.some((d) => d.id === id));
+        if (layer) {
+          layer.shape = fn(layer.shape);
+          layer.visible = true;
+        }
+        return p;
+      },
+      label,
+      key,
+    );
+  /** Add a dart on a line, centred at `t` of its length, on the layer being drawn on. */
+  const addDartOn = (base: string, edgeId: string, t = 0.5) => {
+    const id = newDartId();
+    shapeOnce(`Dart: added on the ${(EDGE_NAMES[edgeId] ?? edgeId).toLowerCase()}`, (layer, others) => {
+      const pc = basePattern.pieces.find((x) => basePieceId(x.id) === base)!;
+      const e = shapePiece(pc, combineShapes([others, layer])[base]).edges.find((x) => x.id === edgeId)!;
+      const me = mirrorEdgeId(edgeId);
+      return addDart(layer, base, { edgeId, t, ...defaultDart(polylineLength(e.points)) }, shapeOpts.mirror && pc.edges.some((x) => x.id === me) ? me : null, id).shapes;
+    });
+    setSelection({ kind: 'dart', piece: base, id });
+  };
   const newFreehandLayer = () => {
     const id = newId('alt');
     update((p) => {
@@ -670,6 +696,10 @@ export function App() {
     } else if (s.kind === 'trim') {
       update((p) => ((p.trims = p.trims.filter((x) => x.id !== s.id)), p), 'Removed trim');
       setSelection({ kind: 'fabric' });
+    } else if (s.kind === 'dart') {
+      const d = findDart(visibleShapes(projectRef.current.alterations), s.piece, s.id);
+      editDart(s.piece, s.id, 'Dart: deleted', (sh) => removeDart(sh, s.piece, s.id));
+      setSelection(d ? { kind: 'edge', piece: s.piece, edge: d.edgeId } : { kind: 'piece', id: s.piece });
     } else if (s.kind === 'node' && !s.key.endsWith('@0')) {
       const pc = basePattern.pieces.find((x) => basePieceId(x.id) === s.piece)!;
       shapeOnce(`Deleted the ${nodeName(pc, s.key)}`, (layer) => deleteNode(layer, basePattern, s.piece, s.key, shapeOpts));
@@ -1181,6 +1211,7 @@ export function App() {
     }
     if (s.kind === 'node') return nodeInspector(s.piece, s.key);
     if (s.kind === 'edge') return edgeInspector(s.piece, s.edge);
+    if (s.kind === 'dart') return dartInspector(s.piece, s.id);
     const t = project.trims.find((x) => x.id === s.id);
     if (!t) return <p className="sub">This trim was removed.</p>;
     return (
@@ -1239,6 +1270,45 @@ export function App() {
     );
   }
 
+  function dartInspector(base: string, id: string) {
+    const d = findDart(shapesAll, base, id);
+    if (!d) return <p className="sub">This dart was removed.</p>;
+    const pc = basePattern.pieces.find((x) => basePieceId(x.id) === base)!;
+    const line = shapePiece(pc, shapesAll[base]).edges.find((x) => x.id === d.edgeId);
+    const L = line ? polylineLength(line.points) : 1;
+    const nm = edgeLabel(d.edgeId).toLowerCase();
+    const twin = findDart(shapesAll, base, id.endsWith('m') ? id.slice(0, -1) : `${id}m`);
+    const set = (label: string, patch: Parameters<typeof updateDart>[3]) => editDart(base, id, `Dart: ${label}`, (s) => updateDart(s, base, id, patch));
+    const shown = shownPieceOf(base).edges.find((x) => x.id === d.edgeId);
+    return (
+      <>
+        <h2>Dart</h2>
+        <p className="sub">
+          On the {nm} of the {pieceTitle(base)}
+          {twin ? ', with its mirror on the other half' : ''}. Fold it on the centre and stitch from the line to the point; the cutting line goes straight across it.
+        </p>
+        <NumField key={`dp-${id}`} label="Centre, from the start of the line" mm={Math.round(d.t * L * 10) / 10} unit={unit} min={0} max={L} testId="dart-pos" onChange={(mm) => set('moved along the line', { t: mm / L })} />
+        <NumField key={`dw-${id}`} label="Width at the line" mm={d.width} unit={unit} min={DART_LIMITS.width[0]} max={DART_LIMITS.width[1]} testId="dart-width" onChange={(mm) => set(`width ${f(mm)}`, { width: mm })} />
+        <NumField key={`dl-${id}`} label="Length to the point" mm={d.length} unit={unit} min={DART_LIMITS.length[0]} max={DART_LIMITS.length[1]} testId="dart-length" onChange={(mm) => set(`length ${f(mm)}`, { length: mm })} />
+        <NumField key={`da-${id}`} label="Tilt from square to the line" mm={d.angle} unit={unit} raw="deg" min={DART_LIMITS.angle[0]} max={DART_LIMITS.angle[1]} testId="dart-angle" onChange={(deg) => set(`tilted ${deg}°`, { angle: deg })} />
+        {shown && (
+          <p className="sub">
+            The {nm} now sews to {f(edgeLength(shown))} ({f(L - edgeLength(shown))} taken up by {dartsOf(shapesAll, base).filter((x) => x.edgeId === d.edgeId).length > 1 ? 'its darts' : 'the dart'}). If it sews to another piece, true it up in the line's properties.
+          </p>
+        )}
+        <div className="row">
+          <button onClick={() => setSelection({ kind: 'edge', piece: base, edge: d.edgeId })} data-testid="dart-line">
+            Line properties
+          </button>
+          <button onClick={deleteSelected} data-testid="dart-delete">
+            Delete dart
+          </button>
+        </div>
+        <p className="sub">With the Dart tool (D), drag the diamond at the point to lengthen or tilt the dart.</p>
+      </>
+    );
+  }
+
   function edgeInspector(base: string, edgeId: string) {
     const piece = shownPieceOf(base);
     const e = piece.edges.find((x) => x.id === edgeId);
@@ -1250,6 +1320,9 @@ export function App() {
     const endKey = lists[(i + 1) % lists.length][0].key;
     const straight = lists[i].length === 1 && !lists[i][0].hout && !lists[(i + 1) % lists.length][0].hin;
     const L = edgeLength(e);
+    // darts fold away part of the line: exact lengths are set on the sewn length
+    const take = Math.max(0, shapedEdgeLength(basePattern, shapesAll, base, edgeId) - L);
+    const lineDarts = dartsOf(shapesAll, base).filter((d) => d.edgeId === edgeId);
     const instance = piece.id;
     const seam = pattern.seams.find((sm) => (sm.a.piece === instance && sm.a.edge === edgeId) || (sm.b.piece === instance && sm.b.edge === edgeId));
     const partner = seam && (seam.a.piece === instance && seam.a.edge === edgeId ? seam.b : seam.a);
@@ -1264,7 +1337,7 @@ export function App() {
         <p className="sub">
           Line on the {pieceTitle(base)}, from the {nodeName(bp, startKey)} to the {nodeName(bp, endKey)}. Measured on the sewing line.
         </p>
-        <NumField key={`len-${base}-${edgeId}`} label="Sewing length" mm={L} unit={unit} min={5} max={3000} testId="edge-length" onChange={(mm) => shapeOnce(`${nm} set to ${f(mm)}`, (layer, others) => setEdgeLength(layer, others, basePattern, base, edgeId, mm, edgeAnchor, shapeOpts))} />
+        <NumField key={`len-${base}-${edgeId}`} label="Sewing length" mm={L} unit={unit} min={5} max={3000} testId="edge-length" onChange={(mm) => shapeOnce(`${nm} set to ${f(mm)}`, (layer, others) => setEdgeLength(layer, others, basePattern, base, edgeId, mm + take, edgeAnchor, shapeOpts))} />
         <div className="seg" role="group" aria-label="Which end stays fixed">
           <button className={edgeAnchor === 'start' ? 'on' : ''} onClick={() => setEdgeAnchor('start')} title="This end stays where it is">
             Keep {nodeName(bp, startKey)}
@@ -1285,7 +1358,7 @@ export function App() {
               {Math.abs(partnerLen - L) <= 2 ? <span className="ok">lengths match</span> : <span className="warn">differs by {f(Math.abs(partnerLen - L))}</span>}
             </p>
             {Math.abs(partnerLen - L) > 0.05 && (
-              <button onClick={() => shapeOnce(`Trued the ${nm.toLowerCase()} to ${f(partnerLen)}`, (layer, others) => setEdgeLength(layer, others, basePattern, base, edgeId, partnerLen, edgeAnchor, shapeOpts))} data-testid="true-up">
+              <button onClick={() => shapeOnce(`Trued the ${nm.toLowerCase()} to ${f(partnerLen)}`, (layer, others) => setEdgeLength(layer, others, basePattern, base, edgeId, partnerLen + take, edgeAnchor, shapeOpts))} data-testid="true-up">
                 True up to {f(partnerLen)}
               </button>
             )}
@@ -1327,7 +1400,22 @@ export function App() {
             </>
           );
         })()}
-        <p className="sub">Drag the line on the mat to move it parallel; hold Shift to move it freely. Use the Seam Pen to add points and curves.</p>
+        <h3>Darts</h3>
+        {lineDarts.length > 0 && (
+          <ul className="seams">
+            {lineDarts.map((d) => (
+              <li key={d.id}>
+                <a href="#" onClick={(ev) => (ev.preventDefault(), setSelection({ kind: 'dart', piece: base, id: d.id }))}>
+                  Dart {f(d.width)} wide, {f(d.length)} long
+                </a>
+              </li>
+            ))}
+          </ul>
+        )}
+        <button onClick={() => addDartOn(base, edgeId)} data-testid="add-dart">
+          Add a dart here
+        </button>
+        <p className="sub">Drag the line on the mat to move it parallel; hold Shift to move it freely. Use the Seam Pen to add points and curves, and the Dart tool (D) to click darts in anywhere.</p>
       </>
     );
   }
@@ -1501,6 +1589,7 @@ export function App() {
             shapeOpts={shapeOpts}
             onShape={onShape}
             onShapeEnd={onShapeEnd}
+            onDart={(base, id, label, patch, dragId) => editDart(base, id, label, (s) => updateDart(s, base, id, patch), dragId)}
           />
         </section>
         <aside className="dockcol">

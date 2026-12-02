@@ -350,6 +350,47 @@ try {
     await page.keyboard.press('Control+z');
     await page.waitForTimeout(300);
   }
+  // darts: click the side seam with the Dart tool, drag its point, type a width; sewn closed in 3D; then undone
+  {
+    const darts = () => H(() => {
+      const p = window.__scarcies.getPattern();
+      const e = (id) => p.pieces.find((x) => x.id === 'front').edges.find((x) => x.id === id);
+      return { R: (e('sideR').darts ?? []).length, L: (e('sideL').darts ?? []).length, layer: window.__scarcies.getProject().alterations.flatMap((a) => a.shape?.front?.darts ?? []) };
+    });
+    const tD = await simTime();
+    await page.keyboard.press('d');
+    await page.waitForTimeout(250);
+    // a point on the front side seam, mapped from pattern millimetres to the screen through the piece's own transform
+    const onSide = await H(() => {
+      const e = window.__scarcies.getPattern().pieces.find((x) => x.id === 'front').edges.find((x) => x.id === 'sideR');
+      const q = e.points[Math.floor(e.points.length * 0.3)];
+      const g = document.querySelector('[data-piece="front"]');
+      const m = g.getScreenCTM();
+      const pt = new DOMPoint(q.x, q.y).matrixTransform(m);
+      return { x: pt.x, y: pt.y };
+    });
+    await page.mouse.move(onSide.x, onSide.y);
+    await page.mouse.click(onSide.x, onSide.y);
+    await page.waitForTimeout(300);
+    const d1 = await darts();
+    check('Dart tool: clicking the side seam adds a dart there, mirrored on the other side seam', d1.R === 1 && d1.L === 1 && d1.layer.length === 2, d1);
+    const pt = center(await page.locator('[data-testid="dart-front-sideR"] .dart-point').boundingBox());
+    await dragBy(pt, -25, 0);
+    const d2 = await darts();
+    await page.fill('[data-testid=dart-width]', '4');
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(300);
+    const d3 = await darts();
+    check('Dart: dragging its point lengthens it, and typing 4 cm sets its width on both twins', d2.layer[0].length > d1.layer[0].length + 10 && d3.layer.every((x) => x.width === 40), { before: d1.layer, dragged: d2.layer, typed: d3.layer });
+    const dStats = await waitSettled(tD);
+    await page.screenshot({ path: `${OUT}/e2e-07c-dart.png` });
+    check('Dart: the garment drapes with the dart sewn shut (seams closed)', dStats.maxSeamGap < 3, { stats: dStats });
+    for (let i = 0; i < 3; i++) await page.keyboard.press('Control+z');
+    await page.waitForTimeout(300);
+    const d4 = await darts();
+    check('Dart: undo takes it out again', d4.R === 0 && d4.layer.length === 0, d4);
+    await page.keyboard.press('a');
+  }
   const k3 = await state();
 
   // Fabric Fill: sleeves in the indigo fabric

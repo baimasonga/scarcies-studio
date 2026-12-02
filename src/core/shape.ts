@@ -13,6 +13,7 @@
 import { Pattern, PatternPiece, PieceEdge, sewingLoop, edgeLength } from './pattern';
 import { Vec2, v, add, sub, scale, dist, norm, len, pointAt, polylineLength } from './geometry';
 import { EDGE_NAMES } from './tools';
+import { Dart, applyDarts } from './darts';
 
 export interface NodeEdit {
   /** offset from the drafted position, mm */
@@ -36,6 +37,8 @@ export interface PieceShape {
   inserted: InsertedNode[];
   /** removed points (never corners) */
   deleted: string[];
+  /** darts cut into the piece's edges (see darts.ts) */
+  darts?: Dart[];
 }
 
 /** Keyed by piece ("front", "back", "sleeve"). */
@@ -67,7 +70,7 @@ const CURVE_STEPS = 16;
 
 const emptyPiece = (): PieceShape => ({ nodes: {}, inserted: [], deleted: [] });
 
-export const isEmptyShape = (s: ShapeEdits | undefined) => !s || Object.values(s).every((ps) => !Object.keys(ps.nodes).length && !ps.inserted.length && !ps.deleted.length);
+export const isEmptyShape = (s: ShapeEdits | undefined) => !s || Object.values(s).every((ps) => !Object.keys(ps.nodes).length && !ps.inserted.length && !ps.deleted.length && !ps.darts?.length);
 
 // ---------- names ----------
 
@@ -257,6 +260,7 @@ export function combineShapes(list: (ShapeEdits | undefined)[]): ShapeEdits {
       }
       for (const ins of ps.inserted) if (!o.inserted.some((x) => x.id === ins.id && x.edgeId === ins.edgeId)) o.inserted.push(ins);
       for (const d of ps.deleted) if (!o.deleted.includes(d)) o.deleted.push(d);
+      for (const d of ps.darts ?? []) o.darts = [...(o.darts ?? []).filter((x) => x.id !== d.id), d];
     }
   }
   return out;
@@ -267,9 +271,10 @@ const pieceBase = (id: string) => id.split('#')[0];
 /** Apply free-form edits to a drafted pattern and re-measure its key dimensions. */
 export function applyShapes(pattern: Pattern, shapes: ShapeEdits | undefined): Pattern {
   if (isEmptyShape(shapes)) return pattern;
-  const pieces = pattern.pieces.map((p) => shapePiece(p, shapes![pieceBase(p.id)]));
-  const out = { ...pattern, pieces };
-  return { ...out, dimensions: measureDimensions(out) };
+  const shaped = { ...pattern, pieces: pattern.pieces.map((p) => shapePiece(p, shapes![pieceBase(p.id)])) };
+  // finished sizes are measured before the darts are folded in
+  const dimensions = measureDimensions(shaped);
+  return { ...shaped, pieces: shaped.pieces.map((p) => applyDarts(p, shapes![pieceBase(p.id)]?.darts)), dimensions };
 }
 
 /** Finished dimensions taken from the geometry, so freehand changes show in the numbers. */
@@ -607,14 +612,16 @@ export function shapeSummary(s: ShapeEdits | undefined): string {
   let moved = 0;
   let added = 0;
   let curved = 0;
+  let darts = 0;
   for (const ps of Object.values(s)) {
+    darts += ps.darts?.length ?? 0;
     for (const ed of Object.values(ps.nodes)) {
       if (Math.abs(ed.dx) + Math.abs(ed.dy) > 0.05) moved++;
       if (ed.hin !== undefined || ed.hout !== undefined) curved++;
     }
     added += ps.inserted.length;
   }
-  const parts = [moved && `${moved} point${moved > 1 ? 's' : ''} moved`, added && `${added} added`, curved && `${curved} curve${curved > 1 ? 's' : ''} shaped`].filter(Boolean);
+  const parts = [moved && `${moved} point${moved > 1 ? 's' : ''} moved`, added && `${added} added`, curved && `${curved} curve${curved > 1 ? 's' : ''} shaped`, darts && `${darts} dart${darts > 1 ? 's' : ''}`].filter(Boolean);
   return parts.length ? parts.join(', ') : 'no change';
 }
 

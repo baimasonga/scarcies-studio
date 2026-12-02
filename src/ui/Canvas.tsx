@@ -5,12 +5,13 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Pattern, PatternPiece, cuttingLoop, sewingLoop, notchGeometry } from '../core/pattern';
 import { GarmentDef, GarmentParams } from '../core/garment';
-import { Vec2, v, add, sub, scale, bounds, dist } from '../core/geometry';
+import { Vec2, v, add, sub, scale, bounds, dist, distToSegment, polylineLength } from '../core/geometry';
 import { Motif } from '../core/project';
 import { Unit } from '../core/measurements';
 import { BakedPiece } from '../render/texture';
 import { ToolId, Handle, handleDelta, warpDelta, edgeAt, insidePiece, EDGE_NAMES, basePieceId, WarpZone } from '../core/tools';
-import { ResolvedNode, ShapeEdits, ShapeOptions, moveNode, moveEdge, setHandles, insertNode, deleteNode, toggleSmooth, nearestOnEdge, newPointId, nodeName } from '../core/shape';
+import { ResolvedNode, ShapeEdits, ShapeOptions, moveNode, moveEdge, setHandles, insertNode, deleteNode, toggleSmooth, nearestOnEdge, newPointId, nodeName, shapePiece, combineShapes, mirrorEdgeId } from '../core/shape';
+import { Dart, addDart, defaultDart, newDartId } from '../core/darts';
 import { edgeLength } from '../core/pattern';
 import { DRAG_KEY_PREFIX } from '../core/layers';
 
@@ -23,7 +24,8 @@ export type Selection =
   | { kind: 'motif'; id: string }
   | { kind: 'trim'; id: string }
   | { kind: 'edge'; piece: string; edge: string }
-  | { kind: 'node'; piece: string; key: string };
+  | { kind: 'node'; piece: string; key: string }
+  | { kind: 'dart'; piece: string; id: string };
 
 /** A free-form edit: `fn` gets the target layer's edits as they were when the drag began. */
 export type ShapeFn = (layer: ShapeEdits | undefined, others: ShapeEdits) => ShapeEdits;
@@ -70,6 +72,8 @@ interface Props {
   /** `link`: whether this edit moved matching seams too (Alt flips the setting for one drag) */
   onShape(dragId: string, label: string, fn: ShapeFn, link?: boolean): void;
   onShapeEnd(dragId: string, select?: Selection): void;
+  /** Dart tool: change a dart where it is (its layer); one drag is one undo step */
+  onDart?(base: string, id: string, label: string, patch: Partial<Pick<Dart, 'length' | 'angle'>>, dragId: string): void;
 }
 
 interface View {
@@ -87,7 +91,8 @@ type Drag =
   | { kind: 'node'; piece: string; key: string; start: Vec2; id: string; name: string }
   | { kind: 'hdl'; piece: string; key: string; which: 'hin' | 'hout'; orig: Vec2; other: Vec2 | null; start: Vec2; id: string; free: boolean }
   | { kind: 'edge'; piece: string; edgeId: string; start: Vec2; normal: Vec2; id: string; free: boolean }
-  | { kind: 'pull'; piece: string; edgeId: string; t: number; at: Vec2; pid: string; start: Vec2; id: string };
+  | { kind: 'pull'; piece: string; edgeId: string; t: number; at: Vec2; pid: string; start: Vec2; id: string }
+  | { kind: 'dart'; piece: string; dartId: string; mid: Vec2; T: Vec2; N: Vec2; off: Vec2; id: string };
 
 const pathD = (pts: Vec2[], closed = true) => pts.map((p, i) => `${i ? 'L' : 'M'}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ') + (closed ? 'Z' : '');
 
@@ -295,6 +300,26 @@ export function CuttingMat(props: Props) {
     return best;
   };
 
+  // darts drawn on the shown pieces: mouth ends and point, in piece coordinates
+  const shownDarts = () => {
+    const out: { piece: string; id: string; edgeId: string; m1: Vec2; apex: Vec2; m2: Vec2; off: Vec2 }[] = [];
+    for (const l of layout) {
+      if (l.piece.id.endsWith('#L')) continue;
+      for (const e of l.piece.edges)
+        (e.darts ?? []).forEach((i, k) => out.push({ piece: basePieceId(l.piece.id), id: e.dartIds?.[k] ?? '', edgeId: e.id, m1: e.points[i - 1], apex: e.points[i], m2: e.points[i + 1], off: l.off }));
+    }
+    return out;
+  };
+  const dartAt = (c: Vec2) => {
+    let best: (ReturnType<typeof shownDarts>[number] & { d: number }) | null = null;
+    for (const dt of shownDarts()) {
+      const q = sub(c, dt.off);
+      const d = Math.min(dist(q, dt.apex) * view.s - 3, distToSegment(q, dt.m1, dt.apex) * view.s, distToSegment(q, dt.apex, dt.m2) * view.s);
+      if (d <= 7 && (!best || d < best.d)) best = { ...dt, d };
+    }
+    return best;
+  };
+
   const panning = tool === 'hand' || spaceDown;
 
   const onPointerDown = (e: React.PointerEvent) => {
@@ -322,6 +347,40 @@ export function CuttingMat(props: Props) {
     }
     if (tool === 'stamp') {
       if (hit) props.onStamp(hit.l.piece.id, v(Math.round(hit.local.x), Math.round(hit.local.y)));
+      return;
+    }
+    if (tool === 'dart') {
+      const dt = dartAt(c);
+      if (dt) {
+        props.onSelect({ kind: 'dart', piece: dt.piece, id: dt.id });
+        const mid = v((dt.m1.x + dt.m2.x) / 2, (dt.m1.y + dt.m2.y) / 2);
+        const ch = sub(dt.m2, dt.m1);
+        const L = Math.hypot(ch.x, ch.y) || 1;
+        const T = v(ch.x / L, ch.y / L);
+        let N = v(-T.y, T.x);
+        if ((dt.apex.x - mid.x) * N.x + (dt.apex.y - mid.y) * N.y < 0) N = v(-N.x, -N.y);
+        setDrag({ kind: 'dart', piece: dt.piece, dartId: dt.id, mid, T, N, off: dt.off, id: nextDragId('dart') });
+        return;
+      }
+      const ed = edgeHit(c);
+      if (ed) {
+        const id = nextDragId('dart');
+        const dartId = newDartId();
+        const bp = props.basePattern;
+        const so = props.shapeOpts;
+        props.onShape(id, `Dart: added on the ${(EDGE_NAMES[ed.edgeId] ?? ed.edgeId).toLowerCase()}`, (layer, others) => {
+          // place it on the line as it is before any dart is folded in
+          const pc = bp.pieces.find((x) => basePieceId(x.id) === ed.piece)!;
+          const e = shapePiece(pc, combineShapes([others, layer])[ed.piece]).edges.find((x) => x.id === ed.edgeId)!;
+          const r = nearestOnEdge(e.points, ed.local);
+          const me = mirrorEdgeId(ed.edgeId);
+          const twin = so.mirror && pc.edges.some((x) => x.id === me) ? me : null;
+          return addDart(layer, ed.piece, { edgeId: ed.edgeId, t: r.t, ...defaultDart(polylineLength(e.points)) }, twin, dartId).shapes;
+        });
+        props.onShapeEnd(id, { kind: 'dart', piece: ed.piece, id: dartId });
+        return;
+      }
+      if (hit) props.onSelect({ kind: 'piece', id: basePieceId(hit.l.piece.id) });
       return;
     }
     if (tool === 'point' || tool === 'pen') {
@@ -434,6 +493,11 @@ export function CuttingMat(props: Props) {
         },
         so.link,
       );
+    } else if (drag.kind === 'dart') {
+      const d = sub(sub(c, drag.off), drag.mid);
+      const length = Math.round(Math.hypot(d.x, d.y));
+      const angle = Math.round((Math.atan2(d.x * drag.T.x + d.y * drag.T.y, d.x * drag.N.x + d.y * drag.N.y) * 180) / Math.PI);
+      props.onDart?.(drag.piece, drag.dartId, 'Dart: moved its point', { length: Math.min(400, Math.max(20, length)), angle: Math.min(60, Math.max(-60, angle)) }, drag.id);
     } else if (drag.kind === 'warp') {
       const now = sub(c, drag.off);
       setDrag({ ...drag, now });
@@ -454,6 +518,7 @@ export function CuttingMat(props: Props) {
     if (drag.kind === 'node' || drag.kind === 'hdl') props.onShapeEnd(drag.id, { kind: 'node', piece: drag.piece, key: drag.key });
     if (drag.kind === 'edge') props.onShapeEnd(drag.id, { kind: 'edge', piece: drag.piece, edge: drag.edgeId });
     if (drag.kind === 'pull') props.onShapeEnd(drag.id, { kind: 'edge', piece: drag.piece, edge: drag.edgeId });
+    if (drag.kind === 'dart') props.onSelect({ kind: 'dart', piece: drag.piece, id: drag.dartId });
     setDrag(null);
   };
 
@@ -487,7 +552,7 @@ export function CuttingMat(props: Props) {
   // ---------- free-form overlay (Direct Select and Seam Pen) ----------
   const shownPiece = (base: string) => layout.find((l) => basePieceId(l.piece.id) === base && !l.piece.id.endsWith('#L'));
   const edgeName = (id: string) => EDGE_NAMES[id] ?? id;
-  const hoverEdge = useMemo(() => (tool === 'point' || tool === 'pen') && hover && !drag ? edgeHit(hover.content) : null,
+  const hoverEdge = useMemo(() => (tool === 'point' || tool === 'pen' || tool === 'dart') && hover && !drag ? edgeHit(hover.content) : null,
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [hover, tool, drag, pattern, view.s]);
   const nodeEdgesText = (base: string, n: ResolvedNode) => {
@@ -541,6 +606,25 @@ export function CuttingMat(props: Props) {
     }
     return <g className="freeform">{out}</g>;
   }
+  function dartOverlay() {
+    const sel = selection.kind === 'dart' ? selection : null;
+    const g: JSX.Element[] = [];
+    if (hoverEdge) {
+      const l = shownPiece(hoverEdge.piece);
+      if (l) g.push(<path key="hov" transform={`translate(${l.off.x} ${l.off.y})`} d={pathD(hoverEdge.pts, false)} fill="none" stroke="#ffffff" strokeWidth={px(3.5)} strokeLinecap="round" opacity={0.7} />);
+    }
+    for (const dt of shownDarts()) {
+      const isSel = sel && sel.piece === dt.piece && sel.id === dt.id;
+      const r = px(isSel ? 7 : 5.5);
+      g.push(
+        <g key={`${dt.piece}-${dt.id}`} transform={`translate(${dt.off.x} ${dt.off.y})`} className={`dart-mark ${isSel ? 'sel' : ''}`} data-testid={`dart-${dt.piece}-${dt.edgeId}`}>
+          <path d={pathD([dt.m1, dt.apex, dt.m2], false)} fill="none" strokeWidth={px(isSel ? 3 : 2)} />
+          <path d={`M${dt.apex.x} ${dt.apex.y - r}L${dt.apex.x + r} ${dt.apex.y}L${dt.apex.x} ${dt.apex.y + r}L${dt.apex.x - r} ${dt.apex.y}Z`} strokeWidth={px(1.5)} className="dart-point" />
+        </g>,
+      );
+    }
+    return <g className="darts">{g}</g>;
+  }
   function freeformBubble() {
     if (drag?.kind === 'node' || drag?.kind === 'hdl' || selection.kind === 'node') {
       const base = drag && 'piece' in drag ? drag.piece : selection.kind === 'node' ? selection.piece : '';
@@ -561,7 +645,7 @@ export function CuttingMat(props: Props) {
     if (hoverEdge) {
       const l = shownPiece(hoverEdge.piece);
       const e = l?.piece.edges.find((x) => x.id === hoverEdge.edgeId);
-      if (l && e) return <Bubble at={toScreen(add(hoverEdge.local, l.off))} text={tool === 'pen' ? `Click to add a point on the ${edgeName(e.id).toLowerCase()}` : `${edgeName(e.id)}: ${fmt(edgeLength(e))}`} />;
+      if (l && e) return <Bubble at={toScreen(add(hoverEdge.local, l.off))} text={tool === 'pen' ? `Click to add a point on the ${edgeName(e.id).toLowerCase()}` : tool === 'dart' ? `Click to add a dart on the ${edgeName(e.id).toLowerCase()}` : `${edgeName(e.id)}: ${fmt(edgeLength(e))}`} />;
     }
     return null;
   }
@@ -711,12 +795,13 @@ export function CuttingMat(props: Props) {
           )}
           {hoverZone && !drag && hover && <circle cx={hover.content.x} cy={hover.content.y} r={70} className="warp-brush idle" strokeWidth={px(1.5)} />}
           {(tool === 'point' || tool === 'pen') && freeformOverlay()}
+          {tool === 'dart' && dartOverlay()}
         </g>
         {/* screen-space overlays */}
         {drag?.kind === 'tape' && <TapeLine a={toScreen(drag.a)} b={toScreen(drag.b)} label={fmt(dist(drag.a, drag.b))} />}
         {tape && 'a' in tape && <TapeLine a={toScreen(tape.a)} b={toScreen(tape.b)} label={tape.label} />}
         {tape && 'edge' in tape && <Bubble at={toScreen(tape.edge.at)} text={`${EDGE_NAMES[tape.edge.id] ?? tape.edge.id}: ${fmt(tape.edge.length)} on the sewing line`} testId="tape-edge" />}
-        {(tool === 'point' || tool === 'pen') && freeformBubble()}
+        {(tool === 'point' || tool === 'pen' || tool === 'dart') && freeformBubble()}
         {hoverZone && !drag && hover && <Bubble at={toScreen(hover.content)} text={`Warp the ${hoverZone.name}`} />}
         {drag?.kind === 'warp' && <Bubble at={toScreen(add(drag.now, drag.off))} text={`${drag.zone.name}: ${warpDelta(drag.zone, drag.start, drag.now) >= 0 ? 'let out' : 'take in'} ${fmt(Math.abs(warpDelta(drag.zone, drag.start, drag.now)))}`} />}
         <Rulers view={view} size={size} unit={unit} ruler={RULER} cursor={hover?.content ?? null} />
