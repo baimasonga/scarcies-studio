@@ -6,7 +6,7 @@ import { Measurements } from './measurements';
 import { Pattern } from './pattern';
 import { Vec2 } from './geometry';
 
-export type GarmentType = 'kaftan' | 'iro-buba' | 'shirt' | 'agbada';
+export type GarmentType = 'kaftan' | 'iro-buba' | 'shirt' | 'agbada' | 'sokoto';
 
 /** Design parameters of a block, by key (mm, or a count where noted). */
 export type GarmentParams = Record<string, number>;

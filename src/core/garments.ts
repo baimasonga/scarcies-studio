@@ -6,6 +6,7 @@ import { DEFAULT_KAFTAN, KAFTAN_DRAFT_VERSION, KAFTAN_PARAM_INFO, KaftanParams, 
 import { IRO_BUBA } from './iroBuba';
 import { SHIRT } from './shirt';
 import { AGBADA } from './agbada';
+import { SOKOTO } from './sokoto';
 import { reshapeHandles, warpZone } from './tools';
 
 export const KAFTAN: GarmentDef = {
@@ -33,6 +34,6 @@ export const KAFTAN: GarmentDef = {
   autoValues: (m, p) => ({ armholeDepth: autoArmholeDepth(m, { ...DEFAULT_KAFTAN, ...p } as KaftanParams) }),
 };
 
-export const GARMENTS: Record<GarmentType, GarmentDef> = { kaftan: KAFTAN, 'iro-buba': IRO_BUBA, shirt: SHIRT, agbada: AGBADA };
+export const GARMENTS: Record<GarmentType, GarmentDef> = { kaftan: KAFTAN, 'iro-buba': IRO_BUBA, shirt: SHIRT, agbada: AGBADA, sokoto: SOKOTO };
 
 export const garmentDef = (id: string | undefined): GarmentDef => GARMENTS[id as GarmentType] ?? KAFTAN;

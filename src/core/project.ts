@@ -8,6 +8,7 @@ import { Measurements, DEFAULT_MEASUREMENTS, Unit } from './measurements';
 import { DEFAULT_KAFTAN } from './kaftan';
 import { DEFAULT_SHIRT } from './shirt';
 import { DEFAULT_AGBADA } from './agbada';
+import { DEFAULT_SOKOTO } from './sokoto';
 import { DEFAULT_IRO_BUBA } from './iroBuba';
 import { GarmentDef, GarmentParams, GarmentType, resolveAutoParams } from './garment';
 import { garmentDef } from './garments';
@@ -19,7 +20,7 @@ import { applyShapes } from './shape';
 export const PROJECT_FORMAT = 'scarcies-studio-project';
 // v2 (canvas UI): alteration layers, per-piece fabric fill, named fittings, hidden motifs.
 // v3: free-form point and curve edits on alteration layers.
-// v4: more than one garment (template.garment names the block: kaftan, iro-buba, shirt, agbada).
+// v4: more than one garment (template.garment names the block: kaftan, iro-buba, shirt, agbada, sokoto).
 export const PROJECT_FORMAT_VERSION = 4;
 export const APP_VERSION = '0.1.0';
 
@@ -183,6 +184,16 @@ export const BUNDLED_TEMPLATES: Template[] = [
       { id: 't1', assetId: 'trim:gold-braid', pieceId: 'front', edgeId: 'neckline', widthMm: 25 },
       { id: 't2', assetId: 'trim:gold-braid', pieceId: 'back', edgeId: 'neckline', widthMm: 25 },
     ],
+  },
+  {
+    id: 'sokoto',
+    name: 'Sokoto (trousers)',
+    description: 'Loose ankle-length trousers gathered on a drawstring, worn under the agbada or with a buba.',
+    garmentType: 'sokoto',
+    garment: { ...DEFAULT_SOKOTO },
+    fabric: { assetId: 'fabric:indigo-resist', repeatWidthMm: 260, rotationDeg: 0, offsetXMm: 0, offsetYMm: 0, direction: 'warp', presetId: 'soft-cotton' },
+    motifs: [],
+    trims: [],
   },
 ];
 

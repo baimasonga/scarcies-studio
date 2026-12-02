@@ -18,6 +18,7 @@ export interface ClothMesh {
   vertexCount: number;
   /** piece-local rest coordinates (mm, y down), 2 per vertex */
   rest2D: Float32Array;
+  /** per vertex, its piece's index in `pieces` */
   pieceOf: Uint16Array;
   pieces: PieceRange[];
   triangles: Uint32Array;
@@ -52,8 +53,9 @@ export function buildClothMesh(pattern: Pattern, spacing = 30): ClothMesh {
   const pieces: PieceRange[] = [];
   const edgeVerts: Record<string, number[]> = {};
 
-  pattern.pieces.forEach((piece, pi) => {
+  pattern.pieces.forEach((piece) => {
     if (piece.flatOnly) return; // sewn flat onto another piece, not draped
+    const pi = pieces.length; // index into the draped pieces
     const start = rest.length / 2;
     const triStart = tris.length / 3;
     const boundary: Vec2[] = [];

@@ -99,11 +99,12 @@ export function buildBody(m: Measurements, armAngleDeg = 22): BodyModel {
   const rKnee = 0.058 * m.hip;
   const rAnkle = 0.036 * m.hip;
   const mkLeg = (side: 1 | -1): Capsule[] => {
-    const x = side * hipHalf * 0.48;
+    // legs a little apart (a relaxed stance), so trouser legs fit between them
+    const x = side * (hipHalf * 0.48 + 22);
     const s = side > 0 ? 'R' : 'L';
     const Hp: V3 = [x, 0.49 * H, 0];
-    const K: V3 = [x * 0.85, 0.285 * H, 0];
-    const A: V3 = [x * 0.8, 0.05 * H, -10];
+    const K: V3 = [x * 0.95, 0.285 * H, 0];
+    const A: V3 = [x * 0.95, 0.05 * H, -10];
     return [
       { name: `thigh${s}`, a: Hp, b: K, ra: rThigh, rb: rKnee },
       { name: `shin${s}`, a: K, b: A, ra: rKnee, rb: rAnkle },
@@ -161,6 +162,9 @@ export function girthAt(body: BodyModel, y: number): number {
  * resolved (0 if outside) and writes the corrected position into out[o..o+2].
  * Also writes the contact normal into nrm if provided.
  */
+/** depth of the rounded seat that closes the hips below the lowest station */
+const SEAT = 60;
+
 export function collide(body: BodyModel, p: Float32Array, o: number, thickness: number, nrm?: number[]): number {
   let resolved = 0;
   let x = p[o];
@@ -179,7 +183,25 @@ export function collide(body: BodyModel, p: Float32Array, o: number, thickness: 
   };
   // torso below the shoulder bar: horizontal stadium cross-section
   const top = body.top;
-  if (y <= top.y) {
+  const t0 = body.torso[0];
+  if (y < t0.y && y > t0.y - SEAT) {
+    // the hips close in a rounded seat below the lowest station, so cloth
+    // passing under them (a trouser crotch) is not caught on an open edge:
+    // push out sideways or down, whichever is shorter
+    const qx = Math.max(-t0.l, Math.min(t0.l, x));
+    const dx = x - qx;
+    const d = Math.hypot(dx, z);
+    const R0 = t0.r + thickness;
+    if (d < R0) {
+      const ySurf = t0.y - SEAT * Math.sqrt(1 - (d / R0) ** 2);
+      const down = y - ySurf;
+      const side = R0 * Math.sqrt(Math.max(0, 1 - ((t0.y - y) / SEAT) ** 2)) - d;
+      if (down > 0 && side > 0) {
+        if (down < side) push(0, -1, 0, down);
+        else if (d > 1e-6) push(dx / d, 0, z / d, side);
+      }
+    }
+  } else if (y <= top.y) {
     const s = stationAt(body, y);
     if (s) {
       const qx = Math.max(-s.l, Math.min(s.l, x));

@@ -12,7 +12,8 @@
 
 import { ClothMesh } from './clothMesh';
 import { BodyModel, collide, stationAt } from './body';
-import { Pattern } from '../core/pattern';
+import { Pattern, sewingLoop } from '../core/pattern';
+import { Vec2 } from '../core/geometry';
 import { SelfCollider } from './selfCollision';
 
 export interface FabricPhysics {
@@ -112,6 +113,7 @@ export function initialPlacement(pattern: Pattern, mesh: ClothMesh, body: BodyMo
     const phi = th - 2.2; // starts at the front left, wraps round the back and across the front
     return [R * Math.sin(phi), L.waistY + 20 - y, R * Math.cos(phi)];
   };
+  const trousers = trouserPlacement(pattern, body);
   for (const pr of mesh.pieces) {
     for (let k = pr.start; k < pr.start + pr.count; k++) {
       const x = mesh.rest2D[2 * k];
@@ -124,6 +126,8 @@ export function initialPlacement(pattern: Pattern, mesh: ClothMesh, body: BodyMo
         Z = s * zAt(X);
       } else if (pr.id === 'wrapper') {
         [X, Y, Z] = wrap(x + wrapW / 2, y);
+      } else if (pr.id.startsWith('legFront#') || pr.id.startsWith('legBack#')) {
+        [X, Y, Z] = trousers(pr.id, x, y);
       } else if (pr.id === 'collar') {
         // a ring round the neck at its rest length, centre front (right end) at the front
         const th = (2 * Math.PI * (collarHalf - x)) / (2 * collarHalf);
@@ -169,6 +173,85 @@ export function initialPlacement(pattern: Pattern, mesh: ClothMesh, body: BodyMo
     }
   }
   return out;
+}
+
+/** Left and right edge of a piece's outline at height y (piece coordinates). */
+function spanAt(loop: Vec2[], y: number): [number, number] {
+  let lo = Infinity, hi = -Infinity;
+  for (let i = 0; i < loop.length; i++) {
+    const a = loop[i], b = loop[(i + 1) % loop.length];
+    if ((a.y - y) * (b.y - y) > 0 || a.y === b.y) continue;
+    const x = a.x + ((y - a.y) / (b.y - a.y)) * (b.x - a.x);
+    lo = Math.min(lo, x);
+    hi = Math.max(hi, x);
+  }
+  if (lo > hi) {
+    for (const q of loop) { lo = Math.min(lo, q.x); hi = Math.max(hi, q.x); }
+  }
+  return [lo, hi];
+}
+
+/**
+ * Trouser legs start already round the body at their rest size: above the
+ * crotch each piece is a quarter of an oval round the hips (front piece from
+ * the centre front to the side, back piece from the centre back), below it
+ * half a tube round its leg (inseam on the inner side, outseam on the outer),
+ * blended across the crotch. The inner side of each tube is kept clear of the
+ * middle so the two legs never start inside each other.
+ */
+function trouserPlacement(pattern: Pattern, body: BodyModel) {
+  const L = body.landmarks;
+  const R = pattern.dimensions.rise ?? 0;
+  const loops = new Map<string, Vec2[]>();
+  for (const pc of pattern.pieces) if (pc.id.startsWith('leg')) loops.set(pc.id.split('#')[0], sewingLoop(pc));
+  const width = (base: string, y: number) => {
+    const lp = loops.get(base);
+    if (!lp) return [0, 0] as [number, number];
+    return spanAt(lp, y);
+  };
+  const axis = (side: 1 | -1, Y: number): [number, number, number] => {
+    const s = side > 0 ? 'R' : 'L';
+    const thigh = body.limbs.find((c) => c.name === `thigh${s}`)!;
+    const shin = body.limbs.find((c) => c.name === `shin${s}`)!;
+    if (Y >= thigh.a[1]) return [thigh.a[0], thigh.a[2], thigh.ra];
+    const seg = Y >= thigh.b[1] ? thigh : shin;
+    const f = Math.min(1, Math.max(0, (seg.a[1] - Y) / (seg.a[1] - seg.b[1] || 1)));
+    return [seg.a[0] + (seg.b[0] - seg.a[0]) * f, seg.a[2] + (seg.b[2] - seg.a[2]) * f, seg.ra + (seg.rb - seg.ra) * f];
+  };
+  const quarter = (a: number, b: number) => (Math.PI * (3 * (a + b) - Math.sqrt((3 * a + b) * (a + 3 * b)))) / 4;
+  return (id: string, x: number, y: number): [number, number, number] => {
+    const base = id.split('#')[0];
+    const side: 1 | -1 = id.endsWith('#R') ? 1 : -1;
+    const zs = base === 'legFront' ? 1 : -1;
+    const [xl, xr] = width(base, y);
+    const t = Math.min(1, Math.max(0, (x - xl) / (xr - xl || 1)));
+    const Y = L.waistY - y;
+    // hips: a quarter oval from the centre line (t = 0) to the side (t = 1)
+    const st = stationAt(body, Math.max(Y, body.torso[0].y)) ?? body.torso[0];
+    const a = st.l + st.r + 25;
+    const w = xr - xl;
+    let lo = 20, hi = 3 * w;
+    for (let i = 0; i < 40; i++) {
+      const mid = (lo + hi) / 2;
+      if (quarter(a, mid) < w) lo = mid;
+      else hi = mid;
+    }
+    const b = Math.max((lo + hi) / 2, st.r + 25);
+    const psi = (Math.PI / 2) * (1 - t);
+    const hip: [number, number, number] = [side * a * Math.cos(psi), Y, zs * b * Math.sin(psi)];
+    // leg: half a tube, inseam on the inner side (t = 0), outseam outside (t = 1)
+    const [cx, cz, rLeg] = axis(side, Y);
+    const [fl, fr] = width('legFront', y);
+    const [bl, br] = width('legBack', y);
+    const r = Math.max((fr - fl + br - bl) / (2 * Math.PI), rLeg + 15);
+    const phi = Math.PI * t;
+    let X = cx - side * r * Math.cos(phi);
+    if (side * X < 8) X = side * 8;
+    const leg: [number, number, number] = [X, Y, cz + zs * r * Math.sin(phi)];
+    const k = Math.min(1, Math.max(0, (y - (R - 100)) / 140));
+    const sk = k * k * (3 - 2 * k);
+    return [hip[0] + (leg[0] - hip[0]) * sk, Y, hip[2] + (leg[2] - hip[2]) * sk];
+  };
 }
 
 export interface SimStats {
@@ -289,7 +372,21 @@ export class ClothSolver {
       start.set([X, this.x[3 * i + 1], Z], 3 * j);
       const phi = Math.atan2(X, Z);
       const rho = 1 / Math.hypot(Math.sin(phi) / a, Math.cos(phi) / b);
-      const R = rho + (Math.hypot(X, Z) - rMin);
+      // a wrapper keeps the gap between its wrapped layers; a drawstring waist goes to the ring
+      const wrapped = this.mesh.pieces[this.mesh.pieceOf[i]]?.id === 'wrapper';
+      let R = rho + (Math.hypot(X, Z) - rMin);
+      if (!wrapped) {
+        // just outside the waist's stadium section in this direction
+        let lo = 0, hi = 1000;
+        for (let it = 0; it < 40; it++) {
+          const mid = (lo + hi) / 2;
+          const px = mid * Math.sin(phi), pz = mid * Math.cos(phi);
+          const qx = Math.max(-st.l, Math.min(st.l, px));
+          if (Math.hypot(px - qx, pz) < st.r + 10) lo = mid;
+          else hi = mid;
+        }
+        R = hi;
+      }
       target.set([R * Math.sin(phi), L.waistY, R * Math.cos(phi)], 3 * j);
     });
     this.pinStart = start;
