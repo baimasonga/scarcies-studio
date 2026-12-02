@@ -442,6 +442,20 @@ try {
   });
   check('pattern edit applies within 150 ms while the solver runs in a worker', lat < 150, { ms: lat });
 
+  // React re-drafts after a scripted edit on its next render, which can take
+  // more than one frame on a busy machine: poll for the new value (up to 3 s).
+  await page.evaluate(() => {
+    window.__waitFor = (get, ok) =>
+      new Promise((resolve) => {
+        const t0 = performance.now();
+        const tick = () => {
+          const x = get();
+          if (ok(x) || performance.now() - t0 > 3000) resolve(x);
+          else requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+      });
+  });
   // --- second garment: iro and buba ---
   t = await simTime();
   await page.selectOption('select[aria-label="New from template"]', 'iro-buba');
@@ -474,7 +488,7 @@ try {
   // a Reshape on the blouse uses its own parameters (waist ease), not the kaftan's
   const wl = await H(() => {
     window.__scarcies.setProject((p) => ((p.garment.waistEase += 40), p));
-    return new Promise((r) => requestAnimationFrame(() => r(window.__scarcies.getPattern().dimensions.finishedWaist)));
+    return window.__waitFor(() => window.__scarcies.getPattern().dimensions.finishedWaist, (x) => Math.abs(x - 1040) < 0.5);
   });
   check('Iro and buba: waist ease changes the blouse waist', Math.abs(wl - (880 + 120 + 40)) < 0.5, { finishedWaist: wl });
 
@@ -521,7 +535,7 @@ try {
   await page.screenshot({ path: `${OUT}/e2e-shirt-3d.png` });
   const cuffW = await H(() => {
     window.__scarcies.setProject((p) => ((p.garment.cuffWidth += 20), p));
-    return new Promise((r) => requestAnimationFrame(() => r(window.__scarcies.getPattern().dimensions.cuffBand)));
+    return window.__waitFor(() => window.__scarcies.getPattern().dimensions.cuffBand, (x) => Math.abs(x - 260) < 0.5);
   });
   check('Shirt: cuff round changes the cuff', Math.abs(cuffW - 260) < 0.5, { cuffBand: cuffW });
 
