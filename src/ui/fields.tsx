@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Unit, toDisplay, fromDisplay } from '../core/measurements';
 
 interface NumFieldProps {
@@ -22,8 +22,15 @@ export function NumField({ label, mm, unit, onChange, min, max, step, help, test
   const display = raw ? mm : toDisplay(mm, unit);
   const show = (x: number) => (signed && x > 0 ? '+' : '') + x.toFixed(digits);
   const [text, setText] = useState(show(display));
-  useEffect(() => setText(show(display)), [mm, unit]);
+  // only a value the user typed is committed; a field reused for another item never writes its old text
+  const edited = useRef(false);
+  useEffect(() => {
+    edited.current = false;
+    setText(show(display));
+  }, [mm, unit, label]);
   const commit = (s: string) => {
+    if (!edited.current) return;
+    edited.current = false;
     const val = Number(s.replace('+', ''));
     if (!Number.isFinite(val)) return;
     let out = raw ? val : fromDisplay(val, unit);
@@ -50,9 +57,13 @@ export function NumField({ label, mm, unit, onChange, min, max, step, help, test
           value={text}
           step={raw ? step ?? 1 : unit === 'cm' ? 0.5 : 0.25}
           data-testid={testId}
-          onChange={(e) => setText(e.target.value)}
+          onChange={(e) => ((edited.current = true), setText(e.target.value))}
           onBlur={(e) => commit(e.target.value)}
-          onKeyDown={(e) => e.key === 'Enter' && commit((e.target as HTMLInputElement).value)}
+          onKeyDown={(e) => {
+            if (e.key !== 'Enter') return;
+            commit((e.target as HTMLInputElement).value);
+            (e.target as HTMLInputElement).blur(); // back to the mat, so tool keys work again
+          }}
         />
         <em>{raw ?? unit}</em>
       </span>

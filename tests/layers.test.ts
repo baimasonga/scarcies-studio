@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest';
 import { BUNDLED_TEMPLATES, newProjectFromTemplate, serializeProject, parseProject, draftProject, Asset, fabricFor } from '../src/core/project';
 import { effectiveGarment, mergeIntoBlock, historyStart, historyPush, historyGo, canUndo, canRedo, Alteration } from '../src/core/layers';
-import { reshapeHandles, handleDelta, warpZone, warpDelta, penMark, edgeAt } from '../src/core/tools';
+import { reshapeHandles, handleDelta, warpZone, warpDelta, edgeAt } from '../src/core/tools';
 import { DEFAULT_KAFTAN } from '../src/core/kaftan';
 import { v } from '../src/core/geometry';
 
@@ -48,7 +48,7 @@ describe('alteration layers', () => {
     p.fittings.push({ id: 'f1', name: 'First fitting', at: '2026-12-01', measurements: p.client.measurements, garment: p.garment, alterations: [] });
     const text = serializeProject(p, fakeAssets);
     const raw = JSON.parse(text);
-    expect(raw.formatVersion).toBe(2);
+    expect(raw.formatVersion).toBe(3);
     expect(Object.keys(raw.assets)).toContain('fabric:indigo-resist');
     expect(raw.patternSnapshot.dimensions.length).toBe(1350);
     const back = parseProject(text);
@@ -123,18 +123,6 @@ describe('canvas tools', () => {
     expect(warpDelta(z1, v(100, 300), v(110, 300))).toBe(40);
     expect(warpDelta(z1, v(-100, 300), v(-110, 300))).toBe(40);
     expect(warpDelta(z1, v(-100, 300), v(-90, 300))).toBe(-40);
-  });
-
-  it('Seam Pen: a click on the side seam sets the slit top there; on the centre line sets neck depth', () => {
-    const front = pattern.pieces.find((x) => x.id === 'front')!;
-    const side = front.edges.find((e) => e.id === 'sideR')!.points;
-    const q = v((side[0].x + side[1].x) / 2, (side[0].y + side[1].y) / 2);
-    const mark = penMark(front, q, pattern, p.garment)!;
-    expect(mark.param).toBe('sideSlit');
-    expect(mark.value).toBe(Math.round(pattern.dimensions.length - q.y));
-    const neck = penMark(front, v(3, 160), pattern, p.garment)!;
-    expect(neck).toEqual({ param: 'frontNeckDepth', value: 160, label: 'Front neckline depth' });
-    expect(penMark(front, v(150, 200), pattern, p.garment)).toBeNull();
   });
 
   it('Tape measure reads the sewing length of the edge under the pointer', () => {

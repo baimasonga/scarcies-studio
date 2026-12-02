@@ -296,19 +296,49 @@ try {
   check('Fit Warp: dragging outwards in the chest area lets out chest ease on a new layer', warpAlt && warpAlt.deltas.chestEase > 0 && k2.chest > k1.chest + 20 && k2.block.chestEase === k0.block.chestEase, { layer: warpAlt, chest: [k1.chest, k2.chest] });
 
   // Seam Pen: click on the side seam 70% of the way from underarm to hem; the slit should start there
-  // the warp widened the panel: read the side seam's handles again
-  await page.keyboard.press('v');
+  // --- free-form drafting: Direct Select points, exact lengths, Seam Pen curves ---
+  const node = async (pieceKey) => center(await page.locator(`[data-testid="node-${pieceKey}"]`).first().boundingBox());
+  const geo = () => H(() => {
+    const p = window.__scarcies.getPattern();
+    const L = (pid, id) => { const e = p.pieces.find((x) => x.id === pid).edges.find((x) => x.id === id); let s = 0; for (let i = 1; i < e.points.length; i++) s += Math.hypot(e.points[i].x - e.points[i - 1].x, e.points[i].y - e.points[i - 1].y); return s; };
+    const neck = p.pieces.find((x) => x.id === 'front').edges.find((e) => e.id === 'neckline').points;
+    const low = neck.reduce((a, b) => (b.y > a.y ? b : a));
+    const side = p.pieces.find((x) => x.id === 'front').edges.find((e) => e.id === 'sideR');
+    return { neckDepth: p.dimensions.frontNeckDepth, neckLowX: low.x, shoulderF: L('front', 'shoulderR'), shoulderFL: L('front', 'shoulderL'), shoulderB: L('back', 'shoulderR'), sideF: L('front', 'sideR'), sideB: L('back', 'sideR'), sidePts: side.points.length, seamText: document.querySelector('[data-testid=seam-check]')?.textContent ?? '' };
+  });
+  await page.keyboard.press('a');
   await page.waitForTimeout(200);
-  const side2 = center(await page.locator('[data-testid="handle-front:side"] circle').boundingBox());
-  const flare2 = center(await page.locator('[data-testid="handle-front:flare"] circle').boundingBox());
-  await page.keyboard.press('p');
-  const at = { x: side2.x + (flare2.x - side2.x) * 0.7, y: side2.y + (flare2.y - side2.y) * 0.7 };
-  const pxPerMm = (flare2.y - side2.y) / (k2.len - (k1.block.shoulderSlope + (await H(() => window.__scarcies.getPattern().dimensions.armholeDepth))));
-  await page.mouse.click(at.x, at.y);
+  const fg0 = await geo();
+  await dragBy(await node('front-neckline@mid'), 6, 14);
+  const fg1 = await geo();
+  check('Direct Select: dragging the neckline point deepens the neck; with mirroring the point stays on the centre front', fg1.neckDepth > fg0.neckDepth + 25 && Math.abs(fg1.neckLowX) < 1, { before: fg0.neckDepth, after: fg1.neckDepth, lowestX: fg1.neckLowX });
+  const sp1 = await node('front-shoulderR@0');
+  const sp2 = await node('front-armholeR@0');
+  await page.mouse.click((sp1.x + sp2.x) / 2, (sp1.y + sp2.y) / 2);
+  await page.waitForTimeout(200);
+  await page.fill('[data-testid=edge-length]', '15');
+  await page.keyboard.press('Enter');
   await page.waitForTimeout(300);
+  const fg2 = await geo();
+  check('Exact length: typing 15 cm for the shoulder seam sets both shoulders on front and back to 150 mm', [fg2.shoulderF, fg2.shoulderFL, fg2.shoulderB].every((x) => Math.abs(x - 150) < 0.1), fg2);
+  await page.keyboard.press('p');
+  const up = await node('front-sideR@0');
+  const stp = await node('front-slitR@0');
+  const pmid = { x: (up.x + stp.x) / 2, y: (up.y + stp.y) / 2 };
+  await page.mouse.move(pmid.x, pmid.y);
+  await page.mouse.down();
+  for (let i = 1; i <= 6; i++) await page.mouse.move(pmid.x - i * 2, pmid.y + i * 6);
+  await page.mouse.up();
+  await page.waitForTimeout(300);
+  // shape the waist: move the new point inwards with Direct Select
+  await page.keyboard.press('a');
+  const added = await H(() => window.__scarcies.getProject().alterations.flatMap((a) => (a.shape?.front?.inserted ?? []).filter((x) => x.edgeId === 'sideR').map((x) => `sideR~${x.id}`))[0]);
+  if (added) await dragBy(await node(`front-${added}`), -10, 0);
+  const fg3 = await geo();
+  check('Seam Pen: a point added on the side seam and pulled makes a curved side; front and back side seams stay equal and every seam still matches',
+    !!added && fg3.sidePts > 10 && Math.abs(fg3.sideF - fg3.sideB) < 0.1 && fg3.seamText.includes('seams match'), { added, sidePts: fg3.sidePts, front: fg3.sideF, back: fg3.sideB, seamCheck: fg3.seamText });
+  await page.screenshot({ path: `${OUT}/e2e-07b-freehand.png` });
   const k3 = await state();
-  const expectSlit = (flare2.y - at.y) / pxPerMm;
-  check('Seam Pen: clicking the side seam sets the slit top at that point', k3.alts.some((a) => a.tool === 'pen' && a.deltas.sideSlit !== undefined) && Math.abs(k3.slit - expectSlit) < 15, { slit: k3.slit, expected: Math.round(expectSlit) });
 
   // Fabric Fill: sleeves in the indigo fabric
   await page.keyboard.press('f');
