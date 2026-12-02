@@ -3,7 +3,7 @@
 // garment (UVs come from the piece rest coordinates) and exports, so a motif
 // placed on the flat piece lands in the same spot everywhere.
 
-import { PatternPiece, cuttingLoop } from '../core/pattern';
+import { PatternPiece, cuttingLoop, bridgedPoints } from '../core/pattern';
 import { Project, Asset, FabricSettings, fabricFor } from '../core/project';
 import { bounds, Vec2, pointAt, polylineLength } from '../core/geometry';
 
@@ -110,7 +110,7 @@ export function bakePiece(piece: PatternPiece, project: Project, images: Map<str
     if (t.pieceId !== piece.id && t.pieceId !== basePiece) continue;
     const e = piece.edges.find((x) => x.id === t.edgeId);
     const img = images.get(t.assetId);
-    if (e && img) drawTrim(ctx, e.points, img, t.widthMm);
+    if (e && img) drawTrim(ctx, bridgedPoints(e), img, t.widthMm);
   }
   for (const m of project.motifs) {
     if (m.hidden) continue;

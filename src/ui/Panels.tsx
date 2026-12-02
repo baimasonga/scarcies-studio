@@ -17,11 +17,12 @@ const ICONS: Record<ToolId, string> = {
   fill: 'M4.5 11.5l6.5-6.5 7.5 7.5-6.5 6.5zM4.5 11.5h14M19.5 15c1 1.6 1.8 2.9 1.8 3.8a1.8 1.8 0 01-3.6 0c0-.9.8-2.2 1.8-3.8',
   stamp: 'M9.5 3.5h5v5.5l3.5 3H6l3.5-3zM5 15.5h14v3H5z',
   pen: 'M4 20l3.5-11L15 4.5 19.5 9 15 16.5zM4 20l6.5-6.5M11.5 11.5a1.5 1.5 0 102 2',
+  dart: 'M4 5h16M8 5l4 14 4-14M12 19v1.5',
   warp: 'M12 4v16M3 12h6M15 12h6M6 9l-3 3 3 3M18 9l3 3-3 3',
   colourway: 'M12 3a9 9 0 100 18c1.2 0 1.8-.8 1.8-1.7 0-1.3-1-1.6-1-2.6 0-.9.7-1.5 1.7-1.5H17a4 4 0 004-4c0-4.5-4-8.2-9-8.2zM7.5 11.5a1 1 0 100-.1M10 7.5a1 1 0 100-.1M14.5 7.5a1 1 0 100-.1',
 };
 
-const SHORT: Record<ToolId, string> = { reshape: 'Reshape', point: 'Point', hand: 'Pan', tape: 'Tape', fill: 'Fill', stamp: 'Stamp', pen: 'Pen', warp: 'Warp', colourway: 'Colour' };
+const SHORT: Record<ToolId, string> = { reshape: 'Reshape', point: 'Point', hand: 'Pan', tape: 'Tape', fill: 'Fill', stamp: 'Stamp', pen: 'Pen', dart: 'Dart', warp: 'Warp', colourway: 'Colour' };
 
 export function ToolRail({ tool, onTool }: { tool: ToolId; onTool(t: ToolId): void }) {
   return (
@@ -393,6 +394,14 @@ export function ToolOptions(p: OptionsProps) {
               {p.shapeOpts.unlinked!.length} on their own · relink all
             </button>
           )}
+        </span>
+      )}
+      {p.tool === 'dart' && (
+        <span className="swatches">
+          <label className="check" title="A dart on one half gets a matching dart on the other half">
+            <input type="checkbox" checked={p.shapeOpts.mirror} onChange={(e) => p.onShapeOpts({ ...p.shapeOpts, mirror: e.target.checked })} data-testid="opt-mirror-dart" /> Mirror left and right
+          </label>
+          <span className="hint-inline">Click a line to add a dart; drag its point to lengthen or tilt it.</span>
         </span>
       )}
       <span className="spacer" />

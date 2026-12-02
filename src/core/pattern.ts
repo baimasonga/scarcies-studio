@@ -9,6 +9,10 @@ export interface PieceEdge {
   points: Vec2[];
   /** cutting allowance added outside the sewing line, mm */
   allowance: number;
+  /** indices in `points` of dart points: the line runs in to each and back out (see darts.ts) */
+  darts?: number[];
+  /** the dart each of `darts` belongs to (Dart.id), in the same order */
+  dartIds?: string[];
 }
 
 export interface Notch {
@@ -75,13 +79,17 @@ export function sewingLoop(piece: PatternPiece): Vec2[] {
   return pts;
 }
 
-/** Cutting line: sewing line pushed outward by each edge's allowance. */
+/** The edge with each dart's point left out: the line straight across the folded dart. */
+export const bridgedPoints = (e: PieceEdge): Vec2[] => (e.darts?.length ? e.points.filter((_, i) => !e.darts!.includes(i)) : e.points);
+
+/** Cutting line: sewing line pushed outward by each edge's allowance. Darts are folded, not cut out, so it bridges them. */
 export function cuttingLoop(piece: PatternPiece): Vec2[] {
   const pts: Vec2[] = [];
   const d: number[] = [];
   for (const e of piece.edges) {
-    for (let i = 0; i < e.points.length - 1; i++) {
-      pts.push(e.points[i]);
+    const ep = bridgedPoints(e);
+    for (let i = 0; i < ep.length - 1; i++) {
+      pts.push(ep[i]);
       d.push(e.allowance);
     }
   }
@@ -100,7 +108,12 @@ export function sidePoints(p: Pattern, side: SeamSide): Vec2[] {
   return side.reversed ? [...pts].reverse() : pts;
 }
 
-export const edgeLength = (e: PieceEdge) => polylineLength(e.points);
+/** Sewing length of an edge; a dart's two legs fold away, so they do not count. */
+export function edgeLength(e: PieceEdge): number {
+  let L = polylineLength(e.points);
+  for (const i of e.darts ?? []) L -= Math.hypot(e.points[i].x - e.points[i - 1].x, e.points[i].y - e.points[i - 1].y) + Math.hypot(e.points[i + 1].x - e.points[i].x, e.points[i + 1].y - e.points[i].y);
+  return L;
+}
 
 export function notchGeometry(piece: PatternPiece, n: Notch): { p: Vec2; tangent: Vec2 } {
   const e = piece.edges.find((x) => x.id === n.edgeId)!;

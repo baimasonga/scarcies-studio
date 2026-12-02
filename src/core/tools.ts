@@ -5,7 +5,7 @@ import { GarmentParams, Handle, WarpZone } from './garment';
 import { Pattern, PatternPiece, sewingLoop, edgeLength } from './pattern';
 import { Vec2, v, distToSegment, pointInPolygon } from './geometry';
 
-export type ToolId = 'reshape' | 'point' | 'hand' | 'tape' | 'fill' | 'stamp' | 'pen' | 'warp' | 'colourway';
+export type ToolId = 'reshape' | 'point' | 'hand' | 'tape' | 'fill' | 'stamp' | 'pen' | 'dart' | 'warp' | 'colourway';
 
 export interface ToolInfo {
   id: ToolId;
@@ -27,6 +27,7 @@ export const TOOLS: ToolInfo[] = [
   { id: 'colourway', key: 'C', name: 'Colourway', like: 'Gradient map / replace colour', workroom: 'Ordering the same print in another colourway', hint: 'Pick a palette in the bar above, then click a piece to recolour the fabric it is cut from. Alt-click a piece to go back to the original colours.' },
   { id: 'stamp', key: 'S', name: 'Motif Stamp', like: 'Stamp', workroom: 'Embroidery hoop placement', hint: 'Pick a motif in the bar above, then click on a piece to place it. Use Reshape to move it afterwards.' },
   { id: 'pen', key: 'P', name: 'Seam Pen', like: 'Pen', workroom: 'Tailor\'s chalk and French curve', hint: 'Click a line to add a point there; keep the button down and drag to pull out a curve. Click an added point to delete it. Alt-click any point to switch it between a sharp corner and a smooth curve.' },
+  { id: 'dart', key: 'D', name: 'Dart', like: 'Pen (adding a wedge)', workroom: 'Folding and pinning a dart', hint: 'Click any line to add a dart there, square to the line. Drag the dart\'s point to make it longer or tilt it. Type its exact width, length, angle and place in the inspector. With Mirror on, the other half gets one too.' },
   { id: 'warp', key: 'W', name: 'Fit Warp', like: 'Liquify', workroom: 'Pinning in or letting out at a fitting', hint: 'Drag sideways inside a piece to let out (outwards) or take in (inwards). Upper body changes chest ease, lower body the hem flare, sleeve the cuff.' },
 ];
 

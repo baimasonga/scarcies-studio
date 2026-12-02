@@ -259,3 +259,10 @@ button.danger { color: var(--err); }
 .link-seg button:first-child { border-radius: 6px 0 0 6px; }
 .link-seg button:last-child { border-radius: 0 6px 6px 0; }
 .link-reset { font-size: 12px; }
+
+/* Dart tool */
+.dart-mark path:first-child { stroke: #e2672b; }
+.dart-mark.sel path:first-child { stroke: #f4c542; }
+.dart-mark .dart-point { fill: #fff; stroke: #e2672b; cursor: grab; }
+.dart-mark.sel .dart-point { fill: #f4c542; stroke: #1b1b1b; }
+.hint-inline { color: var(--muted, #8a8f98); font-size: 12px; }

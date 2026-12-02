@@ -4,6 +4,7 @@
 
 import Delaunator from 'delaunator';
 import { Pattern, sewingLoop, sidePoints } from '../core/pattern';
+import { splitDarts } from '../core/darts';
 import { Vec2, polylineLength, resample, pointInPolygon, distToLoop, bounds } from '../core/geometry';
 
 export interface PieceRange {
@@ -38,7 +39,9 @@ export interface ClothMesh {
   layerOf?: Uint8Array;
 }
 
-export function buildClothMesh(pattern: Pattern, spacing = 30): ClothMesh {
+export function buildClothMesh(drafted: Pattern, spacing = 30): ClothMesh {
+  // darts: split the edge at each dart and sew its two legs together
+  const pattern = splitDarts(drafted);
   // 1. sample counts: paired edges share a count so vertices pair one-to-one
   const counts = new Map<string, number>();
   for (const s of pattern.seams) {
