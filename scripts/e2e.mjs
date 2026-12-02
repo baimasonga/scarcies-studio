@@ -581,6 +581,24 @@ try {
   check('Sokoto drapes: waist at the waist, legs to the ankles, seams closed', Math.abs(so3d.top - so3d.waistY) < 15 && so3d.bottom < 200 && soStats.maxSeamGap < 2 && soStats.maxPenetration < 2, { ...so3d, stats: soStats });
   await page.screenshot({ path: `${OUT}/e2e-sokoto-3d.png` });
 
+  // --- ensemble: agbada over buba over sokoto ---
+  t = await simTime();
+  await page.selectOption('select[aria-label="New from template"]', 'agbada-ensemble');
+  await page.waitForTimeout(500);
+  const ens = await H(() => ({
+    tabs: [...document.querySelectorAll('.part-tabs button')].map((b) => b.textContent),
+    garment: window.__scarcies.getPattern().garment,
+  }));
+  check('Ensemble template: a tab for each garment, robe outermost and open first', ens.tabs.length === 3 && ens.garment === 'agbada', ens);
+  await page.click('.part-tabs button:nth-child(3)');
+  const ensPart = await H(() => window.__waitFor(() => window.__scarcies.getPattern().garment, (g) => g === 'sokoto'));
+  check('Ensemble: switching tabs opens the trousers on the cutting mat', ensPart === 'sokoto', { ensPart });
+  await page.screenshot({ path: `${OUT}/e2e-ensemble-pattern.png` });
+  const ensStats = await waitSettled(t);
+  const ens3d = await H(() => window.__scarcies.garment().pieces.map((p) => p.id));
+  check('Ensemble drapes all three garments together, seams closed', ens3d.some((x) => x.endsWith(':legFront#R')) && ens3d.includes('front') && ens3d.some((x) => /:front$/.test(x)) && ensStats.maxSeamGap < 3, { pieces: ens3d, stats: ensStats });
+  await page.screenshot({ path: `${OUT}/e2e-ensemble-3d.png` });
+
   check('no network requests outside the app (bundled assets only)', external.length === 0, { external });
   check('no page errors', errors.length === 0, { errors });
 } catch (e) {

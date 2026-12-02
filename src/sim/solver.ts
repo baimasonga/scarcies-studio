@@ -53,12 +53,14 @@ export const FABRIC_PRESETS: FabricPhysics[] = [
 export const presetById = (id: string) => FABRIC_PRESETS.find((f) => f.id === id) ?? FABRIC_PRESETS[0];
 
 /** Where each flat piece starts in 3D before sewing, from the avatar landmarks. */
-export function initialPlacement(pattern: Pattern, mesh: ClothMesh, body: BodyModel): Float32Array {
+export function initialPlacement(pattern: Pattern, mesh: ClothMesh, body: BodyModel, layer = 0): Float32Array {
   const out = new Float32Array(mesh.vertexCount * 3);
   const L = body.landmarks;
-  const Y0 = L.hpsY + 15;
+  // an outer garment also starts higher, so its shoulder seams close above the one beneath
+  const Y0 = L.hpsY + 15 + 15 * layer;
   // a garment over a wrapper starts further out, clear of the wrapper's layers
-  const zF = L.maxHalfDepth + 70 + ((pattern.dimensions.wrapperWidth ?? 0) > 0 ? 45 : 0);
+  // each garment worn over another starts a little further out (layer 0 is innermost)
+  const zF = L.maxHalfDepth + 70 + ((pattern.dimensions.wrapperWidth ?? 0) > 0 ? 45 : 0) + 45 * layer;
   const Rw = 700;
   const AH = pattern.dimensions.armholeDepth;
   // where the sleeve head meets the body: the panel edge for a drop shoulder,
@@ -158,7 +160,7 @@ export function initialPlacement(pattern: Pattern, mesh: ClothMesh, body: BodyMo
         const t0 = (unroll(panelHalf) - Math.abs(J[0])) / Math.abs(d[0]);
         const along = t0 + y;
         const hwv = topHalf + (cuffHalf - topHalf) * (y / sleeveLen);
-        const rho = Math.max(hwv / Math.PI, 20);
+        const rho = Math.max(hwv / Math.PI, 20) + 15 * layer;
         const phi = (Math.PI * x) / Math.max(hwv, 1);
         const cx = J[0] + d[0] * along;
         const cy = J[1] + d[1] * along;
@@ -373,7 +375,7 @@ export class ClothSolver {
       const phi = Math.atan2(X, Z);
       const rho = 1 / Math.hypot(Math.sin(phi) / a, Math.cos(phi) / b);
       // a wrapper keeps the gap between its wrapped layers; a drawstring waist goes to the ring
-      const wrapped = this.mesh.pieces[this.mesh.pieceOf[i]]?.id === 'wrapper';
+      const wrapped = /(^|:)wrapper$/.test(this.mesh.pieces[this.mesh.pieceOf[i]]?.id ?? '');
       let R = rho + (Math.hypot(X, Z) - rMin);
       if (!wrapped) {
         // just outside the waist's stadium section in this direction

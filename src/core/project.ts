@@ -21,7 +21,8 @@ export const PROJECT_FORMAT = 'scarcies-studio-project';
 // v2 (canvas UI): alteration layers, per-piece fabric fill, named fittings, hidden motifs.
 // v3: free-form point and curve edits on alteration layers.
 // v4: more than one garment (template.garment names the block: kaftan, iro-buba, shirt, agbada, sokoto).
-export const PROJECT_FORMAT_VERSION = 4;
+// v5: an ensemble: `parts` holds garments worn under the main one, each with its own design.
+export const PROJECT_FORMAT_VERSION = 5;
 export const APP_VERSION = '0.1.0';
 
 export interface Asset {
@@ -109,6 +110,25 @@ export interface Project {
   avatar: { armAngleDeg: number };
   assets: Record<string, Asset>;
   patternSnapshot?: PatternSnapshot;
+  /**
+   * Garments worn under the main one (an agbada's buba and sokoto), innermost
+   * first. Each is designed and altered on its own; the main garment is the
+   * project's own template, block, layers, fabric and embellishments.
+   */
+  parts?: EnsemblePart[];
+}
+
+/** One garment of an ensemble, other than the main one. */
+export interface EnsemblePart {
+  id: string;
+  name: string;
+  garmentType: GarmentType;
+  garment: GarmentParams;
+  alterations: Alteration[];
+  fabric: FabricSettings;
+  pieceFabrics: Record<string, PieceFabric>;
+  motifs: Motif[];
+  trims: Trim[];
 }
 
 export interface PatternSnapshot {
@@ -123,6 +143,8 @@ export interface Template {
   description: string;
   garmentType: GarmentType;
   garment: GarmentParams;
+  /** an ensemble's undergarments, innermost first */
+  parts?: { id: string; name: string; garmentType: GarmentType; garment: GarmentParams; fabric: FabricSettings; motifs?: Motif[]; trims?: Trim[] }[];
   fabric: FabricSettings;
   motifs: Motif[];
   trims: Trim[];
@@ -186,6 +208,29 @@ export const BUNDLED_TEMPLATES: Template[] = [
     ],
   },
   {
+    id: 'agbada-ensemble',
+    name: 'Agbada ensemble',
+    description: 'Agbada robe over a long-sleeve buba and sokoto trousers, all in one fabric. Each garment is designed on its own.',
+    garmentType: 'agbada',
+    garment: { ...DEFAULT_AGBADA },
+    parts: [
+      { id: 'sokoto', name: 'Sokoto', garmentType: 'sokoto', garment: { ...DEFAULT_SOKOTO }, fabric: { assetId: 'fabric:indigo-resist', repeatWidthMm: 260, rotationDeg: 0, offsetXMm: 0, offsetYMm: 0, direction: 'warp', presetId: 'soft-cotton' } },
+      {
+        id: 'buba',
+        name: 'Buba',
+        garmentType: 'kaftan',
+        garment: { ...DEFAULT_KAFTAN, length: 800, chestEase: 160, hemFlare: 20, sleeveLength: 560, cuffWidth: 300, sideSlit: 120, neckWidth: 190, frontNeckDepth: 90 },
+        fabric: { assetId: 'fabric:indigo-resist', repeatWidthMm: 260, rotationDeg: 0, offsetXMm: 0, offsetYMm: 0, direction: 'warp', presetId: 'soft-cotton' },
+      },
+    ],
+    fabric: { assetId: 'fabric:indigo-resist', repeatWidthMm: 260, rotationDeg: 0, offsetXMm: 0, offsetYMm: 0, direction: 'warp', presetId: 'bazin' },
+    motifs: [{ id: 'm1', assetId: 'motif:medallion', pieceId: 'front', x: 0, y: 270, widthMm: 220, rotationDeg: 0 }],
+    trims: [
+      { id: 't1', assetId: 'trim:gold-braid', pieceId: 'front', edgeId: 'neckline', widthMm: 25 },
+      { id: 't2', assetId: 'trim:gold-braid', pieceId: 'back', edgeId: 'neckline', widthMm: 25 },
+    ],
+  },
+  {
     id: 'sokoto',
     name: 'Sokoto (trousers)',
     description: 'Loose ankle-length trousers gathered on a drawstring, worn under the agbada or with a buba.',
@@ -200,7 +245,7 @@ export const BUNDLED_TEMPLATES: Template[] = [
 /** A client variation copies the template, so the template is never modified. */
 export function newProjectFromTemplate(t: Template, assets: Asset[], clientName = 'New client'): Project {
   const now = new Date().toISOString();
-  const used = new Set([t.fabric.assetId, ...t.motifs.map((m) => m.assetId), ...t.trims.map((x) => x.assetId)]);
+  const used = new Set([t.fabric.assetId, ...t.motifs.map((m) => m.assetId), ...t.trims.map((x) => x.assetId), ...(t.parts ?? []).flatMap((x) => [x.fabric.assetId, ...(x.motifs ?? []).map((m) => m.assetId), ...(x.trims ?? []).map((m) => m.assetId)])]);
   const assetMap: Record<string, Asset> = {};
   for (const a of assets) if (used.has(a.id)) assetMap[a.id] = a;
   return {
@@ -221,6 +266,21 @@ export function newProjectFromTemplate(t: Template, assets: Asset[], clientName 
     fittings: [],
     avatar: { armAngleDeg: 22 },
     assets: structuredClone(assetMap),
+    ...(t.parts?.length
+      ? {
+          parts: t.parts.map((x) => ({
+            id: x.id,
+            name: x.name,
+            garmentType: x.garmentType,
+            garment: structuredClone(x.garment),
+            alterations: [],
+            fabric: structuredClone(x.fabric),
+            pieceFabrics: {},
+            motifs: structuredClone(x.motifs ?? []),
+            trims: structuredClone(x.trims ?? []),
+          })),
+        }
+      : {}),
   };
 }
 
@@ -246,7 +306,61 @@ export function fabricFor(p: Project, pieceId: string): FabricSettings {
 }
 
 export function usedAssetIds(p: Project): string[] {
-  return [p.fabric.assetId, ...Object.values(p.pieceFabrics ?? {}).map((f) => f.assetId), ...p.motifs.map((m) => m.assetId), ...p.trims.map((t) => t.assetId)];
+  const one = (x: { fabric: FabricSettings; pieceFabrics?: Record<string, PieceFabric>; motifs: Motif[]; trims: Trim[] }) => [
+    x.fabric.assetId,
+    ...Object.values(x.pieceFabrics ?? {}).map((f) => f.assetId),
+    ...x.motifs.map((m) => m.assetId),
+    ...x.trims.map((t) => t.assetId),
+  ];
+  return [...one(p), ...(p.parts ?? []).flatMap(one)];
+}
+
+// ---------- ensembles ----------
+
+/** The project as seen when designing one garment of it: index 0 is the main garment, 1.. its parts. */
+export function partView(p: Project, index: number): Project {
+  const part = index > 0 ? p.parts?.[index - 1] : undefined;
+  if (!part) return p;
+  return {
+    ...p,
+    template: { ...p.template, garment: part.garmentType, draftVersion: garmentDef(part.garmentType).draftVersion },
+    garment: part.garment,
+    alterations: part.alterations,
+    fabric: part.fabric,
+    pieceFabrics: part.pieceFabrics,
+    motifs: part.motifs,
+    trims: part.trims,
+  };
+}
+
+/** Put an edited view (from partView) back into the full project. */
+export function writePartView(full: Project, index: number, view: Project): Project {
+  const part = index > 0 ? full.parts?.[index - 1] : undefined;
+  if (!part) return view;
+  const parts = [...(view.parts ?? full.parts ?? [])];
+  const at = parts.findIndex((x) => x.id === part.id);
+  if (at >= 0)
+    parts[at] = { ...parts[at], garment: view.garment, alterations: view.alterations, fabric: view.fabric, pieceFabrics: view.pieceFabrics, motifs: view.motifs, trims: view.trims };
+  return {
+    ...view,
+    template: full.template,
+    garment: full.garment,
+    alterations: full.alterations,
+    fabric: full.fabric,
+    pieceFabrics: full.pieceFabrics,
+    motifs: full.motifs,
+    trims: full.trims,
+    parts,
+  };
+}
+
+/** Every garment worn, innermost first, each as its own view, with the id prefix its pieces get in 3D. */
+export function wornGarments(p: Project): { index: number; prefix: string; name: string; view: Project }[] {
+  const parts = p.parts ?? [];
+  return [
+    ...parts.map((x, i) => ({ index: i + 1, prefix: `${x.id}:`, name: x.name, view: partView(p, i + 1) })),
+    { index: 0, prefix: '', name: projectGarment(p).name, view: p },
+  ];
 }
 
 export function snapshot(pattern: Pattern): PatternSnapshot {
@@ -340,5 +454,12 @@ function migrate(raw: any): Project {
   p.trims ??= [];
   p.assets ??= {};
   p.avatar ??= { armAngleDeg: 22 };
+  for (const x of p.parts ?? []) {
+    x.alterations ??= [];
+    x.pieceFabrics ??= {};
+    x.motifs ??= [];
+    x.trims ??= [];
+    x.garment = { ...garmentDef(x.garmentType).defaults, ...x.garment };
+  }
   return p;
 }

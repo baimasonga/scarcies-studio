@@ -13,7 +13,8 @@
 //   Corrections are averaged per vertex and capped, and the contact is
 //   inelastic (the push adds no bounce).
 // - A vertex held by the body does not give way to cloth; the other layer
-//   does. Otherwise the two contacts fight and the cloth jitters.
+//   does. Otherwise the two contacts fight and the cloth jitters. Likewise,
+//   between garments worn one over another, the inner garment holds.
 //
 // Limits: vertex against triangle only (no edge against edge), so very tight
 // creases at the mesh's own scale (about 30 mm) can still pinch through.
@@ -328,7 +329,7 @@ export class SelfCollider {
       const A = 3 * a,
         B = 3 * b,
         C = 3 * c;
-      const wa = mass(a),
+      let wa = mass(a),
         wb = mass(b),
         wc = mass(c);
       const pv = 3 * v;
@@ -337,7 +338,13 @@ export class SelfCollider {
         qy = x[pv + 1] - x[A + 1],
         qz = x[pv + 2] - x[A + 2];
       if (qx * qx + qy * qy + qz * qz > reach2) continue;
-      const wv = mass(v);
+      let wv = mass(v);
+      // between garments worn one over another, the inner one holds and the outer gives way
+      const layer = this.mesh.layerOf;
+      if (layer && layer[v] !== layer[a]) {
+        if (layer[v] < layer[a]) wv = 0;
+        else wa = wb = wc = 0;
+      }
       if (wv + wa + wb + wc === 0) continue;
       // side at the previous pass, when known
       const lastSide = this.side(L, pv, A, B, C);
@@ -571,7 +578,7 @@ export class SelfCollider {
  * Diagnostic: how many mesh edges pass through a triangle they are not
  * attached to. A garment with no self-intersection scores 0.
  */
-export function countCrossings(mesh: ClothMesh, x: Float32Array, topo = contactTopology(mesh), byPieces?: Map<string, number>) {
+export function countCrossings(mesh: ClothMesh, x: Float32Array, topo = contactTopology(mesh), byPieces?: Map<string, number>, onHit?: (p: number, a: number) => void) {
   const tr = mesh.triangles;
   const grid = new TriangleGrid(tr, 30);
   grid.build(x, 1);
@@ -603,6 +610,7 @@ export function countCrossings(mesh: ClothMesh, x: Float32Array, topo = contactT
         if (wp === W[a] || wp === W[b] || wp === W[c] || wq === W[a] || wq === W[b] || wq === W[c]) continue;
         if (segmentHitsTriangle(x, P, Q, 3 * a, 3 * b, 3 * c)) {
           crossings++;
+          onHit?.(p, a);
           if (byPieces) {
             const k = [mesh.pieces[mesh.pieceOf[p]].id, mesh.pieces[mesh.pieceOf[a]].id].sort().join(' / ');
             byPieces.set(k, (byPieces.get(k) ?? 0) + 1);

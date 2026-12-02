@@ -230,3 +230,9 @@ button.danger { color: var(--err); }
 .lib-editor input[type='color'] { width: 44px; height: 32px; padding: 2px; }
 .lib-foot { display: flex; align-items: center; gap: 8px; padding: 8px 14px; border-top: 1px solid var(--line); }
 .lib-foot .sub { flex: 1; margin: 0; }
+
+/* ensemble: one tab per garment worn, outermost first */
+.part-tabs { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 10px; border-bottom: 1px solid var(--line, rgba(0,0,0,0.12)); }
+.part-tabs button { border-radius: 999px; padding: 4px 12px; }
+.part-tabs button.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.part-tabs .sub { flex: 1 1 260px; font-size: 12px; opacity: 0.7; }

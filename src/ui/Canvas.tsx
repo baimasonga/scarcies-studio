@@ -117,7 +117,8 @@ export function CuttingMat(props: Props) {
     const out = all.filter((a) => !small(a)).map(({ piece, b }) => {
       const off = v(x - b.minX, -b.minY);
       const l = { piece, off, w: b.maxX - b.minX, h: b.maxY - b.minY, right: x + b.maxX - b.minX, bottom: b.maxY - b.minY };
-      x += b.maxX - b.minX + GAP;
+      // tall narrow pieces (trouser legs) get a little more room for their dimensions
+      x += b.maxX - b.minX + (b.maxY - b.minY > 1.8 * (b.maxX - b.minX) ? 2 * GAP : GAP);
       return l;
     });
     let y = 0;
@@ -615,11 +616,27 @@ export function CuttingMat(props: Props) {
                     </circle>
                   ),
                 )}
-                <text x={piece.labelAt.x} y={piece.labelAt.y - 40} textAnchor="middle" className="piece-label" style={{ fontSize: Math.max(36, px(15)), strokeWidth: px(4) }}>
+                {/* tall narrow pieces carry their label along the grain, as on a paper pattern */}
+                <text
+                  x={piece.labelAt.x}
+                  y={h > 1.8 * w ? bb.minY + h / 2 : piece.labelAt.y - 40}
+                  transform={h > 1.8 * w ? `rotate(-90 ${piece.labelAt.x} ${bb.minY + h / 2})` : undefined}
+                  textAnchor="middle"
+                  className="piece-label"
+                  style={{ fontSize: Math.max(36, px(15)), strokeWidth: px(4) }}
+                >
                   {piece.id.endsWith('#R') ? `${piece.name.replace(/ \(.*\)$/, '').toUpperCase()} ×${pattern.pieces.filter((x) => basePieceId(x.id) === basePieceId(piece.id)).reduce((n, x) => n + x.cutQuantity, 0)}` : piece.name.toUpperCase()}
                 </text>
                 <text x={bb.minX + w / 2} y={bb.maxY + px(22)} textAnchor="middle" className="piece-dim" style={{ fontSize: px(12) }}>
-                  {fmt(w)} × {fmt(h)} cut size
+                  {h > 1.8 * w ? (
+                    <>
+                      <tspan x={bb.minX + w / 2}>{fmt(w)} ×</tspan>
+                      <tspan x={bb.minX + w / 2} dy="1.2em">{fmt(h)}</tspan>
+                      <tspan x={bb.minX + w / 2} dy="1.2em">cut size</tspan>
+                    </>
+                  ) : (
+                    <>{fmt(w)} × {fmt(h)} cut size</>
+                  )}
                 </text>
                 {tool === 'reshape' &&
                   motifs

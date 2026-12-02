@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BUNDLED_ASSETS } from '../assets/catalog';
-import { BUNDLED_TEMPLATES, Project, newProjectFromTemplate, designParams, projectGarment, serializeProject, parseProject, Asset, Motif } from '../core/project';
+import { BUNDLED_TEMPLATES, Project, newProjectFromTemplate, designParams, projectGarment, serializeProject, parseProject, Asset, Motif, partView, writePartView, wornGarments, draftProject } from '../core/project';
 import { MEASUREMENT_INFO, Unit, fmt, validateMeasurements, MeasurementKey } from '../core/measurements';
 import { GarmentParams, resolveAutoParams } from '../core/garment';
 import { garmentDef } from '../core/garments';
@@ -12,8 +12,8 @@ import { edgeLength } from '../core/pattern';
 import { v } from '../core/geometry';
 import { ToolId, TOOLS, toolByKey, basePieceId, EDGE_NAMES } from '../core/tools';
 import { buildBody } from '../sim/body';
-import { buildClothMesh } from '../sim/clothMesh';
-import { FABRIC_PRESETS, initialPlacement, presetById, SimStats } from '../sim/solver';
+import { dressLayers } from '../sim/ensemble';
+import { FABRIC_PRESETS, presetById, SimStats } from '../sim/solver';
 import { BakedPiece, bakePiece, loadAssetImages } from '../render/texture';
 import { CuttingMat, Selection, AlterDrag, ShapeFn } from './Canvas';
 import { ToolRail, LayersPanel, HistoryPanel, ToolOptions } from './Panels';
@@ -54,7 +54,14 @@ const isLeftTwin = (id: string) => id.endsWith('#L');
 
 export function App() {
   const [history, setHistory] = useState<History<Project>>(() => historyStart(newProjectFromTemplate(BUNDLED_TEMPLATES[0], BUNDLED_ASSETS, 'Sample client'), 'New from Classic kaftan'));
-  const project = history.entries[history.index].state;
+  const fullProject = history.entries[history.index].state;
+  // in an ensemble, which garment the design table is working on (0 = the main, outer one)
+  const [activePart, setActivePart] = useState(0);
+  const active = activePart <= (fullProject.parts?.length ?? 0) ? activePart : 0;
+  const activeRef = useRef(active);
+  activeRef.current = active;
+  const project = useMemo(() => partView(fullProject, active), [fullProject, active]);
+  const worn = useMemo(() => wornGarments(fullProject), [fullProject]);
   const [path, setPath] = useState<string | null>(null);
   const [dirty, setDirty] = useState(false);
   const [tab, setTab] = useState<'studio' | 'print'>('studio');
@@ -62,6 +69,7 @@ export function App() {
   const [images, setImages] = useState<Map<string, HTMLImageElement>>(new Map());
   const [baked, setBaked] = useState<Map<string, BakedPiece>>(new Map());
   const [bakedUrls, setBakedUrls] = useState<Map<string, string>>(new Map());
+  const [bakedAll, setBakedAll] = useState<Map<string, BakedPiece>>(new Map());
   const [selection, setSelection] = useState<Selection>({ kind: 'client' });
   const [tool, setTool] = useState<ToolId>('reshape');
   const [hiddenPieces, setHiddenPieces] = useState<Set<string>>(new Set());
@@ -86,10 +94,15 @@ export function App() {
 
   /** Every edit goes through here and becomes one History step (a drag with one key is one step). */
   const update = useCallback((fn: (p: Project) => Project, label = 'Edit', key?: string) => {
-    setHistory((h) => historyPush(h, fn(cloneProject(h.entries[h.index].state)), label, key));
+    setHistory((h) => {
+      const cur = cloneProject(h.entries[h.index].state);
+      const i = activeRef.current;
+      return historyPush(h, writePartView(cur, i, fn(partView(cur, i))), label, key);
+    });
     setDirty(true);
   }, []);
   const replaceProject = (p: Project, label: string) => {
+    setActivePart(0);
     setHistory(historyStart(p, label));
     setSelection({ kind: 'client' });
   };
@@ -119,13 +132,23 @@ export function App() {
     return { ...d, problems: [...shapeProblems, ...d.problems] };
   }, [pattern, shapeProblems]);
   // the 3D re-drape waits for typing or dragging to pause; debounce on a value key, objects are recreated every render
-  const simKey = useDebounced(JSON.stringify({ t: garment.id, m: project.client.measurements, g: design, a: project.avatar.armAngleDeg, s: shapesAll }), 350);
-  const simInputs = useMemo(() => JSON.parse(simKey) as { t: string; m: Project['client']['measurements']; g: GarmentParams; a: number; s: ShapeEdits }, [simKey]);
-  const simPattern = useMemo(() => applyShapes(garmentDef(simInputs.t).draft(simInputs.m, simInputs.g), simInputs.s), [simInputs]);
+  // every garment worn (an ensemble's undergarments too), innermost first
+  const simKey = useDebounced(
+    JSON.stringify({
+      m: fullProject.client.measurements,
+      a: fullProject.avatar.armAngleDeg,
+      w: worn.map((x) => ({ prefix: x.prefix, t: projectGarment(x.view).id, g: designParams(x.view), s: visibleShapes(x.view.alterations) })),
+    }),
+    350,
+  );
+  const simInputs = useMemo(() => JSON.parse(simKey) as { m: Project['client']['measurements']; a: number; w: { prefix: string; t: string; g: GarmentParams; s: ShapeEdits }[] }, [simKey]);
+  const simLayers = useMemo(() => simInputs.w.map((x) => ({ prefix: x.prefix, pattern: applyShapes(garmentDef(x.t).draft(simInputs.m, x.g), x.s) })), [simInputs]);
   const body = useMemo(() => buildBody(simInputs.m, simInputs.a), [simInputs]);
-  const mesh = useMemo(() => buildClothMesh(simPattern, 30), [simPattern]);
-  const initial = useMemo(() => initialPlacement(simPattern, mesh, body), [mesh, body]);
-  const fabricPhysics = useMemo(() => presetById(project.fabric.presetId), [project.fabric.presetId]);
+  const dressed = useMemo(() => dressLayers(simLayers, body), [simLayers, body]);
+  const mesh = dressed.mesh;
+  const initial = dressed.initial;
+  // the outer garment's fabric drapes the whole ensemble (one preset per drape)
+  const fabricPhysics = useMemo(() => presetById(fullProject.fabric.presetId), [fullProject.fabric.presetId]);
 
   useEffect(() => {
     let live = true;
@@ -146,13 +169,25 @@ export function App() {
       }
       setBaked(b);
       setBakedUrls(urls);
+      // the 3D view wears every garment: bake the others' pieces too, under their prefixes
+      const all = new Map<string, BakedPiece>();
+      for (const w of worn) {
+        if (w.index === active) {
+          for (const [k, bp] of b) all.set(w.prefix + k, bp);
+          continue;
+        }
+        for (const piece of draftProject(w.view).pieces) all.set(w.prefix + piece.id, bakePiece(piece, w.view, images, 1));
+      }
+      setBakedAll(all);
     }, 120);
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pattern, project.fabric, project.pieceFabrics, project.motifs, project.trims, images]);
+  }, [pattern, project.fabric, project.pieceFabrics, project.motifs, project.trims, images, worn, active]);
 
   const projectRef = useRef(project);
   projectRef.current = project;
+  const fullRef = useRef(fullProject);
+  fullRef.current = fullProject;
   const patternRef = useRef(pattern);
   patternRef.current = pattern;
   const selectionRef = useRef(selection);
@@ -161,7 +196,7 @@ export function App() {
   // ---------- file actions ----------
   const saveProject = async (as: boolean) => {
     try {
-      const text = serializeProject(project, BUNDLED_ASSETS);
+      const text = serializeProject(fullProject, BUNDLED_ASSETS);
       const safeName = project.name.replace(/[^\w\- ,]+/g, '').trim() || garment.name.toLowerCase().replace(/\s+/g, '-');
       const written = await saveBytes(`${safeName}.scarcies`, text, PROJECT_FILTER, 'application/json', as ? null : path);
       if (written) {
@@ -591,7 +626,8 @@ export function App() {
       getPattern: () => patternRef.current,
       setProject: (fn: (p: Project) => Project) => update(fn, 'Scripted edit'),
       loadProjectText: (text: string) => loadText(text, 'test', null),
-      serialize: () => serializeProject(projectRef.current, BUNDLED_ASSETS),
+      serialize: () => serializeProject(fullRef.current, BUNDLED_ASSETS),
+      setActivePart: (i: number) => setActivePart(i),
       simStats: () => fitting.current?.stats() ?? null,
       garment: () => {
         const r = fitting.current?.positions();
@@ -1145,6 +1181,16 @@ export function App() {
           {inspector()}
         </aside>
         <section className="table">
+          {worn.length > 1 && (
+            <nav className="part-tabs" aria-label="Garments in this ensemble">
+              {[...worn].reverse().map((w) => (
+                <button key={w.index} className={w.index === active ? 'on' : ''} aria-pressed={w.index === active} onClick={() => (setActivePart(w.index), setSelection({ kind: 'client' }))}>
+                  {w.index === 0 ? `${w.name} (outer)` : w.name}
+                </button>
+              ))}
+              <span className="sub">Each garment has its own design, layers, fabric and print. The fitting mirror shows them worn together.</span>
+            </nav>
+          )}
           <ToolOptions
             tool={tool}
             fabrics={fabricAssets}
@@ -1208,13 +1254,13 @@ export function App() {
                 ))}
               </span>
             </header>
-            <FittingRoom ref={fitting} mesh={mesh} initial={initial} body={body} fabric={fabricPhysics} baked={baked} onStats={(st, ms) => setSimInfo({ s: st, ms })} />
+            <FittingRoom ref={fitting} mesh={mesh} initial={initial} body={body} fabric={fabricPhysics} baked={bakedAll} onStats={(st, ms) => setSimInfo({ s: st, ms })} />
             <details className="approx">
               <summary>What the avatar and cloth approximate</summary>
               <p>
                 Avatar is generated from height, chest, waist, hip, neck, shoulder width and arm length. Torso sections are rounded rectangles with the entered girths; depth is estimated. Body heights are fixed proportions of height. Not modelled: bust shape, posture, belly, seat, asymmetry. Arms are held out at {project.avatar.armAngleDeg}° so sleeves can settle.
               </p>
-              <p>Cloth: position-based solver with stretch, bending, sewing, gravity, body collisions and friction. Cloth self-collision is not modelled yet, so folds can pass through each other.</p>
+              <p>Cloth: position-based solver with stretch, bending, sewing, gravity, body collisions, friction and cloth-to-cloth contact (point against surface, so very tight creases can still pinch through). An ensemble drapes all its garments together in the outer garment's fabric preset.</p>
             </details>
           </section>
           <LayersPanel
