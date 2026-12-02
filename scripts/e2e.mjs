@@ -539,6 +539,48 @@ try {
   });
   check('Shirt: cuff round changes the cuff', Math.abs(cuffW - 260) < 0.5, { cuffBand: cuffW });
 
+  // --- fourth garment: agbada ---
+  t = await simTime();
+  await page.selectOption('select[aria-label="New from template"]', 'agbada');
+  await page.waitForTimeout(500);
+  const ag = await H(() => {
+    const p = window.__scarcies.getProject();
+    const pat = window.__scarcies.getPattern();
+    return { garment: p.template.garment, pieces: pat.pieces.map((x) => x.id), seams: document.querySelector('[data-testid=seam-check]')?.textContent ?? '', width: pat.dimensions.panelWidth, marks: document.querySelectorAll('.piece-mark').length };
+  });
+  check('Agbada template: front and back panels and a chest pocket, seams match, pocket placement on the mat', ag.garment === 'agbada' && ag.pieces.join() === 'front,back,pocket' && !/differs|no partner/.test(ag.seams) && ag.marks >= 1 && Math.abs(ag.width - (460 + 2 * 620 * 0.85)) < 0.5, ag);
+  await page.screenshot({ path: `${OUT}/e2e-agbada-pattern.png` });
+  const agStats = await waitSettled(t);
+  const ag3d = await H(() => {
+    const g = window.__scarcies.garment();
+    return { pieces: g.pieces.map((p) => p.id) };
+  });
+  check('Agbada drapes over the arms: seams closed, pocket left flat', agStats.maxSeamGap < 2 && agStats.maxPenetration < 2 && ag3d.pieces.join() === 'front,back', { ...ag3d, stats: agStats });
+  await page.screenshot({ path: `${OUT}/e2e-agbada-3d.png` });
+
+  // --- fifth garment: sokoto ---
+  t = await simTime();
+  await page.selectOption('select[aria-label="New from template"]', 'sokoto');
+  await page.waitForTimeout(500);
+  const so = await H(() => {
+    const pat = window.__scarcies.getPattern();
+    return { pieces: pat.pieces.map((x) => x.id), seams: document.querySelector('[data-testid=seam-check]')?.textContent ?? '' };
+  });
+  check('Sokoto template: front and back of each leg, every seam matches', so.pieces.join() === 'legFront#R,legFront#L,legBack#R,legBack#L' && !/differs|no partner/.test(so.seams), so);
+  await page.screenshot({ path: `${OUT}/e2e-sokoto-pattern.png` });
+  const soStats = await waitSettled(t);
+  const so3d = await H(() => {
+    const g = window.__scarcies.garment();
+    const L = window.__scarcies.body().landmarks;
+    const P = g.positions;
+    const pr = g.pieces.find((p) => p.id === 'legFront#R');
+    let lo = Infinity, hi = -Infinity;
+    for (let i = pr.start; i < pr.start + pr.count; i++) { lo = Math.min(lo, P[3 * i + 1]); hi = Math.max(hi, P[3 * i + 1]); }
+    return { top: hi, bottom: lo, waistY: L.waistY };
+  });
+  check('Sokoto drapes: waist at the waist, legs to the ankles, seams closed', Math.abs(so3d.top - so3d.waistY) < 15 && so3d.bottom < 200 && soStats.maxSeamGap < 2 && soStats.maxPenetration < 2, { ...so3d, stats: soStats });
+  await page.screenshot({ path: `${OUT}/e2e-sokoto-3d.png` });
+
   check('no network requests outside the app (bundled assets only)', external.length === 0, { external });
   check('no page errors', errors.length === 0, { errors });
 } catch (e) {

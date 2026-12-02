@@ -88,6 +88,8 @@ const MIRROR_EDGE: Record<string, string> = {
   necklineL: 'necklineR',
   neckFrontR: 'neckFrontL',
   neckFrontL: 'neckFrontR',
+  openingR: 'openingL',
+  openingL: 'openingR',
 };
 const mirrorEdgeId = (id: string) => MIRROR_EDGE[id] ?? id;
 
