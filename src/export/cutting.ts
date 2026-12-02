@@ -79,6 +79,16 @@ export function pieceOps(piece: PatternPiece, meta: PatternMeta): Op[] {
     }
   }
   ops.push(...arrow(piece.grainline[0], piece.grainline[1]));
+  // darts: both legs drawn solid to the point, with a drill hole 10 mm short of it
+  for (const e of piece.edges)
+    for (const i of e.darts ?? []) {
+      const [m1, apex, m2] = [e.points[i - 1], e.points[i], e.points[i + 1]];
+      ops.push({ t: 'path', pts: [m1, apex, m2], width: 0.4, stroke: '#000000' });
+      const mid = v((m1.x + m2.x) / 2, (m1.y + m2.y) / 2);
+      const L = Math.hypot(apex.x - mid.x, apex.y - mid.y) || 1;
+      const c = v(apex.x + ((mid.x - apex.x) / L) * 10, apex.y + ((mid.y - apex.y) / L) * 10);
+      ops.push({ t: 'path', pts: Array.from({ length: 12 }, (_, k) => v(c.x + 1.5 * Math.cos((k / 12) * 2 * Math.PI), c.y + 1.5 * Math.sin((k / 12) * 2 * Math.PI))), closed: true, width: 0.4, stroke: '#000000' });
+    }
   // a slash is cut along the line; a button is marked with a small circle
   for (const mk of piece.marks ?? []) {
     if (mk.kind !== 'button') {
