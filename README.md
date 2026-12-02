@@ -11,15 +11,17 @@ The studio works like a photo editor, with dressmaking tools in place of photo t
 | Tool (key) | Like this photo tool | In the workroom | What it does |
 |---|---|---|---|
 | Reshape (V) | Move / direct select | Pattern master and pencil | Drag round handles (hem, side seam, hem corner, neck point, neckline, sleeve end, cuff) to change the pattern; drag a motif's dashed circle to move it |
+| Direct Select (A) | Direct Selection | Pattern master, truing a line | Drag any point on any seam line; drag curve handles; drag a line to move it parallel (Shift: freely). Click a line to type its exact length, angle or a parallel move; click a point to type its position. Arrow keys nudge 1 mm (Shift: 10 mm) |
 | Pan (H, or hold Space) | Hand | Sliding the paper | Slide the cutting mat; scroll to zoom; Fit and 1:1 buttons |
 | Tape measure (M) | Ruler | Tape measure | Drag for a straight measurement; click a seam line to read its sewing length |
 | Fabric Fill (F) | Paint bucket | Laying fabric on a piece | Click a piece to cut it from another fabric (contrast sleeves); Alt-click returns it to the main fabric |
 | Colourway (C) | Gradient map / replace colour | Ordering the same print in another colourway | Pick a palette, click a piece to recolour the fabric it is cut from; Alt-click goes back to the original colours |
 | Motif Stamp (S) | Stamp | Embroidery placement | Click on a piece to place a motif |
-| Seam Pen (P) | Pen | Tailor's chalk | Click a side seam to set where the slit ends, or the centre line to set the neckline depth |
+| Seam Pen (P) | Pen | Tailor's chalk and French curve | Click a line to add a point, drag to pull out a curve; click an added point to delete it; Alt-click a point to switch between sharp corner and smooth curve |
 | Fit Warp (W) | Liquify | Pinning in or letting out | Drag sideways inside a piece: upper body changes chest ease, lower body the hem flare, sleeve the cuff |
 
 - **Layers**: the kaftan block is the base layer. Reshape, Fit Warp and Seam Pen add **alteration layers** (like adjustment layers): each holds signed changes such as "Length +5 cm". The pattern is block + visible alterations. Hide a layer to compare, merge it into the block, or delete it. Client measurements are separate and never changed by a design edit. A blue dotted outline shows the block under the alterations.
+- **Freehand drafting**: every corner, the neckline middle and any added point can be moved and curved. Edits are stored as offsets from the drafted block on a Freehand layer, so a new measurement still regrades the pattern under them. **Mirror left and right** copies an edit to the other half; **Link matching seams** moves shoulder, armhole, side, slit and hem points on front and back together and trues the sleeve head to the armhole, so seams that sew together keep the same length. Each line shows what it sews to and offers **True up** when lengths differ. A sewing line that crosses itself is flagged.
 - **History**: every change is a named step (a drag is one step). Ctrl+Z / Ctrl+Y, or click a step to go back to it. **Client fittings** save a named snapshot (measurements, block, alterations) in the project file and restore it later.
 - **Cutting mat**: green mat with a 1 cm grid (1 inch when the client uses inches), tape-measure rulers along the edges with a cursor mark, pieces at true proportions.
 - **Inspector**: properties of the selected layer: measurements, block, fabric, piece, alteration, motif or trim.

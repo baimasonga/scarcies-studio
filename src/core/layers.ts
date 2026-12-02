@@ -8,8 +8,9 @@
 // measurements are never touched by a design change.
 
 import { KAFTAN_PARAM_INFO, KaftanParams } from './kaftan';
+import { ShapeEdits, combineShapes, isEmptyShape, shapeSummary } from './shape';
 
-export type AlterationTool = 'reshape' | 'warp' | 'pen' | 'manual';
+export type AlterationTool = 'reshape' | 'warp' | 'pen' | 'manual' | 'freehand';
 
 export interface Alteration {
   id: string;
@@ -19,7 +20,16 @@ export interface Alteration {
   tool: AlterationTool;
   /** signed changes in mm, added to the block */
   deltas: Partial<Record<keyof KaftanParams, number>>;
+  /** free-form point and curve edits (Direct Select and Pen tools) */
+  shape?: ShapeEdits;
 }
+
+/** Free-form edits of every visible layer, combined in layer order. */
+export function visibleShapes(alterations: Alteration[] | undefined): ShapeEdits {
+  return combineShapes((alterations ?? []).filter((a) => a.visible).map((a) => a.shape));
+}
+
+export const hasShape = (a: Alteration) => !isEmptyShape(a.shape);
 
 /** A named fitting: the state of the design at one fitting with the client. */
 export interface Fitting {
@@ -87,6 +97,7 @@ export function describeDeltas(a: Alteration, fmtSigned: (mm: number) => string)
   const parts = (Object.entries(a.deltas) as [keyof KaftanParams, number][])
     .filter(([, d]) => Math.abs(d) >= 0.05)
     .map(([k, d]) => `${SHORT_LABEL[k] ?? PARAM_LABEL[k] ?? k} ${fmtSigned(d)}`);
+  if (hasShape(a)) parts.push(shapeSummary(a.shape));
   return parts.length ? parts.join(', ') : 'no change';
 }
 

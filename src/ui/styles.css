@@ -179,6 +179,12 @@ h3 { font-size: 12px; margin: 12px 0 6px; color: var(--muted); text-transform: u
 @media (max-width: 1280px) {
   .studio { grid-template-columns: 64px 260px minmax(0, 1fr) 320px; }
 }
+/* free-form drafting */
+.freeform .anchor { fill: #fff; stroke: #1d3b6b; }
+.freeform .anchor.curve, .freeform .anchor.added { fill: #dff3ff; }
+.freeform .anchor.sel { fill: #f4c542; stroke: #1f1b16; }
+.curve-handle line { stroke: #f4c542; }
+.curve-handle circle { fill: #1f1b16; stroke: #f4c542; }
 
 /* ---------- design library ---------- */
 .sw.pal span { display: flex; overflow: hidden; }

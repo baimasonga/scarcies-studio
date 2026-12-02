@@ -57,6 +57,22 @@ Limits: the user library lives in the webview's local storage (Chromium limits i
 
 Not done yet: darts, comparing two fittings side by side, and keyboard nudging of handles. The Windows, print and fit pending items below still apply.
 
+## Freehand drafting
+
+Asked for after the canvas review: adjust any length and any curve freely, like Photoshop or Illustrator, with a tailor's mindset.
+
+| Item | Status |
+|---|---|
+| Points on every seam line (corners, neckline middle, added points), moved by drag, by typed position or by arrow-key nudge | Done; unit + e2e tested |
+| Bézier curve handles (smooth points keep handles in line; Alt-drag breaks them), sharp/smooth toggle | Done; unit tested, curve pull e2e tested |
+| Seam Pen: add a point on any line and pull a curve, delete added points | Done; unit + e2e tested |
+| Exact length (straight or curved line, chosen end fixed), exact angle (straight lines), parallel move | Done; unit + e2e tested |
+| Mirror left/right; link front/back seam points; sleeve head trued to the armhole | Done; unit + e2e tested (all 10 seams still match after edits) |
+| Edits stored as offsets on a Freehand layer, so regrading from measurements keeps them; project format v3 | Done; unit tested |
+| Finished dimensions re-measured from the edited geometry; self-crossing outline flagged | Done; unit tested |
+
+Limits: the cloth mesh and exports use the edited outline as is; a very tight curve with few points may need more points for a smooth cut line. Darts and pleats (which fold the cloth) are not modelled yet.
+
 ## What was tested, and where
 
 Test environments:

@@ -8,11 +8,13 @@ import { Measurements, DEFAULT_MEASUREMENTS, Unit } from './measurements';
 import { KaftanParams, DEFAULT_KAFTAN, draftKaftan, KAFTAN_DRAFT_VERSION } from './kaftan';
 import { bounds, round } from './geometry';
 import { Pattern, sewingLoop } from './pattern';
-import { Alteration, Fitting, PieceFabric, effectiveGarment } from './layers';
+import { Alteration, Fitting, PieceFabric, effectiveGarment, visibleShapes } from './layers';
+import { applyShapes } from './shape';
 
 export const PROJECT_FORMAT = 'scarcies-studio-project';
 // v2 (canvas UI): alteration layers, per-piece fabric fill, named fittings, hidden motifs.
-export const PROJECT_FORMAT_VERSION = 2;
+// v3: free-form point and curve edits on alteration layers.
+export const PROJECT_FORMAT_VERSION = 3;
 export const APP_VERSION = '0.1.0';
 
 export interface Asset {
@@ -175,7 +177,7 @@ export function designParams(p: Project): KaftanParams {
 }
 
 export function draftProject(p: Project): Pattern {
-  return draftKaftan(p.client.measurements, designParams(p));
+  return applyShapes(draftKaftan(p.client.measurements, designParams(p)), visibleShapes(p.alterations));
 }
 
 /** Fabric for one piece: the Fabric Fill choice for that piece, else the main fabric. */

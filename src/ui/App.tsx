@@ -1,16 +1,19 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BUNDLED_ASSETS } from '../assets/catalog';
-import { BUNDLED_TEMPLATES, Project, newProjectFromTemplate, draftProject, designParams, serializeProject, parseProject, Asset, Motif } from '../core/project';
+import { BUNDLED_TEMPLATES, Project, newProjectFromTemplate, designParams, serializeProject, parseProject, Asset, Motif } from '../core/project';
 import { MEASUREMENT_INFO, Unit, fmt, validateMeasurements, MeasurementKey } from '../core/measurements';
 import { KAFTAN_PARAM_INFO, KaftanParams, draftKaftan } from '../core/kaftan';
 import { diagnose } from '../core/pattern';
-import { Alteration, History, historyStart, historyPush, historyGo, canUndo, canRedo, newId, mergeIntoBlock, PARAM_LABEL, SHORT_LABEL } from '../core/layers';
-import { ToolId, TOOLS, toolByKey, basePieceId } from '../core/tools';
+import { Alteration, History, historyStart, historyPush, historyGo, canUndo, canRedo, newId, mergeIntoBlock, PARAM_LABEL, SHORT_LABEL, visibleShapes, hasShape } from '../core/layers';
+import { ShapeEdits, ShapeOptions, applyShapes, resolvePiece, trueSleeveToArmholes, moveNode, deleteNode, toggleSmooth, setEdgeLength, setEdgeAngle, edgeAngle, moveEdge, nodeName, selfIntersects, ResolvedNode } from '../core/shape';
+import { edgeLength } from '../core/pattern';
+import { v } from '../core/geometry';
+import { ToolId, TOOLS, toolByKey, basePieceId, EDGE_NAMES } from '../core/tools';
 import { buildBody } from '../sim/body';
 import { buildClothMesh } from '../sim/clothMesh';
 import { FABRIC_PRESETS, initialPlacement, presetById, SimStats } from '../sim/solver';
 import { BakedPiece, bakePiece, loadAssetImages } from '../render/texture';
-import { CuttingMat, Selection, AlterDrag } from './Canvas';
+import { CuttingMat, Selection, AlterDrag, ShapeFn } from './Canvas';
 import { ToolRail, LayersPanel, HistoryPanel, ToolOptions } from './Panels';
 import { NumField, fmtSigned } from './fields';
 import { FittingRoom, FittingRoomHandle } from './FittingRoom';
@@ -56,6 +59,8 @@ export function App() {
   const [stampAsset, setStampAsset] = useState<string>('motif:medallion');
   const [stampWidth, setStampWidth] = useState(140);
   const [showGhost, setShowGhost] = useState(true);
+  const [shapeOpts, setShapeOpts] = useState<ShapeOptions>({ mirror: true, link: true });
+  const [edgeAnchor, setEdgeAnchor] = useState<'start' | 'end'>('start');
   const [paused, setPaused] = useState(false);
   const [simInfo, setSimInfo] = useState<{ s: SimStats; ms: number } | null>(null);
   const [seamsOpen, setSeamsOpen] = useState(false);
@@ -83,13 +88,28 @@ export function App() {
 
   // the drafted pattern is block + visible alterations; drafting is instant
   const design = useMemo(() => designParams(project), [project.garment, project.alterations]);
-  const pattern = useMemo(() => draftProject(project), [project.client.measurements, project.garment, project.alterations]);
+  // free-form point edits of every visible layer, applied on top of the drafted block
+  const shapesAll = useMemo(() => visibleShapes(project.alterations), [project.alterations]);
+  const basePattern = useMemo(() => draftKaftan(project.client.measurements, design), [project.client.measurements, design]);
+  const pattern = useMemo(() => applyShapes(basePattern, shapesAll), [basePattern, shapesAll]);
+  const nodes = useMemo(() => {
+    const out: Record<string, ResolvedNode[][]> = {};
+    for (const [base, id] of [['front', 'front'], ['back', 'back'], ['sleeve', 'sleeve#R']]) {
+      const pc = basePattern.pieces.find((x) => x.id === id);
+      if (pc) out[base] = resolvePiece(pc, shapesAll[base]);
+    }
+    return out;
+  }, [basePattern, shapesAll]);
+  const shapeProblems = useMemo(() => pattern.pieces.filter((p) => p.id !== 'sleeve#L' && selfIntersects(p)).map((p) => `The ${p.id.startsWith('sleeve') ? 'sleeve' : p.name.toLowerCase()} sewing line crosses itself. Move the points back so the outline does not cross.`), [pattern]);
   const ghost = useMemo(() => (showGhost && project.alterations.some((a) => a.visible) ? draftKaftan(project.client.measurements, project.garment) : null), [showGhost, project.client.measurements, project.garment, project.alterations]);
-  const diagnostics = useMemo(() => diagnose(pattern), [pattern]);
+  const diagnostics = useMemo(() => {
+    const d = diagnose(pattern);
+    return { ...d, problems: [...shapeProblems, ...d.problems] };
+  }, [pattern, shapeProblems]);
   // the 3D re-drape waits for typing or dragging to pause; debounce on a value key, objects are recreated every render
-  const simKey = useDebounced(JSON.stringify({ m: project.client.measurements, g: design, a: project.avatar.armAngleDeg }), 350);
-  const simInputs = useMemo(() => JSON.parse(simKey) as { m: Project['client']['measurements']; g: KaftanParams; a: number }, [simKey]);
-  const simPattern = useMemo(() => draftKaftan(simInputs.m, simInputs.g), [simInputs]);
+  const simKey = useDebounced(JSON.stringify({ m: project.client.measurements, g: design, a: project.avatar.armAngleDeg, s: shapesAll }), 350);
+  const simInputs = useMemo(() => JSON.parse(simKey) as { m: Project['client']['measurements']; g: KaftanParams; a: number; s: ShapeEdits }, [simKey]);
+  const simPattern = useMemo(() => applyShapes(draftKaftan(simInputs.m, simInputs.g), simInputs.s), [simInputs]);
   const body = useMemo(() => buildBody(simInputs.m, simInputs.a), [simInputs]);
   const mesh = useMemo(() => buildClothMesh(simPattern, 30), [simPattern]);
   const initial = useMemo(() => initialPlacement(simPattern, mesh, body), [mesh, body]);
@@ -257,6 +277,58 @@ export function App() {
       setSelection({ kind: 'alteration', id: t.layerId });
     }, 0);
   };
+
+  // ---------- free-form edits: points, curves, exact lengths ----------
+  const shapeTarget = useRef<{ dragId: string; layerId: string; snapshot: ShapeEdits | undefined; others: ShapeEdits } | null>(null);
+  const onShape = (dragId: string, label: string, fn: ShapeFn) => {
+    const cur = projectRef.current;
+    let t = shapeTarget.current;
+    if (!t || t.dragId !== dragId) {
+      // work on the selected freehand layer, else the newest visible one, else start one (like painting on a layer)
+      const sel = selectionRef.current;
+      const selLayer = sel.kind === 'alteration' ? cur.alterations.find((a) => a.id === sel.id && (a.tool === 'freehand' || hasShape(a))) : undefined;
+      const layer = selLayer ?? [...cur.alterations].reverse().find((a) => a.visible && a.tool === 'freehand');
+      const layerId = layer?.id ?? newId('alt');
+      t = shapeTarget.current = { dragId, layerId, snapshot: layer?.shape, others: visibleShapes(cur.alterations.filter((a) => a.id !== layerId)) };
+    }
+    const target = t;
+    let next = fn(target.snapshot, target.others);
+    // linked seams: the sleeve head follows the armhole, so the set-in seam still matches
+    if (shapeOpts.link) next = trueSleeveToArmholes(next, target.others, basePattern) ?? next;
+    update(
+      (p) => {
+        let layer = p.alterations.find((x) => x.id === target.layerId);
+        if (!layer) {
+          layer = { id: target.layerId, name: 'Freehand drafting', visible: true, tool: 'freehand', deltas: {} };
+          p.alterations.push(layer);
+        }
+        layer.visible = true;
+        layer.shape = next;
+        return p;
+      },
+      label,
+      dragId,
+    );
+  };
+  const onShapeEnd = (dragId: string, select?: Selection) => {
+    if (shapeTarget.current?.dragId === dragId) shapeTarget.current = null;
+    if (select) setSelection(select);
+  };
+  /** One-off exact edit from the inspector or the keyboard. */
+  const shapeOnce = (label: string, fn: ShapeFn, key?: string) => {
+    const id = key ?? newId('exact');
+    onShape(id, label, fn);
+    onShapeEnd(id);
+  };
+  const newFreehandLayer = () => {
+    const id = newId('alt');
+    update((p) => {
+      p.alterations.push({ id, name: `Freehand ${p.alterations.filter((a) => a.tool === 'freehand').length + 1}`, visible: true, tool: 'freehand', deltas: {}, shape: {} });
+      return p;
+    }, 'New freehand layer');
+    setSelection({ kind: 'alteration', id });
+  };
+
 
   const listOf = (kind: Asset['kind']) => {
     const out = new Map<string, Asset>();
@@ -456,6 +528,10 @@ export function App() {
     } else if (s.kind === 'trim') {
       update((p) => ((p.trims = p.trims.filter((x) => x.id !== s.id)), p), 'Removed trim');
       setSelection({ kind: 'fabric' });
+    } else if (s.kind === 'node' && !s.key.endsWith('@0')) {
+      const pc = basePattern.pieces.find((x) => basePieceId(x.id) === s.piece)!;
+      shapeOnce(`Deleted the ${nodeName(pc, s.key)}`, (layer) => deleteNode(layer, basePattern, s.piece, s.key, shapeOpts));
+      setSelection({ kind: 'edge', piece: s.piece, edge: s.key.split(/[@~]/)[0] });
     }
   };
 
@@ -479,6 +555,14 @@ export function App() {
         redo();
       } else if (!mod && !e.altKey && (e.key === 'Delete' || e.key === 'Backspace')) {
         deleteSelected();
+      } else if (!mod && e.key.startsWith('Arrow') && selectionRef.current.kind === 'node') {
+        // nudge the selected point like a tailor's 1 mm correction
+        e.preventDefault();
+        const s = selectionRef.current;
+        const step = e.shiftKey ? 10 : 1;
+        const d = e.key === 'ArrowLeft' ? v(-step, 0) : e.key === 'ArrowRight' ? v(step, 0) : e.key === 'ArrowUp' ? v(0, -step) : v(0, step);
+        const pc = basePattern.pieces.find((x) => basePieceId(x.id) === s.piece)!;
+        shapeOnce(`Nudged the ${nodeName(pc, s.key)}`, (layer) => moveNode(layer, basePattern, s.piece, s.key, d, shapeOpts), `nudge-${s.piece}-${s.key}`);
       } else if (!mod && !e.altKey) {
         const tl = toolByKey(e.key);
         if (tl) setTool(tl.id);
@@ -806,7 +890,8 @@ export function App() {
                 setSelection({ kind: 'block' });
               }}
               data-testid="merge-alteration"
-              title="Like Merge Down: the change becomes part of the block"
+              disabled={hasShape(a)}
+              title={hasShape(a) ? 'Freehand points stay as a layer: the block is drafted from numbers, so it cannot hold them' : 'Like Merge Down: the change becomes part of the block'}
             >
               Merge into block
             </button>
@@ -838,6 +923,8 @@ export function App() {
         </>
       );
     }
+    if (s.kind === 'node') return nodeInspector(s.piece, s.key);
+    if (s.kind === 'edge') return edgeInspector(s.piece, s.edge);
     const t = project.trims.find((x) => x.id === s.id);
     if (!t) return <p className="sub">This trim was removed.</p>;
     return (
@@ -851,6 +938,107 @@ export function App() {
       </>
     );
   };
+
+  const pieceTitle = (base: string) => (base === 'sleeve' ? 'sleeve' : base);
+  const edgeLabel = (id: string) => EDGE_NAMES[id] ?? id;
+  const shownPieceOf = (base: string) => pattern.pieces.find((x) => x.id === (base === 'sleeve' ? 'sleeve#R' : base))!;
+
+  function nodeInspector(base: string, key: string) {
+    const n = nodes[base]?.flat().find((x) => x.key === key);
+    const pc = basePattern.pieces.find((x) => basePieceId(x.id) === base)!;
+    if (!n) return <p className="sub">This point was removed.</p>;
+    const name = nodeName(pc, key);
+    const E = shownPieceOf(base).edges;
+    const i = E.findIndex((e) => e.id === n.edgeId);
+    const adj = n.kind === 'corner' ? [E[(i - 1 + E.length) % E.length], E[i]] : [E[i]];
+    const smooth = !!(n.hin || n.hout);
+    return (
+      <>
+        <h2 style={{ textTransform: 'capitalize' }}>{name}</h2>
+        <p className="sub">
+          Point on the {pieceTitle(base)}. {shapeOpts.mirror ? 'Mirrored to the other half. ' : ''}
+          {shapeOpts.link && base !== 'sleeve' ? 'Seam points move on front and back together.' : ''}
+        </p>
+        <NumField key={`x-${base}-${key}`} label="Across from centre line" mm={n.p.x} unit={unit} testId="node-x" onChange={(mm) => shapeOnce(`Moved the ${name}`, (layer) => moveNode(layer, basePattern, base, key, v(mm - n.p.x, 0), shapeOpts))} />
+        <NumField key={`y-${base}-${key}`} label="Down from shoulder line" mm={n.p.y} unit={unit} testId="node-y" onChange={(mm) => shapeOnce(`Moved the ${name}`, (layer) => moveNode(layer, basePattern, base, key, v(0, mm - n.p.y), shapeOpts))} />
+        <h3>Lines meeting here</h3>
+        <ul className="seams">
+          {adj.map((e) => (
+            <li key={e.id}>
+              <a href="#" onClick={(ev) => (ev.preventDefault(), setSelection({ kind: 'edge', piece: base, edge: e.id }))}>
+                {edgeLabel(e.id)}
+              </a>
+              : {f(edgeLength(e))}
+            </li>
+          ))}
+        </ul>
+        <div className="row">
+          <button onClick={() => shapeOnce(`${name}: made ${smooth ? 'sharp' : 'smooth'}`, (layer) => toggleSmooth(layer, basePattern, base, key, shapeOpts, nodes[base]))} data-testid="toggle-smooth">
+            {smooth ? 'Make a sharp corner' : 'Make a smooth curve'}
+          </button>
+          {n.kind !== 'corner' && <button onClick={deleteSelected}>Delete point</button>}
+        </div>
+        <p className="sub">Arrow keys nudge this point by 1 mm, Shift + arrow by 10 mm.</p>
+      </>
+    );
+  }
+
+  function edgeInspector(base: string, edgeId: string) {
+    const piece = shownPieceOf(base);
+    const e = piece.edges.find((x) => x.id === edgeId);
+    if (!e) return <p className="sub">This line is not on the pattern now.</p>;
+    const lists = nodes[base];
+    const bp = basePattern.pieces.find((x) => basePieceId(x.id) === base)!;
+    const i = bp.edges.findIndex((x) => x.id === edgeId);
+    const startKey = lists[i][0].key;
+    const endKey = lists[(i + 1) % lists.length][0].key;
+    const straight = lists[i].length === 1 && !lists[i][0].hout && !lists[(i + 1) % lists.length][0].hin;
+    const L = edgeLength(e);
+    const instance = piece.id;
+    const seam = pattern.seams.find((sm) => (sm.a.piece === instance && sm.a.edge === edgeId) || (sm.b.piece === instance && sm.b.edge === edgeId));
+    const partner = seam && (seam.a.piece === instance && seam.a.edge === edgeId ? seam.b : seam.a);
+    const partnerLen = partner ? edgeLength(pattern.pieces.find((x) => x.id === partner.piece)!.edges.find((x) => x.id === partner.edge)!) : null;
+    const ch = { x: e.points[e.points.length - 1].x - e.points[0].x, y: e.points[e.points.length - 1].y - e.points[0].y };
+    const chL = Math.hypot(ch.x, ch.y) || 1;
+    const outward = v(ch.y / chL, -ch.x / chL);
+    const nm = edgeLabel(edgeId);
+    return (
+      <>
+        <h2>{nm}</h2>
+        <p className="sub">
+          Line on the {pieceTitle(base)}, from the {nodeName(bp, startKey)} to the {nodeName(bp, endKey)}. Measured on the sewing line.
+        </p>
+        <NumField key={`len-${base}-${edgeId}`} label="Sewing length" mm={L} unit={unit} min={5} max={3000} testId="edge-length" onChange={(mm) => shapeOnce(`${nm} set to ${f(mm)}`, (layer, others) => setEdgeLength(layer, others, basePattern, base, edgeId, mm, edgeAnchor, shapeOpts))} />
+        <div className="seg" role="group" aria-label="Which end stays fixed">
+          <button className={edgeAnchor === 'start' ? 'on' : ''} onClick={() => setEdgeAnchor('start')} title="This end stays where it is">
+            Keep {nodeName(bp, startKey)}
+          </button>
+          <button className={edgeAnchor === 'end' ? 'on' : ''} onClick={() => setEdgeAnchor('end')} title="This end stays where it is">
+            Keep {nodeName(bp, endKey)}
+          </button>
+        </div>
+        {straight && (
+          <NumField key={`ang-${base}-${edgeId}`} label="Angle from horizontal" mm={Math.round(edgeAngle(e.points) * 10) / 10} unit={unit} raw="deg" min={-180} max={180} testId="edge-angle" onChange={(deg) => shapeOnce(`${nm} turned to ${deg}°`, (layer, others) => setEdgeAngle(layer, others, basePattern, base, edgeId, deg, edgeAnchor, shapeOpts))} />
+        )}
+        <NumField key={`mv-${base}-${edgeId}`} label="Move out (parallel)" mm={0} unit={unit} signed testId="edge-move" help="Positive moves the line outwards (longer or wider), negative inwards. The ends move with it." onChange={(mm) => shapeOnce(`${nm} moved ${fs(mm)}`, (layer) => moveEdge(layer, basePattern, base, edgeId, v(outward.x * mm, outward.y * mm), shapeOpts))} />
+        {partner && partnerLen !== null && (
+          <>
+            <h3>Sews to</h3>
+            <p>
+              {edgeLabel(partner.edge)} on the {basePieceId(partner.piece)}: <b>{f(partnerLen)}</b>{' '}
+              {Math.abs(partnerLen - L) <= 2 ? <span className="ok">lengths match</span> : <span className="warn">differs by {f(Math.abs(partnerLen - L))}</span>}
+            </p>
+            {Math.abs(partnerLen - L) > 0.05 && (
+              <button onClick={() => shapeOnce(`Trued the ${nm.toLowerCase()} to ${f(partnerLen)}`, (layer, others) => setEdgeLength(layer, others, basePattern, base, edgeId, partnerLen, edgeAnchor, shapeOpts))} data-testid="true-up">
+                True up to {f(partnerLen)}
+              </button>
+            )}
+          </>
+        )}
+        <p className="sub">Drag the line on the mat to move it parallel; hold Shift to move it freely. Use the Seam Pen to add points and curves.</p>
+      </>
+    );
+  }
 
   function Dims() {
     return (
@@ -958,6 +1146,8 @@ export function App() {
             onOpenLibrary={setLibTab}
             showGhost={showGhost}
             onShowGhost={setShowGhost}
+            shapeOpts={shapeOpts}
+            onShapeOpts={setShapeOpts}
           />
           <CuttingMat
             pattern={pattern}
@@ -978,6 +1168,11 @@ export function App() {
             onFill={onFill}
             onStamp={onStamp}
             onColourway={onColourway}
+            basePattern={basePattern}
+            nodes={nodes}
+            shapeOpts={shapeOpts}
+            onShape={onShape}
+            onShapeEnd={onShapeEnd}
           />
         </section>
         <aside className="dockcol">
@@ -1014,6 +1209,7 @@ export function App() {
             onToggleMotif={(id) => setMotif(id, (m) => (m.hidden = !m.hidden), 'Motif visibility')}
             onTogglePiece={togglePiece}
             onNewAlteration={newAlteration}
+            onNewFreehand={newFreehandLayer}
           />
           <HistoryPanel
             history={history}
