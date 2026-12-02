@@ -34,6 +34,8 @@ export interface ClothMesh {
   edgeVerts: Record<string, number[]>;
   /** vertices held in place in 3D (anchored edges, e.g. a wrapper tied at the waist) */
   pinned?: Uint32Array;
+  /** per vertex, which garment it belongs to when several are worn (0 = innermost) */
+  layerOf?: Uint8Array;
 }
 
 export function buildClothMesh(pattern: Pattern, spacing = 30): ClothMesh {
@@ -173,5 +175,53 @@ export function buildClothMesh(pattern: Pattern, spacing = 30): ClothMesh {
     seamOf: new Uint16Array(seamOf),
     edgeVerts,
     pinned: new Uint32Array([...new Set((pattern.anchors ?? []).flatMap((a) => edgeVerts[`${a.piece}.${a.edge}`] ?? []))]),
+  };
+}
+
+/**
+ * Several garments worn together as one cloth mesh, innermost first. Piece
+ * and edge keys get each garment's prefix (none for the main garment) so they
+ * stay unique; cloth contact then works between garments as within one.
+ */
+export function mergeMeshes(parts: { prefix: string; mesh: ClothMesh }[]): ClothMesh {
+  let vOff = 0, pOff = 0, sOff = 0;
+  const layerOf: number[] = [];
+  const rest: number[] = [], pieceOf: number[] = [], tris: number[] = [], edges: number[] = [], bends: number[] = [], seamPairs: number[] = [], seamOf: number[] = [], pinned: number[] = [];
+  const pieces: PieceRange[] = [];
+  const edgeVerts: Record<string, number[]> = {};
+  parts.forEach(({ prefix, mesh }, layer) => {
+    const triBase = tris.length / 3;
+    for (let i = 0; i < mesh.vertexCount; i++) layerOf.push(layer);
+    rest.push(...mesh.rest2D);
+    for (const k of mesh.pieceOf) pieceOf.push(k + pOff);
+    for (const pr of mesh.pieces) pieces.push({ id: prefix + pr.id, start: pr.start + vOff, count: pr.count, triStart: pr.triStart + triBase, triCount: pr.triCount });
+    for (const t of mesh.triangles) tris.push(t + vOff);
+    for (const e of mesh.edges) edges.push(e + vOff);
+    for (const b of mesh.bends) bends.push(b + vOff);
+    for (const s of mesh.seamPairs) seamPairs.push(s + vOff);
+    let maxSeam = -1;
+    for (const s of mesh.seamOf) {
+      seamOf.push(s + sOff);
+      maxSeam = Math.max(maxSeam, s);
+    }
+    for (const [k, list] of Object.entries(mesh.edgeVerts)) edgeVerts[prefix + k] = list.map((i) => i + vOff);
+    for (const i of mesh.pinned ?? []) pinned.push(i + vOff);
+    vOff += mesh.vertexCount;
+    pOff += mesh.pieces.length;
+    sOff += maxSeam + 1;
+  });
+  return {
+    vertexCount: vOff,
+    rest2D: new Float32Array(rest),
+    pieceOf: new Uint16Array(pieceOf),
+    pieces,
+    triangles: new Uint32Array(tris),
+    edges: new Uint32Array(edges),
+    bends: new Uint32Array(bends),
+    seamPairs: new Uint32Array(seamPairs),
+    seamOf: new Uint16Array(seamOf),
+    edgeVerts,
+    pinned: new Uint32Array(pinned),
+    layerOf: new Uint8Array(layerOf),
   };
 }

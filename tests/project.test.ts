@@ -15,7 +15,7 @@ describe('project format', () => {
     expect(JSON.stringify(BUNDLED_TEMPLATES[0])).toBe(before);
     const raw = JSON.parse(text);
     expect(raw.format).toBe('scarcies-studio-project');
-    expect(raw.formatVersion).toBe(4);
+    expect(raw.formatVersion).toBe(5);
     expect(raw.patternSnapshot.dimensions.length).toBe(1350);
     expect(Object.keys(raw.assets).sort()).toEqual(['fabric:sunburst-wax', 'motif:medallion', 'trim:gold-braid']);
     const { project, warnings } = parseProject(text);

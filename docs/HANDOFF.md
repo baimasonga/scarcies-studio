@@ -163,6 +163,17 @@ Template "Sokoto (trousers)" (`src/core/sokoto.ts`): loose ankle-length drawstri
   - A headless drape checks: waist held at the waist, hems at the ankles on their own sides, seams closed, no penetration, no crossings, settled (kinetic under 20).
   - The browser e2e checks the template and the drape.
 
+## Agbada ensemble: three garments worn together
+
+Template "Agbada ensemble": the agbada robe worn over a buba (a kaftan: 800 mm long, chest ease 160, 560 mm sleeves, 120 mm side slits) over sokoto trousers.
+
+- **Project format 5.** A project can carry `parts` (`EnsemblePart` in `src/core/project.ts`), innermost first. Each part has its own garment type, design parameters, alteration layers, fabric, per-piece fabrics, motifs and trims. The project's own garment is the outermost one. Older files open unchanged (no parts).
+- **Editing.** Tabs above the cutting mat ("Agbada (outer)", "Buba", "Sokoto") switch which garment the whole studio edits. `partView` gives the editors a project that looks like a single garment, and `writePartView` writes changes back to that part only. Undo, history, save and the print desk all work on the garment that is open. Body measurements are shared.
+- **3D.** `dressLayers` (`src/sim/ensemble.ts`) places each garment with its layer index: each layer starts 45 mm further out at the front and 15 mm higher at the shoulder, sleeves 15 mm wider. `mergeMeshes` joins the meshes into one cloth with piece ids prefixed by the part (`sokoto:legFront#R`, `buba:front`) and records each vertex's layer. In self-collision, when two layers touch, the inner one does not give way, so the robe rests on the buba instead of pushing it through the body.
+- **Limits.** One fabric preset drives the whole drape (each garment keeps its own print). A few crossings remain where the robe meets the buba at the shoulders (headless test: under 60, typically 25 to 40). There is no add or remove of parts in the UI yet; the template sets them.
+- **Mat labels.** Tall narrow pieces (height over 1.8 x width, such as trouser legs and the placket strip) now carry their label along the grain and their size on three lines, so neighbours no longer overlap.
+- **Tested.** Unit tests: the parts are worn innermost first; editing the trousers changes only the trousers; save and reopen keeps the parts; the three-garment drape closes its seams, does not penetrate the body, and stays under 60 crossings. The browser e2e checks the tabs, switching to the trousers, and the 3D drape with prefixed pieces (51/51).
+
 ## Cloth self-collision
 
 Cloth passing through cloth had two causes, both fixed:
@@ -190,7 +201,7 @@ Height, chest, waist, hip, neck, shoulder width and arm length are used. Torso c
 2. Print a tiled PDF at 100%, measure the square and check tile joins; record results here.
 3. Kaftan details not drafted yet: front placket opening, cut-on-fold half pieces (would roughly halve the A4 page count), pockets.
 4. Solver decision, edge-against-edge contact, anisotropic stiffness.
-5. Next from the brief: the agbada's undergarments (buba top, sokoto trousers) worn together with the robe, then embroidery and trim libraries and workshop blocks. The kaftan, iro and buba, long-sleeve shirt and agbada robe are done (see above); darts are still to add.
+5. Next from the brief: embroidery and trim libraries, then reusable workshop blocks. The kaftan, iro and buba, long-sleeve shirt, agbada robe, sokoto and the agbada ensemble are done (see above). Still to add: darts, adding or removing ensemble parts in the UI, a fabric preset per part in the drape.
 
 ## Windows acceptance checklist
 
