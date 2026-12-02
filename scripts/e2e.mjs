@@ -661,6 +661,22 @@ try {
   await page.waitForTimeout(300);
   const trims = await H(() => window.__scarcies.getProject().trims.map((t) => `${t.pieceId}.${t.edgeId}:${t.assetId.split('@')[0]}`));
   check('Trim library: the knot band goes on both arm openings and the hem of the front', ['front.openingR', 'front.openingL', 'front.hem'].every((x) => trims.includes(`${x}:lib:trim:knot-band`)), { trims });
+  // your own trim: a photo of a strip taken upright is turned to run along the edge, kept in the library, and used
+  const trimPng = await H(() => { const c = document.createElement('canvas'); c.width = 60; c.height = 300; const x = c.getContext('2d'); for (let i = 0; i < 10; i++) { x.fillStyle = i % 2 ? '#c8102e' : '#f4c542'; x.fillRect(0, i * 30, 60, 30); } return c.toDataURL('image/png').split(',')[1]; });
+  await page.click('[data-testid="choose-trim"]');
+  await page.click('[data-testid="lib-tab-trim"]');
+  const chooser = page.waitForEvent('filechooser');
+  await page.click('[data-testid="lib-add-trim"]');
+  await (await chooser).setFiles({ name: 'market-ribbon.png', mimeType: 'image/png', buffer: Buffer.from(trimPng, 'base64') });
+  await page.waitForSelector('[data-testid=lib-ed-name]');
+  await page.fill('[data-testid=lib-ed-width]', '30');
+  await page.click('[data-testid=lib-ed-save]');
+  await page.click('[data-testid="lib-use-trim"]');
+  const userTrim = await H(() => JSON.parse(localStorage.getItem('scarcies-studio.user-library.v1') ?? '{}').trims?.map((t) => ({ name: t.name, w: t.widthPx, h: t.heightPx, mm: t.widthMm })) ?? []);
+  await page.click('[data-testid="trim-back-hem"] input');
+  await page.waitForTimeout(300);
+  const usedTrim = await H(() => window.__scarcies.getProject().trims.filter((t) => t.pieceId === 'back' && t.edgeId === 'hem').map((t) => ({ id: t.assetId, w: t.widthMm, kind: window.__scarcies.getProject().assets[t.assetId]?.kind })));
+  check('Your own trim photo: added in the Trims tab (turned to run along the edge), kept on this computer, and sewn on the back hem at its real width', userTrim.length === 1 && userTrim[0].name === 'market-ribbon' && userTrim[0].w > userTrim[0].h && usedTrim.some((t) => t.id.startsWith('lib:trim:user-') && t.w === 30 && t.kind === 'trim'), { userTrim, usedTrim });
   await page.waitForTimeout(1500);
   await page.screenshot({ path: `${OUT}/e2e-embroidery-trims.png` });
 

@@ -21,7 +21,7 @@ export { TRIMS, renderTrim, TRIM_GENERATORS } from './trims';
 export const LIBRARY_ORIGIN = 'Scarcies Studio design library, drawn in code (src/library)';
 export const LIBRARY_LICENSE = 'Project-owned original design; free to use in garments and to redistribute with the app';
 
-export const EMPTY_USER_LIBRARY: UserLibrary = { version: 1, palettes: [], prints: [], motifs: [] };
+export const EMPTY_USER_LIBRARY: UserLibrary = { version: 1, palettes: [], prints: [], motifs: [], trims: [] };
 
 /** Short stable hash of a colour list, so an edited palette gives a new asset id. */
 export function colorKey(colors: string[]): string {
@@ -40,6 +40,10 @@ export function allPalettes(user: UserLibrary = EMPTY_USER_LIBRARY): Palette[] {
 }
 export function allPrints(user: UserLibrary = EMPTY_USER_LIBRARY): PrintDesign[] {
   return [...PRINTS, ...user.prints];
+}
+/** Library trims followed by the user's own trim photos. */
+export function allTrims(user: UserLibrary = EMPTY_USER_LIBRARY): TrimDesign[] {
+  return [...TRIMS, ...(user.trims ?? [])];
 }
 export function allMotifs(user: UserLibrary = EMPTY_USER_LIBRARY): MotifDesign[] {
   return [...MOTIFS, ...user.motifs];
@@ -133,6 +137,21 @@ export function embroideryAsset(e: EmbroideryDesign, palette?: Palette): Asset {
 
 /** A trim in a palette, as a project asset (drawn along an edge). */
 export function trimAsset(t: TrimDesign, palette?: Palette): Asset {
+  if (!t.generator && t.dataUrl) {
+    // a user photo of a trim: the image itself, tiled along the edge
+    return {
+      id: `lib:trim:${t.id}`,
+      name: t.name,
+      kind: 'trim',
+      mime: t.dataUrl.slice(5, t.dataUrl.indexOf(';')),
+      dataUrl: t.dataUrl,
+      widthPx: t.widthPx ?? 100,
+      heightPx: t.heightPx ?? 20,
+      origin: 'Added to the library by the user',
+      license: 'Provided by the user',
+      recipe: { library: 'trim', designId: t.id, widthMm: t.widthMm },
+    };
+  }
   const pal = palette ?? findPalette(t.defaultPalette)!;
   const tile = renderTrim(t, pal.colors);
   return {
@@ -167,7 +186,7 @@ export function libraryColourway(asset: Asset, palette: Palette, user: UserLibra
   }
   if (r.library === 'trim') {
     const t = trimById(r.designId);
-    return t ? trimAsset(t, palette) : null;
+    return t?.generator ? trimAsset(t, palette) : null;
   }
   if (r.library !== 'print' && r.library !== 'motif') return null;
   if (r.library === 'print') {
@@ -226,7 +245,7 @@ export function libraryItems(user: UserLibrary = EMPTY_USER_LIBRARY) {
     motif: allMotifs(user).map((item) => ({ kind: 'motif' as const, item })),
     palette: allPalettes(user).map((item) => ({ kind: 'palette' as const, item })),
     embroidery: EMBROIDERY.map((item) => ({ kind: 'embroidery' as const, item })),
-    trim: TRIMS.map((item) => ({ kind: 'trim' as const, item })),
+    trim: allTrims(user).map((item) => ({ kind: 'trim' as const, item })),
   };
 }
 
@@ -247,7 +266,7 @@ export function mergeUserLibrary(into: UserLibrary, text: string): { library: Us
     throw new Error('This file is not a Scarcies Studio library (not valid JSON).');
   }
   if (raw?.format !== USER_LIBRARY_FORMAT) throw new Error('This file is not a Scarcies Studio library.');
-  const out: UserLibrary = { version: 1, palettes: [...into.palettes], prints: [...into.prints], motifs: [...into.motifs] };
+  const out: UserLibrary = { version: 1, palettes: [...into.palettes], prints: [...into.prints], motifs: [...into.motifs], trims: [...(into.trims ?? [])] };
   let added = 0;
   const addAll = <T extends { id: string }>(list: T[], incoming: unknown, ok: (x: any) => boolean) => {
     if (!Array.isArray(incoming)) return;
@@ -260,6 +279,7 @@ export function mergeUserLibrary(into: UserLibrary, text: string): { library: Us
   addAll(out.palettes, raw.palettes, (x) => typeof x?.id === 'string' && Array.isArray(x.colors) && x.colors.length > 0);
   addAll(out.prints, raw.prints, (x) => typeof x?.id === 'string' && (typeof x.dataUrl === 'string' || typeof x.generator === 'string'));
   addAll(out.motifs, raw.motifs, (x) => typeof x?.id === 'string' && (typeof x.dataUrl === 'string' || typeof x.generator === 'string'));
+  addAll(out.trims, raw.trims, (x) => typeof x?.id === 'string' && typeof x.dataUrl === 'string' && typeof x.widthMm === 'number');
   return { library: out, added };
 }
 

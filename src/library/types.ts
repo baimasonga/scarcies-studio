@@ -91,6 +91,11 @@ export interface TrimDesign {
   widthMm: number;
   tags: string[];
   note: string;
+  /** user trims: a photo of the trim lying flat, running left to right */
+  dataUrl?: string;
+  widthPx?: number;
+  heightPx?: number;
+  user?: boolean;
 }
 
 export interface Material {
@@ -119,4 +124,6 @@ export interface UserLibrary {
   palettes: Palette[];
   prints: PrintDesign[];
   motifs: MotifDesign[];
+  /** photos of trims the tailor buys (braid, lace, ribbon from the market) */
+  trims: TrimDesign[];
 }
