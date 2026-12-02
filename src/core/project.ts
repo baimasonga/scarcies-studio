@@ -354,6 +354,52 @@ export function writePartView(full: Project, index: number, view: Project): Proj
   };
 }
 
+/** Garments that can be worn with the main one, with the name each gets in the ensemble. */
+export const PART_CHOICES: { type: GarmentType; name: string }[] = [
+  { type: 'sokoto', name: 'Sokoto' },
+  { type: 'kaftan', name: 'Buba' },
+  { type: 'shirt', name: 'Shirt' },
+  { type: 'iro-buba', name: 'Iro and buba' },
+  { type: 'agbada', name: 'Agbada' },
+];
+
+/**
+ * Add a garment to the ensemble, worn under the main one. Trousers go
+ * innermost; anything else goes just under the main garment. It starts from
+ * its block's defaults in the main garment's fabric. Returns the new
+ * project and the part's index for partView.
+ */
+export function addPart(p: Project, type: GarmentType): { project: Project; index: number } {
+  const def = garmentDef(type);
+  const base = PART_CHOICES.find((x) => x.type === type)?.name ?? def.name;
+  const parts = [...(p.parts ?? [])];
+  let id = type as string;
+  for (let k = 2; parts.some((x) => x.id === id); k++) id = `${type}${k}`;
+  const same = parts.filter((x) => x.garmentType === type).length;
+  const part: EnsemblePart = {
+    id,
+    name: same ? `${base} ${same + 1}` : base,
+    garmentType: type,
+    garment: structuredClone(def.defaults),
+    alterations: [],
+    fabric: { ...p.fabric, presetId: type === 'agbada' ? p.fabric.presetId : 'soft-cotton' },
+    pieceFabrics: {},
+    motifs: [],
+    trims: [],
+  };
+  const at = type === 'sokoto' ? 0 : parts.length;
+  parts.splice(at, 0, part);
+  return { project: { ...p, parts }, index: at + 1 };
+}
+
+/** Take a garment out of the ensemble (never the main one). */
+export function removePart(p: Project, id: string): Project {
+  const parts = (p.parts ?? []).filter((x) => x.id !== id);
+  const out: Project = { ...p, parts };
+  if (!parts.length) delete out.parts;
+  return out;
+}
+
 /** Every garment worn, innermost first, each as its own view, with the id prefix its pieces get in 3D. */
 export function wornGarments(p: Project): { index: number; prefix: string; name: string; view: Project }[] {
   const parts = p.parts ?? [];

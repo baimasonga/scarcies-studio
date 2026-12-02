@@ -235,6 +235,10 @@ button.danger { color: var(--err); }
 .part-tabs { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px 10px; border-bottom: 1px solid var(--line, rgba(0,0,0,0.12)); }
 .part-tabs button { border-radius: 999px; padding: 4px 12px; }
 .part-tabs button.on { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.part-tab-wrap { display: inline-flex; align-items: center; }
+.part-tab-wrap .part-x { margin-left: -2px; padding: 2px 7px; border-radius: 999px; font-size: 13px; line-height: 1; opacity: 0.6; }
+.part-tab-wrap .part-x:hover { opacity: 1; }
+.part-tabs .part-add { border-radius: 999px; padding: 3px 8px; font-size: 13px; }
 .part-tabs .sub { flex: 1 1 260px; font-size: 12px; opacity: 0.7; }
 
 /* trims: a strip that repeats along its length, shown on a neutral card */
