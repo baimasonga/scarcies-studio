@@ -75,11 +75,22 @@ The desktop app itself (Tauri window, native open/save dialogs, atomic save thro
 
 Found on the Windows runner: with software WebGL, the continuous 3D redraw starved the cloth worker (0.5 to 6 s per simulated frame). Fixed by rendering only when something changes and capping simulation redraws at about 20 per second.
 
+## Cloth self-collision
+
+Cloth passing through cloth had two causes, both fixed:
+
+1. **Crumpled start.** Front and back were laid on a curved sheet without unrolling pattern x along it, so wide panels started up to 6% stretched with a kink; the stiff solver snapped them back in the first frames and they crumpled into folds that passed through each other and stayed that way. `initialPlacement` now lays pattern x out as arc length along a smooth curve (largest stretch under 0.1%). A wide flared kaftan (chest ease 500, flare 250, chiffon) went from about 1,000 crossings in the first second and 350 after settling to none during sewing.
+2. **No cloth contact.** `src/sim/selfCollision.ts` adds vertex-against-triangle contact: a vertex hash finds vertices close in 3D but far apart in the sewn cloth (once per frame), and every substep a vertex within 5 mm of, or just through, a candidate triangle goes back to its own side. Sewn seams count as joined. Contacts are averaged, capped and inelastic, and a vertex held by the body does not give way to cloth (otherwise front and back pinched between the legs jitter).
+
+Measured on the Linux container with `countCrossings` (mesh edges passing through a triangle they are not attached to), sampled every half second over 5.5 s: wide kaftan peak 104 without contact, 4 to 30 with it; long kaftan (1650 mm, flared) peak 55 and 11 left at rest without, peak 10 to 20 with it. Results vary run to run because folding is chaotic. Remaining crossings are tight creases within about 60 mm of cloth, below what a 30 mm mesh can fold cleanly. Cost: about 7 ms more per simulated frame in Node (about 19 to 27 ms), most of it the broad phase.
+
+Fabric presets: with a clean start, Bazin and chiffon hung almost alike (hem width 418 vs 408 mm on the e2e garment). Part of the old difference came from the crumpled start. Two changes restore a real difference: bending now also uses pairs two edges apart along a straight line (single-edge distance bending barely resists a gentle curve), and changing the preset re-sews the garment from the flat start, since switching fabric on a garment at rest barely moves it. Same garment after the change: hem 368 vs 406 mm, sleeves droop 21 mm more in chiffon. Bending is still distance based, not a true dihedral or isometric bending model.
+
 ## Solver (engineering decision still open)
 
-`src/sim/solver.ts` is an XPBD prototype: stretch and bend distance constraints on a ~30 mm triangle mesh generated from the pattern, virtual sewing (paired seam vertices pulled to zero), gravity, damping, analytic avatar collisions with friction, 16 substeps per frame in a Web Worker. Measured on the Linux container: about 18 to 25 ms per simulated frame, settles in roughly 8 s wall time.
+`src/sim/solver.ts` is an XPBD prototype: stretch and bend distance constraints on a ~30 mm triangle mesh generated from the pattern, virtual sewing (paired seam vertices pulled to zero), gravity, damping, analytic avatar collisions with friction, cloth self-collision, 16 substeps per frame in a Web Worker. Measured on the Linux container: about 18 to 25 ms per simulated frame, settles in roughly 8 s wall time.
 
-Known limits: no cloth self-collision (folds can interpenetrate), isotropic material (no warp/weft/bias difference), presets are hand-tuned and not calibrated against real fabric tests, the drape difference between presets is visible but modest, and residual jitter is damped once settled. Before adding more garments, decide whether to keep developing this solver or adopt another (for example a native Rust solver in the Tauri backend).
+Known limits: self-collision is vertex against triangle only (no edge against edge), so very tight creases at the mesh scale can still pinch through; isotropic material (no warp/weft/bias difference), presets are hand-tuned and not calibrated against real fabric tests, the drape difference between presets is visible but modest, and residual jitter is damped once settled. Before adding more garments, decide whether to keep developing this solver or adopt another (for example a native Rust solver in the Tauri backend).
 
 ## Avatar approximations
 
@@ -90,7 +101,7 @@ Height, chest, waist, hip, neck, shoulder width and arm length are used. Torso c
 1. Windows acceptance run (checklist below), then fix whatever it finds.
 2. Print a tiled PDF at 100%, measure the square and check tile joins; record results here.
 3. Kaftan details not drafted yet: front placket opening, cut-on-fold half pieces (would roughly halve the A4 page count), pockets.
-4. Solver decision, self-collision, anisotropic stiffness.
+4. Solver decision, edge-against-edge contact, anisotropic stiffness.
 5. Next garments from the brief: fitted blouse and wrapper ensemble, long-sleeve shirt; then agbada with undergarments, embroidery and trim libraries, workshop blocks.
 
 ## Windows acceptance checklist

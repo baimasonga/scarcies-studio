@@ -5,12 +5,15 @@
 // bending, body collisions and mesh updates can be evaluated before choosing a
 // production solver. Implemented: stretch and bend distance constraints,
 // virtual sewing (seam pairs pulled to zero length), gravity, damping,
-// collisions with the analytic avatar, friction. Not implemented: cloth
-// self-collision, anisotropic (warp/weft) stiffness, real material calibration.
+// collisions with the analytic avatar, friction, and cloth self-collision
+// (selfCollision.ts: vertex against triangle with a spatial hash, so folds and
+// panels do not pass through each other). Not implemented: anisotropic
+// (warp/weft) stiffness, real material calibration.
 
 import { ClothMesh } from './clothMesh';
 import { BodyModel, collide } from './body';
 import { Pattern } from '../core/pattern';
+import { SelfCollider } from './selfCollision';
 
 export interface FabricPhysics {
   id: string;
@@ -48,6 +51,33 @@ export function initialPlacement(pattern: Pattern, mesh: ClothMesh, body: BodyMo
   const panelHalf = pattern.dimensions.panelWidth / 2;
   const sleeveLen = pattern.dimensions.sleevePieceLength;
   const cuffHalf = pattern.dimensions.cuff / 2;
+  // Front and back start on a smooth curved sheet: a bell curve with the same
+  // curvature at the centre as a circle of radius Rw, levelling off 30 mm from
+  // the body's centre plane. Pattern x is laid out as arc length along that
+  // curve, so the cloth starts at its rest size: a stretched or kinked start
+  // snaps back in the first frames and crumples wide panels into folds that
+  // then pass through each other.
+  const sigma2 = (zF - 30) * Rw;
+  const zAt = (X: number) => 30 + (zF - 30) * Math.exp(-(X * X) / (2 * sigma2));
+  const arcX: number[] = [0];
+  const STEP = 2;
+  for (let X = STEP, acc = 0; acc < 4000; X += STEP) {
+    acc += Math.hypot(STEP, zAt(X) - zAt(X - STEP));
+    arcX.push(acc);
+  }
+  /** X on the curve at arc length |s| from the centre line */
+  const unroll = (s: number) => {
+    const a = Math.abs(s);
+    let lo = 0;
+    let hi = arcX.length - 1;
+    while (hi - lo > 1) {
+      const mid = (lo + hi) >> 1;
+      if (arcX[mid] < a) lo = mid;
+      else hi = mid;
+    }
+    const f = (a - arcX[lo]) / (arcX[hi] - arcX[lo] || 1);
+    return Math.sign(s) * (lo + f) * STEP;
+  };
   for (const pr of mesh.pieces) {
     for (let k = pr.start; k < pr.start + pr.count; k++) {
       const x = mesh.rest2D[2 * k];
@@ -55,9 +85,9 @@ export function initialPlacement(pattern: Pattern, mesh: ClothMesh, body: BodyMo
       let X: number, Y: number, Z: number;
       if (pr.id === 'front' || pr.id === 'back') {
         const s = pr.id === 'front' ? 1 : -1;
-        X = x;
+        X = unroll(x);
         Y = Y0 - y;
-        Z = s * Math.max(30, zF - (x * x) / (2 * Rw));
+        Z = s * zAt(X);
       } else {
         const right = pr.id.endsWith('#R');
         const J = right ? L.armJointR : L.armJointL;
@@ -65,7 +95,7 @@ export function initialPlacement(pattern: Pattern, mesh: ClothMesh, body: BodyMo
         // perpendicular to the arm in the XY plane, pointing upward
         const sinA = -d[1];
         const upv = [(right ? 1 : -1) * sinA, Math.abs(d[0]), 0];
-        const t0 = (panelHalf - Math.abs(J[0])) / Math.abs(d[0]);
+        const t0 = (unroll(panelHalf) - Math.abs(J[0])) / Math.abs(d[0]);
         const along = t0 + y;
         const hwv = AH + (cuffHalf - AH) * (y / sleeveLen);
         const rho = Math.max(hwv / Math.PI, 20);
@@ -102,12 +132,19 @@ export class ClothSolver {
   invMass: Float32Array;
   restEdge: Float32Array;
   restBend: Float32Array;
+  /** long bending pairs: vertices two edges apart along a nearly straight line */
+  bend2: Uint32Array;
+  restBend2: Float32Array;
   seamRest0: Float32Array;
   time = 0;
   sewDuration = 1.0;
   gravityRamp = 0.4;
   substeps = 16;
   thickness = 4;
+  /** cloth-to-cloth contact; null switches self-collision off */
+  self: SelfCollider | null;
+  /** vertices pushed by the body in the last substep */
+  onBody: Uint8Array;
   private nrm = [0, 0, 0];
 
   constructor(
@@ -141,9 +178,30 @@ export class ClothSolver {
     const bd = mesh.bends;
     this.restBend = new Float32Array(bd.length / 2);
     for (let k = 0; k < bd.length; k += 2) this.restBend[k / 2] = restLen(bd[k], bd[k + 1]);
+    // Distance constraints across one edge barely resist a gentle curve (the
+    // length change is second order in the angle), so stiff and soft fabrics
+    // ended up hanging alike. Pairs two edges apart along a straight line give
+    // bending a longer lever and let the fabric presets differ visibly.
+    const nb: number[][] = Array.from({ length: this.n }, () => []);
+    for (let k = 0; k < e.length; k += 2) {
+      nb[e[k]].push(e[k + 1]);
+      nb[e[k + 1]].push(e[k]);
+    }
+    const b2: number[] = [];
+    for (let i = 0; i < this.n; i++)
+      for (const j of nb[i])
+        for (const k of nb[j]) {
+          if (k <= i) continue;
+          if (restLen(i, k) > 0.97 * (restLen(i, j) + restLen(j, k))) b2.push(i, k);
+        }
+    this.bend2 = new Uint32Array(b2);
+    this.restBend2 = new Float32Array(b2.length / 2);
+    for (let k = 0; k < b2.length; k += 2) this.restBend2[k / 2] = restLen(b2[k], b2[k + 1]);
     const s = mesh.seamPairs;
     this.seamRest0 = new Float32Array(s.length / 2);
     for (let k = 0; k < s.length; k += 2) this.seamRest0[k / 2] = this.dist(s[k], s[k + 1]);
+    this.self = new SelfCollider(mesh, this.x, 5);
+    this.onBody = new Uint8Array(this.n);
   }
 
   private dist(i: number, j: number) {
@@ -228,13 +286,19 @@ export class ClothSolver {
       for (let k = 0; k < sp.length; k += 2) this.solveDistance(sp[k], sp[k + 1], this.seamRest0[k / 2] * sewF, 0);
       for (let k = 0; k < e.length; k += 2) this.solveDistance(e[k], e[k + 1], this.restEdge[k / 2], aS);
       for (let k = 0; k < bd.length; k += 2) this.solveDistance(bd[k], bd[k + 1], this.restBend[k / 2], aB);
+      const b2 = this.bend2;
+      for (let k = 0; k < b2.length; k += 2) this.solveDistance(b2[k], b2[k + 1], this.restBend2[k / 2], aB);
       // seams again so they stay closed against stretch corrections
       for (let k = 0; k < sp.length; k += 2) this.solveDistance(sp[k], sp[k + 1], this.seamRest0[k / 2] * sewF, 0);
+      // cloth against cloth first; the body is solved last so it always wins
+      // where the two disagree (front and back pressed together between the legs)
+      if (this.self) this.self.solve(x, this.invMass, prev, this.onBody);
       // collisions + friction
       const mu = f.friction;
       const nr = this.nrm;
       for (let i = 0; i < n; i++) {
         const pen = collide(this.body, x, 3 * i, this.thickness, nr);
+        this.onBody[i] = pen > 0 ? 1 : 0;
         if (pen > 0) {
           const dx = x[3 * i] - prev[3 * i];
           const dy = x[3 * i + 1] - prev[3 * i + 1];
