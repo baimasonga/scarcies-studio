@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Project, Asset } from '../core/project';
 import type { Palette } from '../library/types';
 import { Alteration, History, describeDeltas, canUndo, canRedo } from '../core/layers';
+import { GarmentDef } from '../core/garment';
 import { TOOLS, ToolId } from '../core/tools';
 import { ShapeOptions } from '../core/shape';
 import { Selection } from './Canvas';
@@ -82,6 +83,9 @@ interface LayersProps {
   onTogglePiece(id: string): void;
   onNewAlteration(): void;
   onNewFreehand(): void;
+  /** pattern pieces as cut: base id and name */
+  pieces: [string, string][];
+  garment: GarmentDef;
 }
 
 export function LayersPanel(p: LayersProps) {
@@ -93,11 +97,7 @@ export function LayersPanel(p: LayersProps) {
     </li>
   );
   const assetName = (id: string) => project.assets[id]?.name ?? id;
-  const pieces: [string, string][] = [
-    ['front', 'Front'],
-    ['back', 'Back'],
-    ['sleeve', 'Sleeve ×2'],
-  ];
+  const pieces = p.pieces;
   return (
     <section className="dock layers" aria-label="Layers">
       <header>
@@ -119,7 +119,7 @@ export function LayersPanel(p: LayersProps) {
               <Eye on={a.visible} onClick={() => p.onToggleAlteration(a.id)} label={a.name} />
               <span className="lname">
                 {a.name}
-                <small>{describeDeltas(a, p.fmtSigned)}</small>
+                <small>{describeDeltas(a, p.fmtSigned, p.garment)}</small>
               </span>
               <span className="tag">{TOOL_TAG[a.tool]}</span>
             </>,

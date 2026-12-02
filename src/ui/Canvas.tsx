@@ -4,12 +4,12 @@
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Pattern, PatternPiece, cuttingLoop, sewingLoop, notchGeometry } from '../core/pattern';
-import { KaftanParams } from '../core/kaftan';
+import { GarmentDef, GarmentParams } from '../core/garment';
 import { Vec2, v, add, sub, scale, bounds, dist } from '../core/geometry';
 import { Motif } from '../core/project';
 import { Unit } from '../core/measurements';
 import { BakedPiece } from '../render/texture';
-import { ToolId, Handle, reshapeHandles, handleDelta, warpZone, warpDelta, edgeAt, insidePiece, EDGE_NAMES, basePieceId, WarpZone } from '../core/tools';
+import { ToolId, Handle, handleDelta, warpDelta, edgeAt, insidePiece, EDGE_NAMES, basePieceId, WarpZone } from '../core/tools';
 import { ResolvedNode, ShapeEdits, ShapeOptions, moveNode, moveEdge, setHandles, insertNode, deleteNode, toggleSmooth, nearestOnEdge, newPointId, nodeName } from '../core/shape';
 import { edgeLength } from '../core/pattern';
 
@@ -32,7 +32,7 @@ export interface AlterDrag {
   dragId: string;
   tool: 'reshape' | 'warp' | 'pen';
   name: string;
-  param: keyof KaftanParams;
+  param: string;
   /** for reshape and warp: change since the drag started; for pen: absolute target */
   delta?: number;
   value?: number;
@@ -42,7 +42,9 @@ interface Props {
   pattern: Pattern;
   /** the block alone, drawn as a faint outline when alterations change it */
   ghost: Pattern | null;
-  design: KaftanParams;
+  design: GarmentParams;
+  /** the garment block: its Reshape handles and Fit Warp zones */
+  garment: GarmentDef;
   baked: Map<string, BakedPiece>;
   bakedUrls: Map<string, string>;
   motifs: Motif[];
@@ -93,7 +95,7 @@ let dragSeq = 0;
 const nextDragId = (p: string) => `${p}-${Date.now().toString(36)}-${++dragSeq}`;
 
 export function CuttingMat(props: Props) {
-  const { pattern, ghost, design, baked, bakedUrls, motifs, hiddenPieces, tool, unit, selection, fmt } = props;
+  const { pattern, ghost, design, garment, baked, bakedUrls, motifs, hiddenPieces, tool, unit, selection, fmt } = props;
   const wrap = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ w: 800, h: 600 });
   const [view, setView] = useState<View>({ s: 0.3, tx: 40, ty: 40 });
@@ -221,7 +223,7 @@ export function CuttingMat(props: Props) {
     return null;
   };
 
-  const handles = useMemo(() => reshapeHandles(pattern, design), [pattern, design]);
+  const handles = useMemo(() => garment.handles(pattern, design), [pattern, design, garment]);
 
   // ---------- free-form hit tests (screen tolerance in px) ----------
   const offOf = (base: string) => layout.find((l) => basePieceId(l.piece.id) === base && l.piece.id !== 'sleeve#L')?.off;
@@ -356,7 +358,7 @@ export function CuttingMat(props: Props) {
     }
     if (tool === 'warp') {
       if (hit) {
-        const zone = warpZone(hit.l.piece.id, hit.local, pattern, design);
+        const zone = garment.warpZone(hit.l.piece.id, hit.local, pattern, design);
         if (zone) setDrag({ kind: 'warp', pieceId: hit.l.piece.id, zone, start: hit.local, now: hit.local, off: hit.l.off, id: nextDragId('warp') });
       }
       return;
@@ -451,8 +453,8 @@ export function CuttingMat(props: Props) {
 
   const hoverZone = useMemo(() => {
     if (tool !== 'warp' || !hover?.piece) return null;
-    return warpZone(hover.piece.id, hover.piece.local, pattern, design);
-  }, [hover, tool, pattern, design]);
+    return garment.warpZone(hover.piece.id, hover.piece.local, pattern, design);
+  }, [hover, tool, pattern, design, garment]);
 
   const selectedPiece = selection.kind === 'piece' ? selection.id : null;
   const selectedMotif = selection.kind === 'motif' ? selection.id : null;

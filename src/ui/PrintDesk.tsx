@@ -1,5 +1,5 @@
 import { RefObject, useEffect, useMemo, useState } from 'react';
-import { Project } from '../core/project';
+import { Project, projectGarment } from '../core/project';
 import { Pattern } from '../core/pattern';
 import { fmt } from '../core/measurements';
 import { tiledSheets, plotterSheet, sheetToSvg, PRINT_INSTRUCTIONS, PatternMeta } from '../export/cutting';
@@ -22,7 +22,7 @@ const today = () => new Date().toISOString().slice(0, 10);
 const slug = (s: string) => s.replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '-').toLowerCase() || 'kaftan';
 
 export function PrintDesk({ project, pattern, fitting, onNotice }: Props) {
-  const meta: PatternMeta = { projectName: project.name, clientName: project.client.name, garment: 'Kaftan', draftVersion: pattern.draftVersion, date: today(), units: project.client.unit };
+  const meta: PatternMeta = { projectName: project.name, clientName: project.client.name, garment: projectGarment(project).name, draftVersion: pattern.draftVersion, date: today(), units: project.client.unit };
   const tiled = useMemo(() => tiledSheets(pattern, meta), [pattern, project.name, project.client.name]);
   const plotter = useMemo(() => plotterSheet(pattern, meta), [pattern, project.name, project.client.name]);
   const [coverUrl, setCoverUrl] = useState<string>('');
@@ -60,7 +60,7 @@ export function PrintDesk({ project, pattern, fitting, onNotice }: Props) {
     const stats = fitting.current!.stats();
     return composeIllustration(views, {
       title: project.name,
-      subtitle: `${project.client.name} · Kaftan, length ${fmt(pattern.dimensions.length, unit)} · ${project.assets[project.fabric.assetId]?.name ?? ''} · ${stats?.phase === 'settled' ? 'simulated drape' : 'drape still settling'} · ${today()}`,
+      subtitle: `${project.client.name} · ${projectGarment(project).name}, length ${fmt(pattern.dimensions.length, unit)} · ${project.assets[project.fabric.assetId]?.name ?? ''} · ${stats?.phase === 'settled' ? 'simulated drape' : 'drape still settling'} · ${today()}`,
       background: bg,
     });
   };

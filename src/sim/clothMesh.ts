@@ -31,6 +31,8 @@ export interface ClothMesh {
   seamOf: Uint16Array;
   /** vertex indices along every edge, keyed "piece.edge", in edge direction */
   edgeVerts: Record<string, number[]>;
+  /** vertices held in place in 3D (anchored edges, e.g. a wrapper tied at the waist) */
+  pinned?: Uint32Array;
 }
 
 export function buildClothMesh(pattern: Pattern, spacing = 30): ClothMesh {
@@ -167,5 +169,6 @@ export function buildClothMesh(pattern: Pattern, spacing = 30): ClothMesh {
     seamPairs: new Uint32Array(seamPairs),
     seamOf: new Uint16Array(seamOf),
     edgeVerts,
+    pinned: new Uint32Array([...new Set((pattern.anchors ?? []).flatMap((a) => edgeVerts[`${a.piece}.${a.edge}`] ?? []))]),
   };
 }

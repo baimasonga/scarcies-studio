@@ -81,7 +81,7 @@ export function pieceOps(piece: PatternPiece, meta: PatternMeta): Op[] {
   ops.push(...arrow(piece.grainline[0], piece.grainline[1]));
   const g = piece.grainline;
   ops.push({ t: 'text', x: g[0].x + 4, y: (g[0].y + g[1].y) / 2, size: 4, text: 'GRAIN', color: '#000000' });
-  const lines = [...pieceLabelLines(piece), `${meta.clientName}`, `Draft v${meta.draftVersion}  ${meta.date}`, 'Sewing line dashed, cut on solid line'];
+  const lines = [...pieceLabelLines(piece, meta.garment), `${meta.clientName}`, `Draft v${meta.draftVersion}  ${meta.date}`, 'Sewing line dashed, cut on solid line'];
   lines.forEach((t, i) =>
     ops.push({ t: 'text', x: piece.labelAt.x, y: piece.labelAt.y + i * 9, size: i === 0 ? 8 : 5, bold: i === 0, anchor: 'middle', text: t, color: '#000000' }),
   );

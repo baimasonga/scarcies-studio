@@ -1,10 +1,12 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BUNDLED_ASSETS } from '../assets/catalog';
-import { BUNDLED_TEMPLATES, Project, newProjectFromTemplate, designParams, serializeProject, parseProject, Asset, Motif } from '../core/project';
+import { BUNDLED_TEMPLATES, Project, newProjectFromTemplate, designParams, projectGarment, serializeProject, parseProject, Asset, Motif } from '../core/project';
 import { MEASUREMENT_INFO, Unit, fmt, validateMeasurements, MeasurementKey } from '../core/measurements';
-import { KAFTAN_PARAM_INFO, KaftanParams, draftKaftan } from '../core/kaftan';
+import { GarmentParams } from '../core/garment';
+import { garmentDef } from '../core/garments';
+import { printablePieces } from '../core/kaftan';
 import { diagnose } from '../core/pattern';
-import { Alteration, History, historyStart, historyPush, historyGo, canUndo, canRedo, newId, mergeIntoBlock, PARAM_LABEL, SHORT_LABEL, visibleShapes, hasShape } from '../core/layers';
+import { Alteration, History, historyStart, historyPush, historyGo, canUndo, canRedo, newId, mergeIntoBlock, paramLabel, visibleShapes, hasShape } from '../core/layers';
 import { ShapeEdits, ShapeOptions, applyShapes, resolvePiece, trueSleeveToArmholes, moveNode, deleteNode, toggleSmooth, setEdgeLength, setEdgeAngle, edgeAngle, moveEdge, nodeName, selfIntersects, ResolvedNode } from '../core/shape';
 import { edgeLength } from '../core/pattern';
 import { v } from '../core/geometry';
@@ -40,7 +42,7 @@ function cloneProject(p: Project): Project {
   return { ...structuredClone(rest), assets: { ...assets } } as Project;
 }
 
-const PIECE_NAMES: Record<string, string> = { front: 'Front', back: 'Back', sleeve: 'Sleeve' };
+const PIECE_NAMES: Record<string, string> = { front: 'Front', back: 'Back', sleeve: 'Sleeve', wrapper: 'Wrapper' };
 
 export function App() {
   const [history, setHistory] = useState<History<Project>>(() => historyStart(newProjectFromTemplate(BUNDLED_TEMPLATES[0], BUNDLED_ASSETS, 'Sample client'), 'New from Classic kaftan'));
@@ -87,29 +89,30 @@ export function App() {
   const redo = () => canRedo(history) && (setHistory((h) => historyGo(h, h.index + 1)), setDirty(true));
 
   // the drafted pattern is block + visible alterations; drafting is instant
-  const design = useMemo(() => designParams(project), [project.garment, project.alterations]);
+  const garment = projectGarment(project);
+  const design = useMemo(() => designParams(project), [project.garment, project.alterations, garment]);
   // free-form point edits of every visible layer, applied on top of the drafted block
   const shapesAll = useMemo(() => visibleShapes(project.alterations), [project.alterations]);
-  const basePattern = useMemo(() => draftKaftan(project.client.measurements, design), [project.client.measurements, design]);
+  const basePattern = useMemo(() => garment.draft(project.client.measurements, design), [project.client.measurements, design, garment]);
   const pattern = useMemo(() => applyShapes(basePattern, shapesAll), [basePattern, shapesAll]);
   const nodes = useMemo(() => {
     const out: Record<string, ResolvedNode[][]> = {};
-    for (const [base, id] of [['front', 'front'], ['back', 'back'], ['sleeve', 'sleeve#R']]) {
+    for (const [base, id] of [['front', 'front'], ['back', 'back'], ['sleeve', 'sleeve#R'], ['wrapper', 'wrapper']]) {
       const pc = basePattern.pieces.find((x) => x.id === id);
       if (pc) out[base] = resolvePiece(pc, shapesAll[base]);
     }
     return out;
   }, [basePattern, shapesAll]);
   const shapeProblems = useMemo(() => pattern.pieces.filter((p) => p.id !== 'sleeve#L' && selfIntersects(p)).map((p) => `The ${p.id.startsWith('sleeve') ? 'sleeve' : p.name.toLowerCase()} sewing line crosses itself. Move the points back so the outline does not cross.`), [pattern]);
-  const ghost = useMemo(() => (showGhost && project.alterations.some((a) => a.visible) ? draftKaftan(project.client.measurements, project.garment) : null), [showGhost, project.client.measurements, project.garment, project.alterations]);
+  const ghost = useMemo(() => (showGhost && project.alterations.some((a) => a.visible) ? garment.draft(project.client.measurements, project.garment) : null), [showGhost, project.client.measurements, project.garment, project.alterations, garment]);
   const diagnostics = useMemo(() => {
     const d = diagnose(pattern);
     return { ...d, problems: [...shapeProblems, ...d.problems] };
   }, [pattern, shapeProblems]);
   // the 3D re-drape waits for typing or dragging to pause; debounce on a value key, objects are recreated every render
-  const simKey = useDebounced(JSON.stringify({ m: project.client.measurements, g: design, a: project.avatar.armAngleDeg, s: shapesAll }), 350);
-  const simInputs = useMemo(() => JSON.parse(simKey) as { m: Project['client']['measurements']; g: KaftanParams; a: number; s: ShapeEdits }, [simKey]);
-  const simPattern = useMemo(() => applyShapes(draftKaftan(simInputs.m, simInputs.g), simInputs.s), [simInputs]);
+  const simKey = useDebounced(JSON.stringify({ t: garment.id, m: project.client.measurements, g: design, a: project.avatar.armAngleDeg, s: shapesAll }), 350);
+  const simInputs = useMemo(() => JSON.parse(simKey) as { t: string; m: Project['client']['measurements']; g: GarmentParams; a: number; s: ShapeEdits }, [simKey]);
+  const simPattern = useMemo(() => applyShapes(garmentDef(simInputs.t).draft(simInputs.m, simInputs.g), simInputs.s), [simInputs]);
   const body = useMemo(() => buildBody(simInputs.m, simInputs.a), [simInputs]);
   const mesh = useMemo(() => buildClothMesh(simPattern, 30), [simPattern]);
   const initial = useMemo(() => initialPlacement(simPattern, mesh, body), [mesh, body]);
@@ -150,7 +153,7 @@ export function App() {
   const saveProject = async (as: boolean) => {
     try {
       const text = serializeProject(project, BUNDLED_ASSETS);
-      const safeName = project.name.replace(/[^\w\- ,]+/g, '').trim() || 'kaftan';
+      const safeName = project.name.replace(/[^\w\- ,]+/g, '').trim() || garment.name.toLowerCase().replace(/\s+/g, '-');
       const written = await saveBytes(`${safeName}.scarcies`, text, PROJECT_FILTER, 'application/json', as ? null : path);
       if (written) {
         if (isDesktop()) setPath(written);
@@ -656,14 +659,14 @@ export function App() {
     if (s.kind === 'block')
       return (
         <>
-          <h2>Kaftan block</h2>
+          <h2>{garment.name} block</h2>
           <p className="sub">
             The base layer, from template "{project.template.name}". Alteration layers add to it; values with alterations are shown in brackets.
           </p>
           {(['design', 'ease', 'allowance'] as const).map((group) => (
             <div key={group}>
               <h3>{group === 'design' ? 'Design' : group === 'ease' ? 'Ease (added to the body)' : 'Seam allowances (outside sewing line)'}</h3>
-              {KAFTAN_PARAM_INFO.filter((i) => i.group === group).map((info) => (
+              {garment.params.filter((i) => i.group === group).map((info) => (
                 <NumField
                   key={info.key}
                   label={design[info.key] !== project.garment[info.key] ? `${info.label} [${f(design[info.key])}]` : info.label}
@@ -673,7 +676,7 @@ export function App() {
                   max={info.max}
                   help={info.note}
                   testId={`g-${info.key}`}
-                  onChange={(mm) => update((p) => ((p.garment[info.key as keyof KaftanParams] = mm), p), `Block: ${SHORT_LABEL[info.key] ?? info.label} ${f(mm)}`)}
+                  onChange={(mm) => update((p) => ((p.garment[info.key] = mm), p), `Block: ${paramLabel(info.key, garment)} ${f(mm)}`)}
                 />
               ))}
             </div>
@@ -799,7 +802,7 @@ export function App() {
         <>
           <h2>{PIECE_NAMES[s.id]}</h2>
           <p className="sub">
-            Cut {s.id === 'sleeve' ? '2 (a mirrored pair)' : '1'} · {piece.edges.length} edges · {piece.notches.length} notches
+            Cut {s.id === 'sleeve' ? '2 (a mirrored pair)' : '1'} {piece.name !== PIECE_NAMES[s.id] && !piece.name.startsWith('Sleeve') ? `(${piece.name})` : ''} · {piece.edges.length} edges · {piece.notches.length} notches
           </p>
           <label className="check">
             <input type="checkbox" checked={!hiddenPieces.has(s.id)} onChange={() => togglePiece(s.id)} /> Show on the cutting mat
@@ -832,8 +835,8 @@ export function App() {
     if (s.kind === 'alteration') {
       const a = project.alterations.find((x) => x.id === s.id);
       if (!a) return <p className="sub">This alteration was removed.</p>;
-      const keys = Object.keys(a.deltas) as (keyof KaftanParams)[];
-      const unused = KAFTAN_PARAM_INFO.filter((i) => !keys.includes(i.key) && i.group !== 'allowance');
+      const keys = Object.keys(a.deltas);
+      const unused = garment.params.filter((i) => !keys.includes(i.key) && i.group !== 'allowance');
       return (
         <>
           <h2>Alteration layer</h2>
@@ -849,12 +852,12 @@ export function App() {
           {keys.map((k) => (
             <div key={k} className="delta">
               <NumField
-                label={SHORT_LABEL[k] ?? PARAM_LABEL[k]}
+                label={paramLabel(k, garment)}
                 mm={a.deltas[k] ?? 0}
                 unit={unit}
                 signed
                 testId={`alt-${k}`}
-                onChange={(mm) => setAlteration(a.id, (x) => (x.deltas[k] = mm), `${a.name}: ${SHORT_LABEL[k] ?? k} ${fs(mm)}`)}
+                onChange={(mm) => setAlteration(a.id, (x) => (x.deltas[k] = mm), `${a.name}: ${paramLabel(k, garment)} ${fs(mm)}`)}
               />
               <span className="sub">
                 block {f(project.garment[k])} → {f(design[k])}
@@ -866,8 +869,8 @@ export function App() {
               value=""
               aria-label="Add a change"
               onChange={(e) => {
-                const k = e.target.value as keyof KaftanParams;
-                if (k) setAlteration(a.id, (x) => (x.deltas[k] = 0), `${a.name}: added ${SHORT_LABEL[k] ?? k}`);
+                const k = e.target.value;
+                if (k) setAlteration(a.id, (x) => (x.deltas[k] = 0), `${a.name}: added ${paramLabel(k, garment)}`);
               }}
             >
               <option value="">Add a change…</option>
@@ -883,7 +886,7 @@ export function App() {
               onClick={() => {
                 update((p) => {
                   const layer = p.alterations.find((x) => x.id === a.id)!;
-                  p.garment = mergeIntoBlock(p.garment, layer);
+                  p.garment = mergeIntoBlock(p.garment, layer, projectGarment(p).params);
                   p.alterations = p.alterations.filter((x) => x.id !== a.id);
                   return p;
                 }, `Merged "${a.name}" into the block`);
@@ -1153,6 +1156,7 @@ export function App() {
             pattern={pattern}
             ghost={ghost}
             design={design}
+            garment={garment}
             baked={baked}
             bakedUrls={bakedUrls}
             motifs={project.motifs}
@@ -1210,6 +1214,8 @@ export function App() {
             onTogglePiece={togglePiece}
             onNewAlteration={newAlteration}
             onNewFreehand={newFreehandLayer}
+            pieces={printablePieces(pattern).map((pc) => [pc.id, pc.cutQuantity > 1 ? `${pc.name} ×${pc.cutQuantity}` : pc.name])}
+            garment={garment}
           />
           <HistoryPanel
             history={history}

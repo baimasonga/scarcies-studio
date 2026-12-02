@@ -88,6 +88,25 @@ The desktop app itself (Tauri window, native open/save dialogs, atomic save thro
 
 Found on the Windows runner: with software WebGL, the continuous 3D redraw starved the cloth worker (0.5 to 6 s per simulated frame). Fixed by rendering only when something changes and capping simulation redraws at about 20 per second.
 
+## Second garment: iro and buba
+
+Template "Iro and buba" (`src/core/iroBuba.ts`): a fitted hip-length blouse (buba) with set-in sleeves over a wrapper (iro).
+
+- **Blouse.** Front and back share one side seam, shaped through body + ease at the underarm (chest), waist and hip. Waist and hip depths below the high point of shoulder come from height, the same ratios the avatar uses (`bodyDepths`). The armhole is curved, deeper at the front. The sleeve head is solved so each half is its armhole plus half the sleeve-head ease (default 20 mm), and the underarm seams are equal. The fit comes from the side seams only: **no darts yet**.
+- **Wrapper.** One rectangle (default 1800 x 1000 mm), hemmed all round, not sewn. `Pattern.anchors` marks its top edge. In 3D it starts as a loose spiral round the hips, and while the blouse is sewn its top edge is drawn in to a ring just outside the avatar's waist and held there, so the top gathers like a tied wrapper. Default waist and hip ease (120 and 160 mm) include the wrapper under the blouse.
+- **Garment registry.** `src/core/garments.ts` lists the blocks (`GarmentDef`: parameters, defaults, draft, Reshape handles, Fit Warp zones). A project's `template.garment` names its block. Project format is now v4, and older files open as kaftans. Both garments use the same piece and edge names (front, back, sleeve; neckline, shoulder, armhole, side, hem; capFront, capBack, underarm, cuff), so freehand drafting, seam checks, mirroring and front/back linking work on the blouse unchanged. The wrapper adds `waistline`, `endR`, `endL`.
+- **Tested.**
+  - Unit tests check: seams match; body + ease at chest, waist and hip; sleeve head = armhole + ease; wrapper size; save and reopen; old files open as kaftans.
+  - A headless drape settles with the wrapper top at the waist, the wrapper hanging its full length, seams closed and no body penetration.
+  - Cloth passing through cloth fell from about 750 crossings without cloth contact to under 30 with it.
+  - The browser e2e opens the template, checks the pieces and seam check, waits for the drape and checks the wrapper.
+- **Not done.**
+  - Bust and waist darts.
+  - A real tie or knot; the top is held, not knotted.
+  - Wrapper tucking.
+  - A head tie (gele).
+  - The technical sheet's flat drawing is still drawn from the front and back pieces only, so it shows the blouse without the wrapper.
+
 ## Cloth self-collision
 
 Cloth passing through cloth had two causes, both fixed:
@@ -115,7 +134,7 @@ Height, chest, waist, hip, neck, shoulder width and arm length are used. Torso c
 2. Print a tiled PDF at 100%, measure the square and check tile joins; record results here.
 3. Kaftan details not drafted yet: front placket opening, cut-on-fold half pieces (would roughly halve the A4 page count), pockets.
 4. Solver decision, edge-against-edge contact, anisotropic stiffness.
-5. Next garments from the brief: fitted blouse and wrapper ensemble, long-sleeve shirt; then agbada with undergarments, embroidery and trim libraries, workshop blocks.
+5. Next garments from the brief: long-sleeve shirt (iro and buba done, see above; darts still to add); then agbada with undergarments, embroidery and trim libraries, workshop blocks.
 
 ## Windows acceptance checklist
 

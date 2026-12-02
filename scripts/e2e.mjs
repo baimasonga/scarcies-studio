@@ -442,6 +442,42 @@ try {
   });
   check('pattern edit applies within 150 ms while the solver runs in a worker', lat < 150, { ms: lat });
 
+  // --- second garment: iro and buba ---
+  t = await simTime();
+  await page.selectOption('select[aria-label="New from template"]', 'iro-buba');
+  await page.waitForTimeout(500);
+  const ib = await H(() => {
+    const p = window.__scarcies.getProject();
+    const pat = window.__scarcies.getPattern();
+    return {
+      garment: p.template.garment,
+      pieces: pat.pieces.map((x) => x.id),
+      heading: [...document.querySelectorAll('h2')].map((h) => h.textContent).find((x) => x?.includes('block')) ?? null,
+      seams: document.querySelector('[data-testid=seam-check]')?.textContent ?? '',
+      layerPieces: [...document.querySelectorAll('.layers li')].map((li) => li.textContent?.trim() ?? '').filter((x) => /Wrapper|Blouse|Sleeve/.test(x)),
+    };
+  });
+  check('Iro and buba template: blouse front, back, sleeve pair and wrapper are drafted, every seam matches', ib.garment === 'iro-buba' && ib.pieces.join() === 'front,back,sleeve#R,sleeve#L,wrapper' && !/differs|no partner/.test(ib.seams), ib);
+  await page.screenshot({ path: `${OUT}/e2e-iro-buba-pattern.png` });
+  const ibStats = await waitSettled(t);
+  const ib3d = await H(() => {
+    const g = window.__scarcies.garment();
+    const L = window.__scarcies.body().landmarks;
+    const P = g.positions;
+    const w = g.pieces.find((p) => p.id === 'wrapper');
+    let top = -Infinity, bottom = Infinity;
+    for (let i = w.start; i < w.start + w.count; i++) { top = Math.max(top, P[3 * i + 1]); bottom = Math.min(bottom, P[3 * i + 1]); }
+    return { wrapperTop: top, wrapperBottom: bottom, waistY: L.waistY };
+  });
+  check('Iro and buba drapes: wrapper tied at the waist and hanging, seams closed', Math.abs(ib3d.wrapperTop - ib3d.waistY) < 15 && ib3d.wrapperTop - ib3d.wrapperBottom > 800 && ibStats.maxSeamGap < 6 && ibStats.maxPenetration < 2, { ...ib3d, stats: ibStats });
+  await page.screenshot({ path: `${OUT}/e2e-iro-buba-3d.png` });
+  // a Reshape on the blouse uses its own parameters (waist ease), not the kaftan's
+  const wl = await H(() => {
+    window.__scarcies.setProject((p) => ((p.garment.waistEase += 40), p));
+    return new Promise((r) => requestAnimationFrame(() => r(window.__scarcies.getPattern().dimensions.finishedWaist)));
+  });
+  check('Iro and buba: waist ease changes the blouse waist', Math.abs(wl - (880 + 120 + 40)) < 0.5, { finishedWaist: wl });
+
   check('no network requests outside the app (bundled assets only)', external.length === 0, { external });
   check('no page errors', errors.length === 0, { errors });
 } catch (e) {

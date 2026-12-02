@@ -3,7 +3,7 @@
 // stated reduced scale; they are NOT a cutting pattern.
 
 import { Pattern, sewingLoop } from '../core/pattern';
-import { Project, designParams } from '../core/project';
+import { Project, designParams, projectGarment } from '../core/project';
 import { Vec2, v, bounds } from '../core/geometry';
 import { MEASUREMENT_INFO, fmt } from '../core/measurements';
 import { presetById } from '../sim/solver';
@@ -60,7 +60,7 @@ export function techSheet({ project, pattern, swatchJpeg, date }: TechSheetInput
   const D = pattern.dimensions;
   ops.push({ t: 'path', pts: rect(8, 8, W - 16, H - 16), closed: true, width: 0.3, stroke: '#1b1b1b' });
   ops.push({ t: 'text', x: 12, y: 17, size: 6, bold: true, text: `${project.name}: technical sheet` });
-  ops.push({ t: 'text', x: 12, y: 23, size: 3.2, text: `Template: ${project.template.name}   Client: ${project.client.name}   Kaftan draft v${pattern.draftVersion}   ${date}` });
+  ops.push({ t: 'text', x: 12, y: 23, size: 3.2, text: `Template: ${project.template.name}   Client: ${project.client.name}   ${projectGarment(project).name} draft v${pattern.draftVersion}   ${date}` });
 
   // flats
   const scaleDen = 18;
