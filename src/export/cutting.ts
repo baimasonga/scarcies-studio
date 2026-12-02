@@ -81,8 +81,8 @@ export function pieceOps(piece: PatternPiece, meta: PatternMeta): Op[] {
   ops.push(...arrow(piece.grainline[0], piece.grainline[1]));
   // a slash is cut along the line; a button is marked with a small circle
   for (const mk of piece.marks ?? []) {
-    if (mk.kind === 'slash') {
-      ops.push({ t: 'path', pts: mk.pts, width: 0.5, stroke: '#000000', dash: [6, 2, 1, 2] });
+    if (mk.kind !== 'button') {
+      ops.push({ t: 'path', pts: mk.pts, width: 0.5, stroke: '#000000', dash: mk.kind === 'slash' ? [6, 2, 1, 2] : [2, 2] });
       if (mk.label) ops.push({ t: 'text', x: mk.pts[0].x + 3, y: (mk.pts[0].y + mk.pts[mk.pts.length - 1].y) / 2, size: 3.6, text: mk.label.toUpperCase(), color: '#000000', rotate: 90 });
     } else {
       const c = mk.pts[0];

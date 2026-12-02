@@ -605,8 +605,8 @@ export function CuttingMat(props: Props) {
                 })}
                 <line x1={piece.grainline[0].x} y1={piece.grainline[0].y} x2={piece.grainline[1].x} y2={piece.grainline[1].y} stroke="#1b1b1b" strokeWidth={px(1.8)} markerEnd="url(#grain-arrow)" markerStart="url(#grain-arrow)" />
                 {(piece.marks ?? []).map((mk, k) =>
-                  mk.kind === 'slash' ? (
-                    <polyline key={`mk${k}`} className="piece-mark" points={mk.pts.map((q) => `${q.x},${q.y}`).join(' ')} fill="none" stroke="#1b1b1b" strokeWidth={px(1.4)} strokeDasharray={`${px(8)} ${px(3)} ${px(2)} ${px(3)}`}>
+                  mk.kind !== 'button' ? (
+                    <polyline key={`mk${k}`} className="piece-mark" points={mk.pts.map((q) => `${q.x},${q.y}`).join(' ')} fill="none" stroke="#1b1b1b" strokeWidth={px(1.4)} strokeDasharray={mk.kind === 'slash' ? `${px(8)} ${px(3)} ${px(2)} ${px(3)}` : `${px(4)} ${px(4)}`}>
                       {mk.label && <title>{mk.label}</title>}
                     </polyline>
                   ) : (

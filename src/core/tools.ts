@@ -120,6 +120,8 @@ export const EDGE_NAMES: Record<string, string> = {
   slitR: 'Slit edge',
   slitL: 'Slit edge',
   hem: 'Hem',
+  openingR: 'Arm opening',
+  openingL: 'Arm opening',
   waistline: 'Wrapper top (tied at the waist)',
   endR: 'End',
   endL: 'End',

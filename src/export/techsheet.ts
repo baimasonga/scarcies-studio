@@ -92,8 +92,8 @@ export function techSheet({ project, pattern, swatchJpeg, date }: TechSheetInput
       ops.push(...dimLine(tr(v(-hw - flare, 0)), tr(v(-hw - flare, D.length)), `Length ${fmt(D.length, unit)}`, v(-14, 0)));
       ops.push(...dimLine(tr(v(-hw, designParams(project).shoulderSlope + D.armholeDepth)), tr(v(hw, designParams(project).shoulderSlope + D.armholeDepth)), `1/2 chest ${fmt(D.panelWidth, unit)}`, v(0, 0)));
       ops.push(...dimLine(tr(v(-hw - flare, D.length)), tr(v(hw + flare, D.length)), `Hem (per panel) ${fmt(D.hemWidthPerPanel, unit)}`, v(0, 6)));
-      ops.push(...dimLine(tr(v(hw, designParams(project).shoulderSlope)), tr(v(hw + D.sleevePieceLength, designParams(project).shoulderSlope + D.sleevePieceLength * 0.08)), `Sleeve ${fmt(D.sleevePieceLength, unit)}`, v(0, -5)));
-    } else {
+      if (D.sleevePieceLength > 0) ops.push(...dimLine(tr(v(hw, designParams(project).shoulderSlope)), tr(v(hw + D.sleevePieceLength, designParams(project).shoulderSlope + D.sleevePieceLength * 0.08)), `Sleeve ${fmt(D.sleevePieceLength, unit)}`, v(0, -5)));
+    } else if ((D.sideSlit ?? 0) > 0) {
       ops.push(...dimLine(tr(v(hw + flare, D.length - D.sideSlit)), tr(v(hw + flare, D.length)), `Slit ${fmt(D.sideSlit, unit)}`, v(10, 0)));
     }
   };
@@ -126,7 +126,7 @@ export function techSheet({ project, pattern, swatchJpeg, date }: TechSheetInput
     y += 3.6;
   }
   y += 1.5;
-  ops.push({ t: 'text', x: sx, y, size: 2.6, text: `Chest ease ${fmt(designParams(project).chestEase, unit)} -> finished ${fmt(D.finishedChest, unit)}` });
+  ops.push({ t: 'text', x: sx, y, size: 2.6, text: P.chestEase !== undefined ? `Chest ease ${fmt(P.chestEase, unit)} -> finished ${fmt(D.finishedChest, unit)}` : `Finished width round ${fmt(D.finishedChest, unit)}` });
 
   const notes = [
     `Seam allowance ${P.seamAllowance} mm; hem ${P.hemAllowance} mm; neckline ${P.neckAllowance} mm${project.template.garment === 'shirt' ? '' : ' (faced)'}.`,
@@ -166,6 +166,14 @@ function constructionNotes(project: Project, pattern: Pattern): string[] {
         `Interface one collar stand. Sew the stand to the neckline matching its notches to the shoulder seams and centre back (${fmt(D.collarLength, unit)} round), then close the inner stand over the seam.`,
         `Buttonholes: ${Math.round(P.buttons)} on the placket, one on the collar stand, one on each cuff.`,
         'Hem the body with a double-turned hem.',
+      ];
+    case 'agbada':
+      return [
+        'Join front to back along the long shoulder seams, from the neck to the outer corners, matching the notches. Press open.',
+        `Sew each side seam from the hem up to the notch, leaving the top ${fmt(D.armOpening, unit)} open for the arm.`,
+        'Face the neckline; embroider the front neck before the facing is closed.',
+        ...(D.pocketWidth > 0 ? ['Embroider and line the chest pocket, then sew it to the front on the pocket placement, open at the top.'] : []),
+        `Hem the arm openings and the hem with a double-turned hem.`,
       ];
     case 'iro-buba':
       return [

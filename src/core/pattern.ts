@@ -36,8 +36,8 @@ export interface PatternPiece {
 }
 
 export interface PieceMark {
-  kind: 'slash' | 'button';
-  /** a slash is a line; a button is one point */
+  kind: 'slash' | 'placement' | 'button';
+  /** a slash or placement is a line (a placement usually a closed outline); a button is one point */
   pts: Vec2[];
   label?: string;
 }

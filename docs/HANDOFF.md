@@ -130,6 +130,22 @@ Template "Long-sleeve shirt" (`src/core/shirt.ts`): the contemporary long-sleeve
   - The placket and sleeve placket are not drawn on the 3D shirt.
   - On the avatar the shirt rides about 6 cm high at the hem, as the buba does: its shoulders and upright cylinder neck hold the neckline above the high point of shoulder. This is the avatar, not the draft. Check the length on a real fitting.
 
+## Fourth garment: agbada (outer robe)
+
+Template "Agbada" (`src/core/agbada.ts`): the wide outer robe of the agbada ensemble. The undergarments (buba top and sokoto trousers) and wearing them together come next.
+
+- **Draft.** Front and back are each one broad panel. The width defaults to shoulder width + 2 x 0.85 x arm length (about wrist to wrist), 1514 mm for the sample client. The length is 1350 mm. The top edge is one long shoulder seam from the neck out to the outer corner, dropping 60 mm. Down each outer edge the top part is left open for the arm (`openingR` and `openingL`, default 0.9 x arm length, at least 450 mm), and the rest is sewn to the hem. There are no sleeves: the panel folded over the arm is the sleeve.
+- **Chest pocket.** A separate piece with a dashed placement outline on the front (`marks` kind `placement`), on the wearer's left chest. It is `flatOnly`, so it is printed but not draped.
+- **Embroidery.** The template has the medallion motif at the front neck and gold braid round the neckline. These come from the existing motif and trim tools, and the full embroidery library is still to do.
+- **Automatic parameters.** Width and arm opening are 0 (automatic) by default. All garments now declare their automatic values (`GarmentDef.autoValues`), so a Reshape drag or alteration on such a parameter starts from the value the draft uses, not from 0. This also fixes the shirt's sleeve length and every block's armhole depth.
+- **3D.** The front and back start on the usual curved sheets. Sewing the long shoulder seams lays the cloth over the shoulders and down the arms. In bazin the robe stands away from the body in broad folds, with seams closed and no cloth through cloth.
+- **Tested.** Unit tests check the seams, cut list, automatic width and arm opening, pocket placement in print, save and reopen, the tech sheet notes, and a headless drape. The browser e2e checks the template and drape.
+- **Not done.**
+  - The undergarments and wearing them together (next).
+  - Embroidery and trim libraries, and a folded or pleated sleeve edge.
+  - The front neck slit some agbada have.
+  - The technical sheet's flat drawing shows the panels only, with no arm drape.
+
 ## Cloth self-collision
 
 Cloth passing through cloth had two causes, both fixed:
@@ -157,7 +173,7 @@ Height, chest, waist, hip, neck, shoulder width and arm length are used. Torso c
 2. Print a tiled PDF at 100%, measure the square and check tile joins; record results here.
 3. Kaftan details not drafted yet: front placket opening, cut-on-fold half pieces (would roughly halve the A4 page count), pockets.
 4. Solver decision, edge-against-edge contact, anisotropic stiffness.
-5. Next garments from the brief: agbada with undergarments, embroidery and trim libraries, workshop blocks (kaftan, iro and buba, and the long-sleeve shirt are done, see above; darts still to add).
+5. Next from the brief: the agbada's undergarments (buba top, sokoto trousers) worn together with the robe, then embroidery and trim libraries and workshop blocks. The kaftan, iro and buba, long-sleeve shirt and agbada robe are done (see above); darts are still to add.
 
 ## Windows acceptance checklist
 
