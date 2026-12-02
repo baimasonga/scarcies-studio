@@ -7,6 +7,7 @@ import { Project, designParams } from '../core/project';
 import { Vec2, v, bounds } from '../core/geometry';
 import { MEASUREMENT_INFO, fmt } from '../core/measurements';
 import { presetById } from '../sim/solver';
+import { materialById } from '../library/materials';
 import { Op, Sheet, rect } from './drawing';
 
 function dimLine(a: Vec2, b: Vec2, label: string, offset: Vec2): Op[] {
@@ -109,6 +110,7 @@ export function techSheet({ project, pattern, swatchJpeg, date }: TechSheetInput
     'Swatch: 100 mm square of the print as placed',
     `Repeat width ${fmt(project.fabric.repeatWidthMm, unit)}, ${project.fabric.direction === 'warp' ? 'along grain' : 'cross grain'}, rot ${project.fabric.rotationDeg} deg`,
     `Drape preset: ${preset.name}`,
+    ...(project.fabric.materialId && materialById(project.fabric.materialId) ? [`Fabric type: ${materialById(project.fabric.materialId)!.name}`] : []),
   ];
   fl.forEach((t, i) => ops.push({ t: 'text', x: sx, y: 96 + i * 4.2, size: 2.7, text: t }));
 

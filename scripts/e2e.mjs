@@ -357,6 +357,78 @@ try {
   await page.waitForTimeout(300);
   const k5 = await state();
   check('Save and reopen keeps alteration layers and fabric fills with the same pattern', k5.alts.length === k4.alts.length && Math.abs(k5.len - k4.len) < 0.01 && Math.abs(k5.slit - k4.slit) < 0.01 && k5.fills.sleeve?.assetId === 'fabric:indigo-resist', { len: [k4.len, k5.len], alts: k5.alts.length });
+  // --- design library: fabrics, prints, motifs, palettes, colourways ---
+  await page.click('[data-testid="open-library"]');
+  await page.fill('[data-testid="lib-search"]', 'kente');
+  await page.click('[data-testid="lib-material:kente"]');
+  await page.screenshot({ path: `${OUT}/e2e-08-library.png` });
+  await page.click('[data-testid="lib-main"]');
+  await page.waitForTimeout(300);
+  const fab = await H(() => window.__scarcies.getProject().fabric);
+  check('Library: choosing kente as the main fabric sets its print and its drape preset', fab.assetId.startsWith('lib:print:strip-weave@') && fab.materialId === 'kente' && fab.presetId === 'handwoven-strip', fab);
+
+  await page.keyboard.press('f');
+  await page.click('[data-testid="open-library-fill"]');
+  await page.click('[data-testid="lib-tab-print"]');
+  await page.fill('[data-testid="lib-search"]', 'adire oniko');
+  await page.click('[data-testid="lib-print:adire-oniko"]');
+  await page.click('[data-testid="lib-fill"]');
+  const frontBox = await page.locator('[data-piece="front"]').boundingBox();
+  const clickFront = () => page.mouse.click(frontBox.x + frontBox.width / 2, frontBox.y + frontBox.height * 0.6);
+  await clickFront();
+  await page.waitForTimeout(300);
+  const k6 = await state();
+  check('Library + Fabric Fill: a library print fills the front piece', k6.fills.front?.assetId?.startsWith('lib:print:adire-oniko@adire-indigo'), { fills: k6.fills });
+
+  await page.keyboard.press('c');
+  await page.click('[data-testid="cw-gara-kola"]');
+  await clickFront();
+  await page.waitForTimeout(500);
+  const k7 = await H(() => { const p = window.__scarcies.getProject(); const a = p.assets[p.pieceFabrics.front.assetId]; return { id: a.id, recipe: a.recipe }; });
+  check('Colourway: clicking the front redraws its print in the chosen palette', k7.id.startsWith('lib:print:adire-oniko@gara-kola') && k7.recipe.paletteId === 'gara-kola', k7);
+  const sleeveBox2 = await page.locator('[data-piece="sleeve#R"]').boundingBox();
+  await page.mouse.click(sleeveBox2.x + sleeveBox2.width / 2, sleeveBox2.y + sleeveBox2.height * 0.6);
+  await page.waitForFunction(() => window.__scarcies.getProject().pieceFabrics.sleeve?.assetId?.startsWith('cw:'), null, { timeout: 10000 }).catch(() => {});
+  const k8 = await H(() => { const p = window.__scarcies.getProject(); const a = p.assets[p.pieceFabrics.sleeve.assetId]; return { id: a.id, png: a.dataUrl.startsWith('data:image/png'), src: a.recipe?.sourceAssetId }; });
+  check('Colourway: a non-library fabric (bundled indigo resist) is recoloured with a gradient map and keeps its original', k8.id.startsWith('cw:fabric:indigo-resist@gara-kola') && k8.png && k8.src === 'fabric:indigo-resist', k8);
+  await page.keyboard.down('Alt');
+  await page.mouse.click(sleeveBox2.x + sleeveBox2.width / 2, sleeveBox2.y + sleeveBox2.height * 0.6);
+  await page.keyboard.up('Alt');
+  await page.waitForTimeout(300);
+  const k9 = await state();
+  check('Colourway: Alt-click returns the sleeve to its original colours', k9.fills.sleeve?.assetId === 'fabric:indigo-resist', { fills: k9.fills });
+
+  await page.keyboard.press('s');
+  await page.click('[data-testid="open-library-stamp"]');
+  await page.fill('[data-testid="lib-search"]', 'agbada');
+  await page.click('[data-testid="lib-motif:agbada-spiral"]');
+  await page.click('[data-testid="lib-stamp"]');
+  await page.mouse.click(frontBox.x + frontBox.width / 2, frontBox.y + frontBox.height * 0.35);
+  await page.waitForTimeout(300);
+  const k10 = await H(() => window.__scarcies.getProject().motifs.map((m) => m.assetId));
+  check('Library + Motif Stamp: the agbada spiral motif is stamped on the front', k10.some((id) => id.startsWith('lib:motif:agbada-spiral@')), { motifs: k10 });
+
+  await page.click('[data-testid="open-library"]');
+  await page.click('[data-testid="lib-tab-palette"]');
+  await page.click('[data-testid="lib-add-palette"]');
+  await page.fill('[data-testid="lib-ed-name"]', 'Freetown sunset');
+  await page.click('[data-testid="lib-ed-save"]');
+  await page.fill('[data-testid="lib-search"]', 'freetown');
+  const found = await page.locator('.lib-grid .lib-card:not(.add)', { hasText: 'Freetown sunset' }).count();
+  const stored = await H(() => localStorage.getItem('scarcies-studio.user-library.v1') ?? '');
+  check('Library: a new palette is added, searchable, and kept on this computer', found === 1 && stored.includes('Freetown sunset'), { found, storedBytes: stored.length });
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('v');
+  await page.waitForTimeout(1500);
+  await page.screenshot({ path: `${OUT}/e2e-09-library-on-canvas.png` });
+
+  const savedLib = await H(() => window.__scarcies.serialize());
+  await H((text) => window.__scarcies.loadProjectText(text), savedLib);
+  await page.waitForTimeout(300);
+  const k11 = await H(() => { const p = window.__scarcies.getProject(); return { front: p.pieceFabrics.front?.assetId, embedded: !!p.assets[p.pieceFabrics.front?.assetId], material: p.fabric.materialId }; });
+  const libNotice = await page.locator('.notice').innerText().catch(() => '');
+  check('Save and reopen keeps library fabrics, colourways and the fabric type, with no missing-asset warnings', k11.embedded && k11.front?.includes('@gara-kola') && k11.material === 'kente' && !libNotice.includes('missing'), { ...k11, notice: libNotice });
+
   // back to a plain block for the timing check below
   await H(() => window.__scarcies.setProject((p) => ((p.alterations = []), (p.pieceFabrics = {}), p)));
 

@@ -15,6 +15,7 @@ The studio works like a photo editor, with dressmaking tools in place of photo t
 | Pan (H, or hold Space) | Hand | Sliding the paper | Slide the cutting mat; scroll to zoom; Fit and 1:1 buttons |
 | Tape measure (M) | Ruler | Tape measure | Drag for a straight measurement; click a seam line to read its sewing length |
 | Fabric Fill (F) | Paint bucket | Laying fabric on a piece | Click a piece to cut it from another fabric (contrast sleeves); Alt-click returns it to the main fabric |
+| Colourway (C) | Gradient map / replace colour | Ordering the same print in another colourway | Pick a palette, click a piece to recolour the fabric it is cut from; Alt-click goes back to the original colours |
 | Motif Stamp (S) | Stamp | Embroidery placement | Click on a piece to place a motif |
 | Seam Pen (P) | Pen | Tailor's chalk and French curve | Click a line to add a point, drag to pull out a curve; click an added point to delete it; Alt-click a point to switch between sharp corner and smooth curve |
 | Fit Warp (W) | Liquify | Pinning in or letting out | Drag sideways inside a piece: upper body changes chest ease, lower body the hem flare, sleeve the cuff |
@@ -25,6 +26,7 @@ The studio works like a photo editor, with dressmaking tools in place of photo t
 - **Cutting mat**: green mat with a 1 cm grid (1 inch when the client uses inches), tape-measure rulers along the edges with a cursor mark, pieces at true proportions.
 - **Inspector**: properties of the selected layer: measurements, block, fabric, piece, alteration, motif or trim.
 - **Fitting mirror**: the 3D avatar and simulated garment beside the mat; it re-drapes when you pause dragging.
+- **Design library** (Library button, or from the Fabric Fill, Motif Stamp and Colourway bars): 20 African fabrics (Ankara, kitenge, kente, aso-oke, adire, gara, country cloth, bogolan, shweshwe, bazin, brocade, cord and voile lace, George, Faso dan fani, Kuba raffia, toghu, habesha cotton, linen, chiffon) with fibre, weight, width, uses, care and a drape preset for the fitting mirror; 33 print designs; 18 embroidery and appliqué motifs; 35 colour palettes. Search by name, region, other names, colour or use; preview every print and motif in any palette. Add your own fabric photos, motif images and palettes (including "pick colours from a photo"); they are kept on this computer and can be exported to a `.scarcies-library` file. Every print and motif is an original design drawn by the app in code, so any of them can be recoloured; nothing is copied from branded prints.
 
 ## What works in this milestone
 
@@ -78,6 +80,7 @@ The installer bundles the WebView2 runtime offline installer, so it installs wit
 | `src/sim` | Avatar body model, sewing mesh from the pattern, XPBD cloth solver, Web Worker |
 | `src/render` | Fabric/motif/trim texture baking per piece, avatar meshes |
 | `src/export` | Display list, PDF writer, tiled/plotter/SVG cutting pattern, technical sheet, illustration helpers |
+| `src/library` | Design library: fabrics (`materials.ts`), palettes, print and motif generators that draw SVG tiles from a palette, search, colourways (`recolour.ts` gradient map and palette extraction), user library storage |
 | `src/ui` | React app: cutting-mat canvas, tool rail, layers, history, inspector, fitting mirror (Three.js), print desk |
 | `src-tauri` | Desktop shell (Tauri 2) and the `safe-save` crate |
 

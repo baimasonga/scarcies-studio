@@ -42,6 +42,19 @@ Design: "Scarcies Studio: fashion canvas UI/UX design" (Claude Doc in the projec
 | History: undo/redo, click to jump, a drag is one step; named client fittings saved in the file | Done; unit + e2e tested |
 | Project format v2 (alterations, piece fabrics, fittings, hidden motifs); v1 files open with empty layers | Done; unit tested |
 
+### Design library (added 2026-12-02)
+
+| Item | Status |
+|---|---|
+| Fabric library: 20 African and common fabrics with aka names, region, fibre, construction, weight, width, uses, care, notes, and a drape preset; "Fabric type" on the main fabric sets the drape and shows on the tech sheet | Done; unit + e2e tested |
+| 10 new drape presets (soft cotton, shweshwe, handwoven strip, heavy handwoven, brocade, guipure lace, voile lace, velvet, gauze, raffia) | Hand-tuned like the original four; **not calibrated** against fabric tests |
+| 33 print designs and 18 motifs drawn in code from a palette (seamless SVG tiles); 35 palettes | Done; every design checked as well-formed SVG in every palette (unit test) and reviewed visually in a contact sheet |
+| Library browser: tabs, search (all words, accent-insensitive), region filter, preview in any palette, details, add your own (fabric photo, motif image, palette or palette from a photo), import/export `.scarcies-library` | Done; e2e checks search, add palette, local storage |
+| Fabric Fill / Motif Stamp / main fabric from the library | Done; e2e tested |
+| Colourway tool (C): library designs are redrawn in the palette; photos and older artwork get a gradient map; Alt-click restores; colourway originals are kept in the project file | Done; unit + e2e tested |
+
+Limits: the user library lives in the webview's local storage (Chromium limits it to a few MB, so photos are shrunk to 1200 px; an error says so if it is full). It is not yet checked inside the installed Windows app. Trims (gold braid) are not in the library yet.
+
 Not done yet: darts, comparing two fittings side by side, and keyboard nudging of handles. The Windows, print and fit pending items below still apply.
 
 ## Freehand drafting

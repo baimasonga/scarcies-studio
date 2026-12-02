@@ -27,6 +27,23 @@ export interface Asset {
   heightPx: number;
   origin: string;
   license: string;
+  /** how a library asset was made, so it can be re-coloured (src/library); optional */
+  recipe?: AssetRecipe;
+}
+
+export interface AssetRecipe {
+  library: 'print' | 'motif' | 'recolour';
+  /** library design id (print or motif) */
+  designId?: string;
+  paletteId?: string;
+  paletteName?: string;
+  colors?: string[];
+  /** colourways of photos keep the original, so colourways never stack */
+  sourceAssetId?: string;
+  materialId?: string;
+  /** suggested real repeat (prints) or placed width (motifs), mm */
+  repeatMm?: number;
+  widthMm?: number;
 }
 
 export interface FabricSettings {
@@ -39,6 +56,8 @@ export interface FabricSettings {
   /** 'warp': print runs along the grainline; 'weft': turned 90 degrees */
   direction: 'warp' | 'weft';
   presetId: string;
+  /** fabric from the library (src/library/materials.ts), for the tech sheet and the inspector */
+  materialId?: string;
 }
 
 export interface Motif {
@@ -189,6 +208,14 @@ export function collectAssets(p: Project, library: Asset[]): Record<string, Asse
   for (const id of used) {
     const a = p.assets[id] ?? library.find((x) => x.id === id);
     if (a) out[id] = a;
+  }
+  // a colourway of a photo keeps its original, so it can be recoloured again or reset
+  for (const a of Object.values(out)) {
+    const src = a.recipe?.sourceAssetId;
+    if (src && !out[src]) {
+      const s = p.assets[src] ?? library.find((x) => x.id === src);
+      if (s) out[src] = s;
+    }
   }
   return out;
 }

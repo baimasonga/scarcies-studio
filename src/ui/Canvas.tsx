@@ -57,6 +57,8 @@ interface Props {
   onAlterEnd(dragId: string): void;
   onFill(pieceId: string, reset: boolean): void;
   onStamp(pieceId: string, at: Vec2): void;
+  /** Colourway tool: recolour the fabric of a piece; reset goes back to the original colours */
+  onColourway?(pieceId: string, reset: boolean): void;
   /** drafted pattern before free-form edits (edits are offsets from it) */
   basePattern: Pattern;
   /** resolved points of each piece ("front", "back", "sleeve") with all visible edits */
@@ -296,6 +298,10 @@ export function CuttingMat(props: Props) {
       if (hit) props.onFill(hit.l.piece.id, e.altKey);
       return;
     }
+    if (tool === 'colourway') {
+      if (hit) props.onColourway?.(hit.l.piece.id, e.altKey);
+      return;
+    }
     if (tool === 'stamp') {
       if (hit) props.onStamp(hit.l.piece.id, v(Math.round(hit.local.x), Math.round(hit.local.y)));
       return;
@@ -441,7 +447,7 @@ export function CuttingMat(props: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [view, size, unit]);
 
-  const cursor = panning ? (drag?.kind === 'pan' ? 'grabbing' : 'grab') : tool === 'tape' || tool === 'pen' ? 'crosshair' : tool === 'point' ? 'default' : tool === 'fill' ? 'cell' : tool === 'stamp' ? 'copy' : tool === 'warp' ? 'ew-resize' : 'default';
+  const cursor = panning ? (drag?.kind === 'pan' ? 'grabbing' : 'grab') : tool === 'tape' || tool === 'pen' ? 'crosshair' : tool === 'point' ? 'default' : tool === 'fill' || tool === 'colourway' ? 'cell' : tool === 'stamp' ? 'copy' : tool === 'warp' ? 'ew-resize' : 'default';
 
   const hoverZone = useMemo(() => {
     if (tool !== 'warp' || !hover?.piece) return null;
