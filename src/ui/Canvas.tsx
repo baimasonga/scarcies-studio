@@ -147,8 +147,9 @@ export function CuttingMat(props: Props) {
     .map((l) => ({ ...l, piece: pattern.pieces.find((p) => p.id === l.piece.id)! }))
     .filter((l) => l.piece && shown.some((s) => s.id === l.piece.id));
   const extent = useMemo(() => {
-    const w = Math.max(...liveLayout.map((l) => l.right));
-    const h = Math.max(...liveLayout.map((l) => l.bottom));
+    // a blank canvas has no pieces yet: keep a mat the size of a body
+    const w = liveLayout.length ? Math.max(...liveLayout.map((l) => l.right)) : 1200;
+    const h = liveLayout.length ? Math.max(...liveLayout.map((l) => l.bottom)) : 1400;
     return { w, h };
   }, [liveLayout]);
 

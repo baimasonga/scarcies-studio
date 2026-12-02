@@ -6,7 +6,7 @@ import { Measurements } from './measurements';
 import { Pattern } from './pattern';
 import { Vec2 } from './geometry';
 
-export type GarmentType = 'kaftan' | 'iro-buba' | 'shirt' | 'agbada' | 'sokoto';
+export type GarmentType = 'kaftan' | 'iro-buba' | 'shirt' | 'agbada' | 'sokoto' | 'parts';
 
 /** Design parameters of a block, by key (mm, or a count where noted). */
 export type GarmentParams = Record<string, number>;
@@ -17,8 +17,11 @@ export interface ParamInfo {
   min: number;
   max: number;
   step: number;
-  group: 'design' | 'ease' | 'allowance';
+  /** 'style': which part is used (a choice, see `choices`), not a length */
+  group: 'design' | 'ease' | 'allowance' | 'style';
   note?: string;
+  /** for a 'style' parameter: the name of each value 0, 1, 2… */
+  choices?: string[];
 }
 
 /** Reshape tool: a draggable point that changes one block parameter. */
@@ -59,6 +62,8 @@ export interface GarmentDef {
    * from this value, not from 0.
    */
   autoValues?(m: Measurements, p: GarmentParams): GarmentParams;
+  /** whether a parameter matters for this design (a skirt length only when there is a skirt); all are shown when absent */
+  paramShown?(key: string, p: GarmentParams): boolean;
 }
 
 /**

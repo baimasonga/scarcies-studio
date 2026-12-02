@@ -121,8 +121,9 @@ export function initialPlacement(pattern: Pattern, mesh: ClothMesh, body: BodyMo
       const x = mesh.rest2D[2 * k];
       const y = mesh.rest2D[2 * k + 1];
       let X: number, Y: number, Z: number;
-      if (pr.id === 'front' || pr.id === 'back') {
-        const s = pr.id === 'front' ? 1 : -1;
+      if (pr.id === 'front' || pr.id === 'back' || pr.id === 'skirtFront' || pr.id === 'skirtBack') {
+        // a skirt sewn on at the waist is drafted in the bodice's frame, so it hangs on below it
+        const s = pr.id === 'front' || pr.id === 'skirtFront' ? 1 : -1;
         X = unroll(x);
         Y = Y0 - y;
         Z = s * zAt(X);

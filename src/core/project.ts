@@ -10,6 +10,8 @@ import { DEFAULT_SHIRT } from './shirt';
 import { DEFAULT_AGBADA } from './agbada';
 import { DEFAULT_SOKOTO } from './sokoto';
 import { DEFAULT_IRO_BUBA } from './iroBuba';
+import { DEFAULT_PARTS } from './parts';
+import { Outfit, outfitDesign } from './partsLibrary';
 import { GarmentDef, GarmentParams, GarmentType, resolveAutoParams } from './garment';
 import { garmentDef } from './garments';
 import { bounds, round } from './geometry';
@@ -22,7 +24,8 @@ export const PROJECT_FORMAT = 'scarcies-studio-project';
 // v3: free-form point and curve edits on alteration layers.
 // v4: more than one garment (template.garment names the block: kaftan, iro-buba, shirt, agbada, sokoto).
 // v5: an ensemble: `parts` holds garments worn under the main one, each with its own design.
-export const PROJECT_FORMAT_VERSION = 5;
+// v6: the "parts" garment (built from the garment parts library), and the blank canvas.
+export const PROJECT_FORMAT_VERSION = 6;
 export const APP_VERSION = '0.1.0';
 
 export interface Asset {
@@ -231,6 +234,16 @@ export const BUNDLED_TEMPLATES: Template[] = [
     ],
   },
   {
+    id: 'blank',
+    name: 'Blank canvas',
+    description: 'An empty cutting mat for a design of your own: snap on a body, neckline, sleeves, skirt and the rest from the parts library, then shape every line freehand.',
+    garmentType: 'parts',
+    garment: { ...DEFAULT_PARTS, body: 0, sleeve: 0, skirt: 0 },
+    fabric: { assetId: 'fabric:indigo-resist', repeatWidthMm: 240, rotationDeg: 0, offsetXMm: 0, offsetYMm: 0, direction: 'warp', presetId: 'soft-cotton' },
+    motifs: [],
+    trims: [],
+  },
+  {
     id: 'sokoto',
     name: 'Sokoto (trousers)',
     description: 'Loose ankle-length trousers gathered on a drawstring, worn under the agbada or with a buba.',
@@ -282,6 +295,71 @@ export function newProjectFromTemplate(t: Template, assets: Asset[], clientName 
         }
       : {}),
   };
+}
+
+/** A new project from an outfit in the parts library: a garment from parts, with what is worn with it. */
+export function newProjectFromOutfit(o: Outfit, assets: Asset[], clientName = 'New client'): Project {
+  const blank = BUNDLED_TEMPLATES.find((t) => t.id === 'blank')!;
+  let p = newProjectFromTemplate({ ...blank, id: `outfit:${o.id}`, name: o.name, garment: outfitDesign(DEFAULT_PARTS, o) }, assets, clientName);
+  for (const type of o.wearWith ?? []) p = addPart(p, type).project;
+  return p;
+}
+
+/**
+ * Keep trims on the edges that are still there after a change of parts: a
+ * neckline split for a collar (necklineL, necklineR) takes the trim of the
+ * whole neckline, and the other way round. Trims on edges that are gone are
+ * dropped.
+ */
+export function retargetTrims(trims: Trim[], pattern: Pattern): Trim[] {
+  const has = (pid: string, eid: string) => pattern.pieces.some((pc) => (pc.id === pid || pc.id.split('#')[0] === pid) && pc.edges.some((e) => e.id === eid));
+  const out: Trim[] = [];
+  const seen = new Set<string>();
+  const push = (t: Trim, edgeId: string, suffix = '') => {
+    const k = `${t.pieceId}|${edgeId}|${t.assetId}`;
+    if (seen.has(k)) return;
+    seen.add(k);
+    out.push({ ...t, id: t.id + suffix, edgeId });
+  };
+  for (const t of trims) {
+    if (has(t.pieceId, t.edgeId)) push(t, t.edgeId);
+    else if (t.edgeId === 'neckline' && has(t.pieceId, 'necklineL')) (push(t, 'necklineL', 'L'), push(t, 'necklineR', 'R'));
+    else if (/^neckline[LR]$/.test(t.edgeId) && has(t.pieceId, 'neckline')) push(t, 'neckline');
+  }
+  return out;
+}
+
+/** Lengths a block shares with the parts garment, carried over when a garment is switched to parts. */
+const SHARED_KEYS = ['length', 'chestEase', 'waistEase', 'hipEase', 'hemFlare', 'sideSlit', 'shoulderSlope', 'neckWidth', 'frontNeckDepth', 'backNeckDepth', 'sleeveLength', 'cuffWidth', 'sleeveEase', 'collarHeight', 'placketLength', 'placketWidth', 'buttons', 'wrapperWidth', 'wrapperLength', 'seamAllowance', 'hemAllowance', 'neckAllowance'];
+const PART_STYLE_FOR: Record<string, GarmentParams> = {
+  kaftan: { body: 1, sleeve: 1 },
+  'iro-buba': { body: 2, sleeve: 1, skirt: 4 },
+  shirt: { body: 2, sleeve: 1, collar: 1, placket: 1, cuff: 1, hemCurveFront: 40, hemCurveBack: 40 },
+  agbada: { body: 1, sleeve: 0, chestEase: 950, armholeDepth: 380, pockets: 1 },
+  sokoto: { body: 0, sleeve: 0, skirt: 0 },
+};
+
+/**
+ * The open garment as a garment from parts, so parts can be snapped onto it:
+ * the parts closest to the block, with the lengths they share. Alteration
+ * layers are merged in (the design carries over as the new block); free-form
+ * edits and trims on edges that no longer exist are dropped.
+ */
+export function convertToParts(p: Project): Project {
+  if (p.template.garment === 'parts') return p;
+  const design = designParams(p);
+  const garment: GarmentParams = { ...DEFAULT_PARTS, ...(PART_STYLE_FOR[p.template.garment] ?? {}) };
+  for (const k of SHARED_KEYS) if (Number.isFinite(design[k]) && design[k] > 0 && !(k in (PART_STYLE_FOR[p.template.garment] ?? {}))) garment[k] = design[k];
+  const out: Project = {
+    ...p,
+    template: { id: `${p.template.id}:parts`, name: `${p.template.name} (from parts)`, garment: 'parts', draftVersion: garmentDef('parts').draftVersion },
+    garment,
+    alterations: [],
+  };
+  const pattern = draftProject(out);
+  out.trims = retargetTrims(p.trims, pattern);
+  out.motifs = p.motifs.filter((m) => pattern.pieces.some((pc) => pc.id.split('#')[0] === m.pieceId.split('#')[0]));
+  return out;
 }
 
 /** The garment block this project drafts. */
@@ -340,7 +418,7 @@ export function writePartView(full: Project, index: number, view: Project): Proj
   const parts = [...(view.parts ?? full.parts ?? [])];
   const at = parts.findIndex((x) => x.id === part.id);
   if (at >= 0)
-    parts[at] = { ...parts[at], garment: view.garment, alterations: view.alterations, fabric: view.fabric, pieceFabrics: view.pieceFabrics, motifs: view.motifs, trims: view.trims };
+    parts[at] = { ...parts[at], garmentType: view.template.garment, garment: view.garment, alterations: view.alterations, fabric: view.fabric, pieceFabrics: view.pieceFabrics, motifs: view.motifs, trims: view.trims };
   return {
     ...view,
     template: full.template,
@@ -361,6 +439,7 @@ export const PART_CHOICES: { type: GarmentType; name: string }[] = [
   { type: 'shirt', name: 'Shirt' },
   { type: 'iro-buba', name: 'Iro and buba' },
   { type: 'agbada', name: 'Agbada' },
+  { type: 'parts', name: 'Garment from parts' },
 ];
 
 /**
