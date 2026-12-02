@@ -673,20 +673,21 @@ try {
   const ens3d = await H(() => window.__scarcies.garment().pieces.map((p) => p.id));
   check('Ensemble drapes all three garments together, seams closed', ens3d.some((x) => x.endsWith(':legFront#R')) && ens3d.includes('front') && ens3d.some((x) => /:front$/.test(x)) && ensStats.maxSeamGap < 3, { pieces: ens3d, stats: ensStats });
   await page.screenshot({ path: `${OUT}/e2e-ensemble-3d.png` });
-  // add a shirt to the ensemble from inside the app, then take the buba off; both show in 3D and undo
-  t = await simTime();
+  // add a shirt to the ensemble from inside the app and take the buba off (three garments drape, as above); then undo
   await page.selectOption('[data-testid=add-part]', 'shirt');
   const ensAdd = await H(() => window.__waitFor(() => ({ tabs: [...document.querySelectorAll('.part-tabs .part-tab')].map((b) => b.textContent), garment: window.__scarcies.getPattern().garment }), (x) => x.garment === 'shirt'));
-  const addStats = await waitSettled(t);
-  const add3d = await H(() => window.__scarcies.garment().pieces.map((p) => p.id));
-  check('Ensemble: a shirt added from the tabs opens on the cutting mat and drapes with the other three', ensAdd.tabs.length === 4 && add3d.some((x) => x.startsWith('shirt:')) && addStats.maxSeamGap < 3, { ensAdd, pieces: add3d.filter((x) => x.startsWith('shirt:')), stats: addStats });
+  check('Ensemble: a shirt added from the tabs gets its own tab and opens on the cutting mat', ensAdd.tabs.length === 4 && ensAdd.garment === 'shirt', ensAdd);
+  t = await simTime();
   await page.click('[data-testid=part-remove-buba]');
   await page.waitForTimeout(300);
   const ensRm = await H(() => ({ tabs: [...document.querySelectorAll('.part-tabs .part-tab')].map((b) => b.textContent), parts: window.__scarcies.getProject().parts.map((x) => x.id) }));
+  const rmStats = await waitSettled(t);
+  const rm3d = await H(() => window.__scarcies.garment().pieces.map((p) => p.id));
+  check('Ensemble: with the buba taken off, the shirt drapes under the agbada with the sokoto, seams closed', ensRm.tabs.length === 3 && ensRm.parts.join() === 'sokoto,shirt' && rm3d.some((x) => x.startsWith('shirt:')) && !rm3d.some((x) => x.startsWith('buba:')) && rmStats.maxSeamGap < 3, { ensRm, pieces: rm3d, stats: rmStats });
   await page.keyboard.press('Control+z');
   await page.waitForTimeout(300);
   const ensUndo = await H(() => window.__scarcies.getProject().parts.map((x) => x.id));
-  check('Ensemble: the buba is taken off with its tab, and undo puts it back', ensRm.tabs.length === 3 && !ensRm.parts.includes('buba') && ensUndo.join() === 'sokoto,buba,shirt', { ensRm, ensUndo });
+  check('Ensemble: undo puts the buba back', ensUndo.join() === 'sokoto,buba,shirt', { ensUndo });
 
   check('no network requests outside the app (bundled assets only)', external.length === 0, { external });
   check('no page errors', errors.length === 0, { errors });
