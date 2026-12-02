@@ -154,3 +154,30 @@ export function ellipseArc(c: Vec2, rx: number, ry: number, a0: number, a1: numb
 }
 
 export const round = (x: number, d = 1) => Math.round(x * 10 ** d) / 10 ** d;
+
+/** Cut a polyline into consecutive parts of the given arc lengths (the last part takes the rest). */
+export function splitAtLengths(pts: Vec2[], lengths: number[]): Vec2[][] {
+  const parts: Vec2[][] = [];
+  let cur: Vec2[] = [pts[0]];
+  let k = 0;
+  let left = lengths[0] ?? Infinity;
+  for (let i = 1; i < pts.length; i++) {
+    let a = pts[i - 1];
+    const b = pts[i];
+    let seg = dist(a, b);
+    while (k < lengths.length && seg >= left && left > 1e-9) {
+      const p = lerp(a, b, left / seg);
+      cur.push(p);
+      parts.push(cur);
+      cur = [p];
+      seg -= left;
+      a = p;
+      k++;
+      left = lengths[k] ?? Infinity;
+    }
+    left -= seg;
+    cur.push(b);
+  }
+  parts.push(cur);
+  return parts;
+}

@@ -442,6 +442,20 @@ try {
   });
   check('pattern edit applies within 150 ms while the solver runs in a worker', lat < 150, { ms: lat });
 
+  // React re-drafts after a scripted edit on its next render, which can take
+  // more than one frame on a busy machine: poll for the new value (up to 3 s).
+  await page.evaluate(() => {
+    window.__waitFor = (get, ok) =>
+      new Promise((resolve) => {
+        const t0 = performance.now();
+        const tick = () => {
+          const x = get();
+          if (ok(x) || performance.now() - t0 > 3000) resolve(x);
+          else requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+      });
+  });
   // --- second garment: iro and buba ---
   t = await simTime();
   await page.selectOption('select[aria-label="New from template"]', 'iro-buba');
@@ -474,9 +488,56 @@ try {
   // a Reshape on the blouse uses its own parameters (waist ease), not the kaftan's
   const wl = await H(() => {
     window.__scarcies.setProject((p) => ((p.garment.waistEase += 40), p));
-    return new Promise((r) => requestAnimationFrame(() => r(window.__scarcies.getPattern().dimensions.finishedWaist)));
+    return window.__waitFor(() => window.__scarcies.getPattern().dimensions.finishedWaist, (x) => Math.abs(x - 1040) < 0.5);
   });
   check('Iro and buba: waist ease changes the blouse waist', Math.abs(wl - (880 + 120 + 40)) < 0.5, { finishedWaist: wl });
+
+  // --- third garment: long-sleeve shirt ---
+  t = await simTime();
+  await page.selectOption('select[aria-label="New from template"]', 'shirt-classic');
+  await page.waitForTimeout(500);
+  const sh = await H(() => {
+    const p = window.__scarcies.getProject();
+    const pat = window.__scarcies.getPattern();
+    const labels = [...document.querySelectorAll('svg text')].map((t) => t.textContent ?? '');
+    return {
+      garment: p.template.garment,
+      pieces: pat.pieces.map((x) => x.id),
+      seams: document.querySelector('[data-testid=seam-check]')?.textContent ?? '',
+      matLabels: labels.filter((x) => /CUFF|COLLAR|PLACKET|SLEEVE/.test(x)),
+      marks: document.querySelectorAll('.piece-mark').length,
+    };
+  });
+  check(
+    'Shirt template: front, back, sleeves, cuffs, collar stand and placket are drafted, every seam matches, slash and button marks on the mat',
+    sh.garment === 'shirt' && sh.pieces.join() === 'front,back,sleeve#R,sleeve#L,cuff#R,cuff#L,collar,placket' && !/differs|no partner/.test(sh.seams) && sh.matLabels.includes('CUFF ×4') && sh.marks >= 8,
+    sh,
+  );
+  await page.screenshot({ path: `${OUT}/e2e-shirt-pattern.png` });
+  const shStats = await waitSettled(t);
+  const sh3d = await H(() => {
+    const g = window.__scarcies.garment();
+    const L = window.__scarcies.body().landmarks;
+    const P = g.positions;
+    const range = (id) => {
+      const w = g.pieces.find((p) => p.id === id);
+      let lo = Infinity, hi = -Infinity;
+      for (let i = w.start; i < w.start + w.count; i++) { lo = Math.min(lo, P[3 * i + 1]); hi = Math.max(hi, P[3 * i + 1]); }
+      return [lo, hi];
+    };
+    return { collar: range('collar'), cuffR: range('cuff#R'), hpsY: L.hpsY, waistY: L.waistY, pieces: g.pieces.map((p) => p.id) };
+  });
+  check(
+    'Shirt drapes: collar stands round the neck, cuffs at the wrists, placket left flat, seams closed',
+    sh3d.collar[0] > sh3d.hpsY - 80 && sh3d.collar[1] < sh3d.hpsY + 120 && sh3d.cuffR[1] < sh3d.waistY + 150 && !sh3d.pieces.includes('placket') && shStats.maxSeamGap < 4 && shStats.maxPenetration < 2,
+    { ...sh3d, stats: shStats },
+  );
+  await page.screenshot({ path: `${OUT}/e2e-shirt-3d.png` });
+  const cuffW = await H(() => {
+    window.__scarcies.setProject((p) => ((p.garment.cuffWidth += 20), p));
+    return window.__waitFor(() => window.__scarcies.getPattern().dimensions.cuffBand, (x) => Math.abs(x - 260) < 0.5);
+  });
+  check('Shirt: cuff round changes the cuff', Math.abs(cuffW - 260) < 0.5, { cuffBand: cuffW });
 
   check('no network requests outside the app (bundled assets only)', external.length === 0, { external });
   check('no page errors', errors.length === 0, { errors });

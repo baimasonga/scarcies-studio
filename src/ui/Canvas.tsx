@@ -105,19 +105,29 @@ export function CuttingMat(props: Props) {
   const [tape, setTape] = useState<{ a: Vec2; b: Vec2; label: string } | { edge: { pieceId: string; id: string; length: number; at: Vec2 } } | null>(null);
   const fitted = useRef(false);
 
-  const shown = pattern.pieces.filter((p) => p.id !== 'sleeve#L' && !hiddenPieces.has(basePieceId(p.id)));
+  const shown = pattern.pieces.filter((p) => !p.id.endsWith('#L') && !hiddenPieces.has(basePieceId(p.id)));
 
-  // layout: pieces side by side; frozen during a drag so the piece under the pointer does not jump
+  // layout: pieces side by side, small pieces (cuffs, collar, placket) stacked
+  // in one column after them with room for their labels; frozen during a drag
+  // so the piece under the pointer does not jump
   const computeLayout = () => {
+    const all = pattern.pieces.filter((p) => !p.id.endsWith('#L')).map((piece) => ({ piece, b: bounds(cuttingLoop(piece)) }));
+    const small = ({ b }: { b: ReturnType<typeof bounds> }) => Math.min(b.maxX - b.minX, b.maxY - b.minY) < 150;
     let x = 0;
-    return pattern.pieces
-      .filter((p) => p.id !== 'sleeve#L')
-      .map((piece) => {
-        const b = bounds(cuttingLoop(piece));
-        const off = v(x - b.minX, -b.minY);
-        x += b.maxX - b.minX + GAP;
-        return { piece, off, w: b.maxX - b.minX, h: b.maxY - b.minY };
-      });
+    const out = all.filter((a) => !small(a)).map(({ piece, b }) => {
+      const off = v(x - b.minX, -b.minY);
+      const l = { piece, off, w: b.maxX - b.minX, h: b.maxY - b.minY, right: x + b.maxX - b.minX, bottom: b.maxY - b.minY };
+      x += b.maxX - b.minX + GAP;
+      return l;
+    });
+    let y = 0;
+    const col = all.filter(small);
+    const colW = Math.max(0, ...col.map(({ b }) => b.maxX - b.minX));
+    for (const { piece, b } of col) {
+      out.push({ piece, off: v(x - b.minX, y - b.minY), w: b.maxX - b.minX, h: b.maxY - b.minY, right: x + colW, bottom: y + b.maxY - b.minY });
+      y += b.maxY - b.minY + Math.max(GAP, 250);
+    }
+    return out;
   };
   const liveLayout = useMemo(computeLayout, [pattern]);
   const frozen = useRef(liveLayout);
@@ -126,8 +136,8 @@ export function CuttingMat(props: Props) {
     .map((l) => ({ ...l, piece: pattern.pieces.find((p) => p.id === l.piece.id)! }))
     .filter((l) => l.piece && shown.some((s) => s.id === l.piece.id));
   const extent = useMemo(() => {
-    const w = liveLayout.reduce((s, l) => s + l.w + GAP, -GAP);
-    const h = Math.max(...liveLayout.map((l) => l.h));
+    const w = Math.max(...liveLayout.map((l) => l.right));
+    const h = Math.max(...liveLayout.map((l) => l.bottom));
     return { w, h };
   }, [liveLayout]);
 
@@ -226,7 +236,7 @@ export function CuttingMat(props: Props) {
   const handles = useMemo(() => garment.handles(pattern, design), [pattern, design, garment]);
 
   // ---------- free-form hit tests (screen tolerance in px) ----------
-  const offOf = (base: string) => layout.find((l) => basePieceId(l.piece.id) === base && l.piece.id !== 'sleeve#L')?.off;
+  const offOf = (base: string) => layout.find((l) => basePieceId(l.piece.id) === base && !l.piece.id.endsWith('#L'))?.off;
   const nodeAt = (c: Vec2) => {
     let best: { piece: string; node: ResolvedNode; d: number } | null = null;
     for (const [base, lists] of Object.entries(props.nodes)) {
@@ -460,7 +470,7 @@ export function CuttingMat(props: Props) {
   const selectedMotif = selection.kind === 'motif' ? selection.id : null;
 
   // ---------- free-form overlay (Direct Select and Seam Pen) ----------
-  const shownPiece = (base: string) => layout.find((l) => basePieceId(l.piece.id) === base && l.piece.id !== 'sleeve#L');
+  const shownPiece = (base: string) => layout.find((l) => basePieceId(l.piece.id) === base && !l.piece.id.endsWith('#L'));
   const edgeName = (id: string) => EDGE_NAMES[id] ?? id;
   const hoverEdge = useMemo(() => (tool === 'point' || tool === 'pen') && hover && !drag ? edgeHit(hover.content) : null,
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -594,8 +604,19 @@ export function CuttingMat(props: Props) {
                   return <path key={i} d={pathD([p, add(p, scale(out, e.allowance))], false)} stroke="#c1121f" strokeWidth={px(2.4)} />;
                 })}
                 <line x1={piece.grainline[0].x} y1={piece.grainline[0].y} x2={piece.grainline[1].x} y2={piece.grainline[1].y} stroke="#1b1b1b" strokeWidth={px(1.8)} markerEnd="url(#grain-arrow)" markerStart="url(#grain-arrow)" />
+                {(piece.marks ?? []).map((mk, k) =>
+                  mk.kind === 'slash' ? (
+                    <polyline key={`mk${k}`} className="piece-mark" points={mk.pts.map((q) => `${q.x},${q.y}`).join(' ')} fill="none" stroke="#1b1b1b" strokeWidth={px(1.4)} strokeDasharray={`${px(8)} ${px(3)} ${px(2)} ${px(3)}`}>
+                      {mk.label && <title>{mk.label}</title>}
+                    </polyline>
+                  ) : (
+                    <circle key={`mk${k}`} className="piece-mark" cx={mk.pts[0].x} cy={mk.pts[0].y} r={4} fill="none" stroke="#1b1b1b" strokeWidth={px(1.2)}>
+                      {mk.label && <title>{mk.label}</title>}
+                    </circle>
+                  ),
+                )}
                 <text x={piece.labelAt.x} y={piece.labelAt.y - 40} textAnchor="middle" className="piece-label" style={{ fontSize: Math.max(36, px(15)), strokeWidth: px(4) }}>
-                  {piece.id.startsWith('sleeve') ? 'SLEEVE ×2' : piece.name.toUpperCase()}
+                  {piece.id.endsWith('#R') ? `${piece.name.replace(/ \(.*\)$/, '').toUpperCase()} ×${pattern.pieces.filter((x) => basePieceId(x.id) === basePieceId(piece.id)).reduce((n, x) => n + x.cutQuantity, 0)}` : piece.name.toUpperCase()}
                 </text>
                 <text x={bb.minX + w / 2} y={bb.maxY + px(22)} textAnchor="middle" className="piece-dim" style={{ fontSize: px(12) }}>
                   {fmt(w)} × {fmt(h)} cut size

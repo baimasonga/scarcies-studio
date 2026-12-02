@@ -58,6 +58,9 @@ export function techSheet({ project, pattern, swatchJpeg, date }: TechSheetInput
   const ops: Op[] = [];
   const unit = project.client.unit;
   const D = pattern.dimensions;
+  const P = designParams(project);
+  // only the kaftan flares at the hem
+  const flare = P.hemFlare ?? 0;
   ops.push({ t: 'path', pts: rect(8, 8, W - 16, H - 16), closed: true, width: 0.3, stroke: '#1b1b1b' });
   ops.push({ t: 'text', x: 12, y: 17, size: 6, bold: true, text: `${project.name}: technical sheet` });
   ops.push({ t: 'text', x: 12, y: 23, size: 3.2, text: `Template: ${project.template.name}   Client: ${project.client.name}   ${projectGarment(project).name} draft v${pattern.draftVersion}   ${date}` });
@@ -73,7 +76,7 @@ export function techSheet({ project, pattern, swatchJpeg, date }: TechSheetInput
     if (D.sideSlit > 0) {
       const y = D.length - D.sideSlit;
       for (const side of [1, -1]) {
-        const xw = (D.panelWidth / 2 + designParams(project).hemFlare * ((y - (D.armholeDepth + designParams(project).shoulderSlope)) / (D.length - D.armholeDepth - designParams(project).shoulderSlope))) * side;
+        const xw = (D.panelWidth / 2 + flare * ((y - (D.armholeDepth + designParams(project).shoulderSlope)) / (D.length - D.armholeDepth - designParams(project).shoulderSlope))) * side;
         ops.push({ t: 'path', pts: [tr(v(xw - side * 4, y)), tr(v(xw + side * 2, y))], width: 0.3, stroke: '#c1121f' });
       }
     }
@@ -86,12 +89,12 @@ export function techSheet({ project, pattern, swatchJpeg, date }: TechSheetInput
     ops.push({ t: 'text', x: ox, y: oy - 6, size: 3.6, bold: true, anchor: 'middle', text: title });
     const hw = D.panelWidth / 2;
     if (which === 'front') {
-      ops.push(...dimLine(tr(v(-hw - designParams(project).hemFlare, 0)), tr(v(-hw - designParams(project).hemFlare, D.length)), `Length ${fmt(D.length, unit)}`, v(-14, 0)));
+      ops.push(...dimLine(tr(v(-hw - flare, 0)), tr(v(-hw - flare, D.length)), `Length ${fmt(D.length, unit)}`, v(-14, 0)));
       ops.push(...dimLine(tr(v(-hw, designParams(project).shoulderSlope + D.armholeDepth)), tr(v(hw, designParams(project).shoulderSlope + D.armholeDepth)), `1/2 chest ${fmt(D.panelWidth, unit)}`, v(0, 0)));
-      ops.push(...dimLine(tr(v(-hw - designParams(project).hemFlare, D.length)), tr(v(hw + designParams(project).hemFlare, D.length)), `Hem (per panel) ${fmt(D.hemWidthPerPanel, unit)}`, v(0, 6)));
+      ops.push(...dimLine(tr(v(-hw - flare, D.length)), tr(v(hw + flare, D.length)), `Hem (per panel) ${fmt(D.hemWidthPerPanel, unit)}`, v(0, 6)));
       ops.push(...dimLine(tr(v(hw, designParams(project).shoulderSlope)), tr(v(hw + D.sleevePieceLength, designParams(project).shoulderSlope + D.sleevePieceLength * 0.08)), `Sleeve ${fmt(D.sleevePieceLength, unit)}`, v(0, -5)));
     } else {
-      ops.push(...dimLine(tr(v(hw + designParams(project).hemFlare, D.length - D.sideSlit)), tr(v(hw + designParams(project).hemFlare, D.length)), `Slit ${fmt(D.sideSlit, unit)}`, v(10, 0)));
+      ops.push(...dimLine(tr(v(hw + flare, D.length - D.sideSlit)), tr(v(hw + flare, D.length)), `Slit ${fmt(D.sideSlit, unit)}`, v(10, 0)));
     }
   };
   drawFlat('front', 70, 40, 'FRONT (flat)');
@@ -126,17 +129,11 @@ export function techSheet({ project, pattern, swatchJpeg, date }: TechSheetInput
   ops.push({ t: 'text', x: sx, y, size: 2.6, text: `Chest ease ${fmt(designParams(project).chestEase, unit)} -> finished ${fmt(D.finishedChest, unit)}` });
 
   const notes = [
-    `Seam allowance ${designParams(project).seamAllowance} mm; hem ${designParams(project).hemAllowance} mm; neckline ${designParams(project).neckAllowance} mm (faced).`,
-    'Join front to back at shoulders, right sides together. Press seams open.',
-    'Set sleeves flat into the straight armholes, matching single notch to front, double to back, top notch to shoulder seam.',
-    D.sideSlit > 0
-      ? `Sew side and underarm seams in one pass, stopping ${fmt(D.sideSlit, unit)} above the hem for the slits; finish slit edges.`
-      : 'Sew side and underarm seams in one pass.',
-    'Face the neckline; if the head opening is tight, add a centre-front placket (not drafted in v1).',
+    `Seam allowance ${P.seamAllowance} mm; hem ${P.hemAllowance} mm; neckline ${P.neckAllowance} mm${project.template.garment === 'shirt' ? '' : ' (faced)'}.`,
+    ...constructionNotes(project, pattern),
     ...project.trims.map((t) => `Trim: ${project.assets[t.assetId]?.name ?? t.assetId}, ${t.widthMm} mm, along ${t.pieceId} ${t.edgeId}.`),
     ...Object.entries(project.pieceFabrics ?? {}).map(([pid, f]) => `Contrast fabric on ${pid}: ${project.assets[f.assetId]?.name ?? f.assetId}, repeat width ${fmt(f.repeatWidthMm, unit)}.`),
     ...project.motifs.filter((m) => !m.hidden).map((m) => `Motif: ${project.assets[m.assetId]?.name ?? m.assetId}, ${m.widthMm} mm wide, centre ${m.x} mm from CF, ${m.y} mm below HPS on ${m.pieceId}.`),
-    'Hem sleeves and body with a double-turned hem.',
   ];
   let ny = 40 + (D.length + 40) * k + 16;
   ops.push({ t: 'text', x: 12, y: ny, size: 3.4, bold: true, text: 'Construction notes' });
@@ -148,6 +145,45 @@ export function techSheet({ project, pattern, swatchJpeg, date }: TechSheetInput
     }
   });
   return { widthMm: W, heightMm: H, ops };
+}
+
+/** Sewing order for each block, in the tailor's words. */
+function constructionNotes(project: Project, pattern: Pattern): string[] {
+  const D = pattern.dimensions;
+  const P = designParams(project);
+  const unit = project.client.unit;
+  const slit = (D.sideSlit ?? 0) > 0;
+  const sides = slit ? `Sew side and underarm seams in one pass, stopping ${fmt(D.sideSlit, unit)} above the hem for the slits; finish slit edges.` : 'Sew side and underarm seams in one pass.';
+  switch (project.template.garment) {
+    case 'shirt':
+      return [
+        `Cut the centre-front slash ${fmt(D.placketLength, unit)} down. Sew a placket strip to each side, fold it in half to the inside and topstitch; lap right over left (left over right for a woman's shirt).`,
+        'Join front to back at the shoulders.',
+        'Set the sleeves into the armholes, easing the sleeve head: single notch to the front, double to the back, top notch to the shoulder seam.',
+        sides,
+        `Cut and bind the sleeve placket slash. Fold the pleats at the sleeve end toward the placket so the sleeve end fits the cuff (${fmt(P.cuffPleats, unit)} taken up).`,
+        `Interface one of each cuff pair. Sew the cuffs (${fmt(D.cuffBand, unit)} round, ${fmt(D.cuffDepth, unit)} deep), with the ${fmt(P.overlap, unit)} button overlap at the back of the wrist.`,
+        `Interface one collar stand. Sew the stand to the neckline matching its notches to the shoulder seams and centre back (${fmt(D.collarLength, unit)} round), then close the inner stand over the seam.`,
+        `Buttonholes: ${Math.round(P.buttons)} on the placket, one on the collar stand, one on each cuff.`,
+        'Hem the body with a double-turned hem.',
+      ];
+    case 'iro-buba':
+      return [
+        'Blouse: join front to back at the shoulders. Face the neckline.',
+        'Set the sleeves into the armholes, easing the sleeve head: single notch to the front, double to the back, top notch to the shoulder seam.',
+        sides,
+        'Hem the sleeves and the blouse with a double-turned hem.',
+        `Wrapper: hem all four edges. It is worn wrapped once round and tied or tucked at the waist (${fmt(D.wrapperWidth, unit)} by ${fmt(D.wrapperLength, unit)}).`,
+      ];
+    default:
+      return [
+        'Join front to back at shoulders, right sides together. Press seams open.',
+        'Set sleeves flat into the straight armholes, matching single notch to front, double to back, top notch to shoulder seam.',
+        sides,
+        'Face the neckline; if the head opening is tight, add a centre-front placket (not drafted in v1).',
+        'Hem sleeves and body with a double-turned hem.',
+      ];
+  }
 }
 
 function wrap(text: string, max: number): string[] {

@@ -90,7 +90,7 @@ export function autoBubaArmhole(m: Measurements, p: IroBubaParams) {
   return Math.max(150, (m.chest + p.chestEase) / 8 + 60);
 }
 
-function cubic(p0: Vec2, p1: Vec2, p2: Vec2, p3: Vec2, steps = 16): Vec2[] {
+export function cubic(p0: Vec2, p1: Vec2, p2: Vec2, p3: Vec2, steps = 16): Vec2[] {
   const out: Vec2[] = [];
   for (let i = 0; i <= steps; i++) {
     const t = i / steps;
@@ -102,7 +102,7 @@ function cubic(p0: Vec2, p1: Vec2, p2: Vec2, p3: Vec2, steps = 16): Vec2[] {
 }
 
 /** Smooth curve through the points (Catmull-Rom), sampled `per` times per span. */
-function smoothThrough(pts: Vec2[], per = 6): Vec2[] {
+export function smoothThrough(pts: Vec2[], per = 6): Vec2[] {
   if (pts.length < 3) return pts;
   const out: Vec2[] = [pts[0]];
   for (let i = 0; i < pts.length - 1; i++) {
@@ -117,7 +117,7 @@ function smoothThrough(pts: Vec2[], per = 6): Vec2[] {
   return out;
 }
 
-const mirrorX = (pts: Vec2[]) => pts.map((p) => v(-p.x, p.y)).reverse();
+export const mirrorX = (pts: Vec2[]) => pts.map((p) => v(-p.x, p.y)).reverse();
 
 export function draftIroBuba(m: Measurements, params: GarmentParams): Pattern {
   const p = { ...DEFAULT_IRO_BUBA, ...params } as IroBubaParams;
@@ -371,5 +371,6 @@ export const IRO_BUBA: GarmentDef = {
   draft: draftIroBuba,
   handles: bubaHandles,
   warpZone: bubaWarp,
+  autoValues: (m, p) => ({ armholeDepth: autoBubaArmhole(m, { ...DEFAULT_IRO_BUBA, ...p } as IroBubaParams) }),
 };
 

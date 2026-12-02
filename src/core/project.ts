@@ -6,8 +6,9 @@
 
 import { Measurements, DEFAULT_MEASUREMENTS, Unit } from './measurements';
 import { DEFAULT_KAFTAN } from './kaftan';
+import { DEFAULT_SHIRT } from './shirt';
 import { DEFAULT_IRO_BUBA } from './iroBuba';
-import { GarmentDef, GarmentParams, GarmentType } from './garment';
+import { GarmentDef, GarmentParams, GarmentType, resolveAutoParams } from './garment';
 import { garmentDef } from './garments';
 import { bounds, round } from './geometry';
 import { Pattern, sewingLoop } from './pattern';
@@ -17,7 +18,7 @@ import { applyShapes } from './shape';
 export const PROJECT_FORMAT = 'scarcies-studio-project';
 // v2 (canvas UI): alteration layers, per-piece fabric fill, named fittings, hidden motifs.
 // v3: free-form point and curve edits on alteration layers.
-// v4: more than one garment (template.garment names the block: kaftan, iro-buba).
+// v4: more than one garment (template.garment names the block: kaftan, iro-buba, shirt).
 export const PROJECT_FORMAT_VERSION = 4;
 export const APP_VERSION = '0.1.0';
 
@@ -159,6 +160,16 @@ export const BUNDLED_TEMPLATES: Template[] = [
     motifs: [],
     trims: [{ id: 't1', assetId: 'trim:gold-braid', pieceId: 'front', edgeId: 'neckline', widthMm: 20 }],
   },
+  {
+    id: 'shirt-classic',
+    name: 'Long-sleeve shirt',
+    description: 'Hip-length shirt with a stand collar, a buttoned half placket, long sleeves with buttoned cuffs, and side slits.',
+    garmentType: 'shirt',
+    garment: { ...DEFAULT_SHIRT },
+    fabric: { assetId: 'fabric:indigo-resist', repeatWidthMm: 220, rotationDeg: 0, offsetXMm: 0, offsetYMm: 0, direction: 'warp', presetId: 'linen' },
+    motifs: [],
+    trims: [{ id: 't1', assetId: 'trim:gold-braid', pieceId: 'collar', edgeId: 'top', widthMm: 12 }],
+  },
 ];
 
 /** A client variation copies the template, so the template is never modified. */
@@ -195,7 +206,8 @@ export function projectGarment(p: Project): GarmentDef {
 
 /** The design actually drafted: block plus visible alteration layers. */
 export function designParams(p: Project): GarmentParams {
-  return effectiveGarment(p.garment, p.alterations, projectGarment(p).params);
+  const def = projectGarment(p);
+  return effectiveGarment(resolveAutoParams(def, p.client.measurements, p.garment, p.alterations), p.alterations, def.params);
 }
 
 export function draftProject(p: Project): Pattern {

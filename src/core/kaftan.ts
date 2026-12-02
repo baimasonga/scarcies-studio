@@ -224,8 +224,9 @@ export function printablePieces(p: Pattern): PatternPiece[] {
     const base = piece.id.split('#')[0];
     if (seen.has(base)) continue;
     seen.add(base);
-    const count = p.pieces.filter((x) => x.id.split('#')[0] === base).length;
-    out.push({ ...piece, id: base, name: count > 1 ? piece.name.replace(/ \(.*\)$/, '') : piece.name, cutQuantity: count });
+    const group = p.pieces.filter((x) => x.id.split('#')[0] === base);
+    const count = group.reduce((n, x) => n + x.cutQuantity, 0);
+    out.push({ ...piece, id: base, name: group.length > 1 ? piece.name.replace(/ \(.*\)$/, '') : piece.name, cutQuantity: count });
   }
   return out;
 }

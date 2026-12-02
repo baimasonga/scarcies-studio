@@ -67,6 +67,9 @@ export function initialPlacement(pattern: Pattern, mesh: ClothMesh, body: BodyMo
   const topHalf = pattern.dimensions.sleeveHalfWidth ?? AH;
   const sleeveLen = pattern.dimensions.sleevePieceLength;
   const cuffHalf = pattern.dimensions.cuff / 2;
+  const cuffBand = pattern.dimensions.cuffBand ?? 0;
+  const collarH = pattern.dimensions.collarHeight ?? 0;
+  const collarHalf = (pattern.dimensions.collarLength ?? 0) / 2;
   // Front and back start on a smooth curved sheet: a bell curve with the same
   // curvature at the centre as a circle of radius Rw, levelling off 30 mm from
   // the body's centre plane. Pattern x is laid out as arc length along that
@@ -121,6 +124,26 @@ export function initialPlacement(pattern: Pattern, mesh: ClothMesh, body: BodyMo
         Z = s * zAt(X);
       } else if (pr.id === 'wrapper') {
         [X, Y, Z] = wrap(x + wrapW / 2, y);
+      } else if (pr.id === 'collar') {
+        // a ring round the neck at its rest length, centre front (right end) at the front
+        const th = (2 * Math.PI * (collarHalf - x)) / (2 * collarHalf);
+        const R = collarHalf / Math.PI + 10;
+        X = R * Math.sin(th);
+        Y = Y0 + collarH - y;
+        Z = R * Math.cos(th) + 10;
+      } else if (pr.id.startsWith('cuff#')) {
+        // a closed ring round the arm, just beyond the sleeve end
+        const right = pr.id.endsWith('#R');
+        const J = right ? L.armJointR : L.armJointL;
+        const d = right ? L.armDirR : L.armDirL;
+        const upv = [(right ? 1 : -1) * -d[1], Math.abs(d[0]), 0];
+        const t0 = (unroll(panelHalf) - Math.abs(J[0])) / Math.abs(d[0]);
+        const along = t0 + sleeveLen + y;
+        const rho = cuffBand / (2 * Math.PI);
+        const phi = (2 * Math.PI * x) / cuffBand;
+        X = J[0] + d[0] * along + rho * Math.cos(phi) * upv[0];
+        Y = J[1] + d[1] * along + rho * Math.cos(phi) * upv[1];
+        Z = J[2] - rho * Math.sin(phi);
       } else {
         const right = pr.id.endsWith('#R');
         const J = right ? L.armJointR : L.armJointL;
