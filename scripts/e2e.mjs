@@ -611,6 +611,23 @@ try {
   await page.waitForTimeout(1500);
   await page.screenshot({ path: `${OUT}/e2e-embroidery-trims.png` });
 
+  // --- workshop blocks: save the agbada (with a shorter-hem alteration) and start a new project from it ---
+  await H(() => window.__scarcies.setProject((p) => ((p.alterations = [...p.alterations, { id: 'e2e-short', name: 'Shorter', visible: true, tool: 'manual', deltas: { length: -100 } }]), p)));
+  await page.waitForTimeout(300);
+  const blkBefore = await H(() => ({ length: window.__scarcies.getPattern().dimensions.length }));
+  await page.click('[data-testid=layer-block]');
+  await page.click('[data-testid=save-as-block]');
+  await page.fill('[data-testid=block-name]', 'House agbada, short');
+  await page.click('[data-testid=block-save]');
+  const blkStored = await H(() => JSON.parse(localStorage.getItem('scarcies-studio.blocks.v1') ?? '{}').blocks?.map((b) => b.name) ?? []);
+  const blkOption = await page.locator('select[aria-label="New from template"] option', { hasText: 'House agbada, short' }).getAttribute('value');
+  await page.selectOption('select[aria-label="New from template"]', blkOption);
+  await page.waitForTimeout(500);
+  const blkAfter = await H(() => { const p = window.__scarcies.getProject(); return { template: p.template.id, garment: p.template.garment, alterations: p.alterations.length, trims: p.trims.length, length: window.__scarcies.getPattern().dimensions.length }; });
+  check('Workshop blocks: a design saved as a block is kept on this computer and starts a new project with the same cut', blkStored.includes('House agbada, short') && blkAfter.template.startsWith('block:') && blkAfter.garment === 'agbada' && blkAfter.alterations === 0 && blkAfter.trims === 0 && Math.abs(blkAfter.length - blkBefore.length) < 0.01, { blkStored, blkBefore, blkAfter });
+  await page.click('[data-testid=layer-block]');
+  await page.screenshot({ path: `${OUT}/e2e-workshop-block.png` });
+
   // --- ensemble: agbada over buba over sokoto ---
   t = await simTime();
   await page.selectOption('select[aria-label="New from template"]', 'agbada-ensemble');

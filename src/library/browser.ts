@@ -4,6 +4,7 @@ import type { Asset } from '../core/project';
 import { colorKey, libraryColourway, EMPTY_USER_LIBRARY, USER_LIBRARY_FORMAT } from './index';
 import { gradientMap, extractPalette } from './recolour';
 import { Palette, UserLibrary } from './types';
+import { BlockLibrary, BLOCKS_FORMAT, serializeBlocks } from '../core/blocks';
 
 function loadImg(src: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
@@ -96,5 +97,29 @@ export function storeUserLibrary(lib: UserLibrary): string | null {
     return null;
   } catch (e) {
     return `Your library could not be saved on this computer (${(e as Error).name}). Remove some large photos, or export the library to a file.`;
+  }
+}
+
+// ---------- workshop blocks storage ----------
+
+const BLOCKS_KEY = 'scarcies-studio.blocks.v1';
+
+export function loadBlocks(): BlockLibrary {
+  try {
+    const raw = JSON.parse(localStorage.getItem(BLOCKS_KEY) ?? 'null');
+    if (raw && raw.format === BLOCKS_FORMAT && Array.isArray(raw.blocks)) return { version: 1, blocks: raw.blocks };
+  } catch {
+    /* unreadable: start empty */
+  }
+  return { version: 1, blocks: [] };
+}
+
+/** Returns an error message if the blocks could not be stored. */
+export function storeBlocks(lib: BlockLibrary): string | null {
+  try {
+    localStorage.setItem(BLOCKS_KEY, serializeBlocks(lib));
+    return null;
+  } catch (e) {
+    return `Your workshop blocks could not be saved on this computer (${(e as Error).name}). Export them to a file.`;
   }
 }
