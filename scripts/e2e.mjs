@@ -735,7 +735,6 @@ try {
   await page.waitForTimeout(400);
   const blank = await H(() => ({ empty: !!document.querySelector('[data-testid=empty-mat]'), pieces: window.__scarcies.getPattern().pieces.length }));
   check('Parts: the blank canvas opens with no pieces and offers starting parts', blank.empty && blank.pieces === 0, blank);
-  t = await simTime();
   await page.click('[data-testid=start-dress]');
   await page.click('[data-testid=open-parts]');
   await page.click('[data-testid=part-neck-sweetheart]');
@@ -743,7 +742,9 @@ try {
   await page.click('button[aria-label="Close parts"]');
   const dress = await H(() => window.__waitFor(() => window.__scarcies.getPattern().pieces.map((p) => p.id), (x) => x.includes('sleeve#R')));
   const dressSeams = await H(() => document.querySelector('[data-testid=seam-check]').textContent);
-  const dressStats = await waitSettled(t);
+  // the empty mat's simulation never settles (nothing to sew), so wait for the dress's own drape to settle
+  await page.waitForTimeout(1500);
+  const dressStats = await waitSettled();
   check('Parts: bodice, skirt, sweetheart neck and puff sleeves snapped on from the blank canvas, seams match and it drapes', dress.includes('skirtFront') && dress.includes('front') && /seams match/.test(dressSeams) && dressStats.maxSeamGap < 6, { dress, dressSeams, stats: dressStats });
   await page.screenshot({ path: `${OUT}/parts-dress.png` });
   await page.selectOption('select[aria-label="New from template"]', 'outfit:senator');
