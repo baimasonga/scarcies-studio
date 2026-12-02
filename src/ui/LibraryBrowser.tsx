@@ -4,28 +4,31 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type { Asset } from '../core/project';
 import {
-  Material, MotifDesign, Palette, PrintDesign, UserLibrary, LibraryItem, Region,
-  libraryItems, searchLibrary, printAsset, motifAsset, findPalette, allPrints, renderPrint, renderMotif, svgDataUrl,
+  Material, MotifDesign, Palette, PrintDesign, UserLibrary, LibraryItem, Region, EmbroideryDesign, TrimDesign,
+  libraryItems, searchLibrary, printAsset, motifAsset, embroideryAsset, trimAsset, findPalette, allPrints, renderPrint, renderMotif, renderEmbroidery, renderTrim, svgDataUrl,
   serializeUserLibrary, mergeUserLibrary, newUserPalette, isHexColor,
 } from '../library';
 import { paletteFromImage, shrinkImage } from '../library/browser';
 import { presetById } from '../sim/solver';
 import { openImageFile, openText, saveBytes } from '../platform';
 
-export type LibTab = 'material' | 'print' | 'motif' | 'palette';
+export type LibTab = 'material' | 'print' | 'motif' | 'embroidery' | 'trim' | 'palette';
 
-const TAB_NAMES: Record<LibTab, string> = { material: 'Fabrics', print: 'Prints', motif: 'Motifs', palette: 'Colours' };
+const TAB_NAMES: Record<LibTab, string> = { material: 'Fabrics', print: 'Prints', motif: 'Motifs', embroidery: 'Embroidery', trim: 'Trims', palette: 'Colours' };
+const PLACEMENT_NAMES: Record<EmbroideryDesign['placement'][number], string> = { neck: 'below the neckline', chest: 'chest', pocket: 'pocket', back: 'back', sleeve: 'sleeve or cuff', hem: 'above the hem' };
 const REGIONS: Region[] = ['West Africa', 'Central Africa', 'East Africa', 'Southern Africa', 'North Africa', 'Pan-African'];
 const LIBRARY_FILTER = { name: 'Scarcies Studio library', extensions: ['scarcies-library'] };
 
 const thumbCache = new Map<string, string>();
-function thumb(kind: 'print' | 'motif', d: PrintDesign | MotifDesign, pal: Palette | undefined): string {
-  if (d.dataUrl) return d.dataUrl;
+function thumb(kind: 'print' | 'motif' | 'embroidery' | 'trim', d: PrintDesign | MotifDesign | TrimDesign, pal: Palette | undefined): string {
+  if ('dataUrl' in d && d.dataUrl) return d.dataUrl;
   const key = `${kind}|${d.id}|${pal?.id}|${pal?.colors.join()}`;
   let url = thumbCache.get(key);
   if (!url) {
     const colors = (pal ?? findPalette(d.defaultPalette))?.colors ?? ['#eee', '#333'];
-    url = svgDataUrl((kind === 'print' ? renderPrint(d as PrintDesign, colors) : renderMotif(d as MotifDesign, colors)).svg);
+    const tile =
+      kind === 'print' ? renderPrint(d as PrintDesign, colors) : kind === 'embroidery' ? renderEmbroidery(d as EmbroideryDesign, colors) : kind === 'trim' ? renderTrim(d as TrimDesign, colors) : renderMotif(d as MotifDesign, colors);
+    url = svgDataUrl(tile.svg);
     thumbCache.set(key, url);
   }
   return url;
@@ -40,6 +43,12 @@ export interface LibraryBrowserProps {
   onMainFabric(asset: Asset, material?: Material): void;
   onFillWith(asset: Asset): void;
   onStampWith(asset: Asset, widthMm: number): void;
+  /** embroidery: place it straight away below the front neckline or on the pocket mark */
+  onPlaceEmbroidery(asset: Asset, widthMm: number, where: 'neck' | 'pocket'): void;
+  /** trims: the trim the Trims list in the fabric inspector puts on edges */
+  onUseTrim(asset: Asset, widthMm: number): void;
+  /** where 'neck' and 'pocket' placement can go on the open garment */
+  canPlace: { neck: boolean; pocket: boolean };
   onUsePalette(p: Palette): void;
   onNotice(text: string, kind?: 'info' | 'warn' | 'error'): void;
 }
@@ -147,6 +156,8 @@ export function LibraryBrowser(p: LibraryBrowserProps) {
     const on = sel && key(sel) === k;
     let swatch: JSX.Element;
     if (x.kind === 'palette') swatch = <span className="lib-pal">{x.item.colors.map((c, i) => <i key={i} style={{ background: c }} />)}</span>;
+    else if (x.kind === 'embroidery') swatch = <span className="lib-thumb motif" style={{ backgroundImage: `url("${thumb('embroidery', x.item, preview)}")`, backgroundColor: (preview ?? findPalette(x.item.defaultPalette))?.colors[0] }} />;
+    else if (x.kind === 'trim') swatch = <span className="lib-thumb trim" style={{ backgroundImage: `url("${thumb('trim', x.item, preview)}")` }} />;
     else if (x.kind === 'motif') swatch = <span className="lib-thumb motif" style={{ backgroundImage: `url("${thumb('motif', x.item, preview)}")`, backgroundColor: (preview ?? findPalette(x.item.defaultPalette))?.colors[0] }} />;
     else {
       const d = x.kind === 'print' ? x.item : printFor(x.item);
@@ -166,11 +177,14 @@ export function LibraryBrowser(p: LibraryBrowserProps) {
     if (x.kind === 'print') return printAsset(x.item, x.item.dataUrl ? undefined : preview);
     if (x.kind === 'material') return printAsset(printFor(x.item), preview, x.item.id);
     if (x.kind === 'motif') return motifAsset(x.item, x.item.dataUrl ? undefined : preview);
+    if (x.kind === 'embroidery') return embroideryAsset(x.item, preview);
+    if (x.kind === 'trim') return trimAsset(x.item, preview);
     return null;
   };
   const primary = (x: LibraryItem) => {
     if (x.kind === 'palette') return p.onUsePalette(x.item);
-    if (x.kind === 'motif') return p.onStampWith(assetFor(x)!, x.item.widthMm);
+    if (x.kind === 'motif' || x.kind === 'embroidery') return p.onStampWith(assetFor(x)!, x.item.widthMm);
+    if (x.kind === 'trim') return p.onUseTrim(assetFor(x)!, x.item.widthMm);
     return p.onFillWith(assetFor(x)!);
   };
 
@@ -203,6 +217,48 @@ export function LibraryBrowser(p: LibraryBrowserProps) {
             {userBadge}
           </div>
           <p className="tags">{pal.tags.map((t) => <span key={t}>{t}</span>)}</p>
+        </>
+      );
+    }
+    if (x.kind === 'embroidery') {
+      const e = x.item;
+      const where = (['neck', 'pocket'] as const).filter((w) => e.placement.includes(w) && p.canPlace[w]);
+      return (
+        <>
+          <h2>{e.name}</h2>
+          <p className="sub">{e.region} · suggested width {p.fmt(e.widthMm)}</p>
+          <div className="lib-big motif" style={{ backgroundImage: `url("${thumb('embroidery', e, preview)}")`, backgroundColor: (preview ?? findPalette(e.defaultPalette))?.colors[0] }} />
+          <dl className="lib-facts">
+            <dt>Stitches</dt><dd>{e.stitch}</dd>
+            <dt>Goes on</dt><dd>{e.placement.map((w) => PLACEMENT_NAMES[w]).join(', ')}</dd>
+            <dt>Threads</dt><dd>{(preview ?? findPalette(e.defaultPalette))?.colors.slice(1).length} colours from the palette; the first colour is the cloth</dd>
+          </dl>
+          <p>{e.note}</p>
+          <div className="row">
+            {where.map((w) => (
+              <button key={w} className="primary" onClick={() => p.onPlaceEmbroidery(assetFor(x)!, e.widthMm, w)} data-testid={`lib-place-${w}`}>
+                {w === 'neck' ? 'Place below the front neckline' : 'Place on the pocket'}
+              </button>
+            ))}
+            <button className={where.length ? '' : 'primary'} onClick={() => p.onStampWith(assetFor(x)!, e.widthMm)} data-testid="lib-stamp">Stamp it on a piece</button>
+          </div>
+          <p className="tags">{e.tags.map((t) => <span key={t}>{t}</span>)}</p>
+        </>
+      );
+    }
+    if (x.kind === 'trim') {
+      const t = x.item;
+      return (
+        <>
+          <h2>{t.name}</h2>
+          <p className="sub">{t.family} · {t.region} · usual width {p.fmt(t.widthMm)}</p>
+          <div className="lib-big trim" style={{ backgroundImage: `url("${thumb('trim', t, preview)}")` }} />
+          <p>{t.note}</p>
+          <p className="sub">The top of the strip sits on the edge of the garment. The tech sheet lists the length to buy.</p>
+          <div className="row">
+            <button className="primary" onClick={() => p.onUseTrim(assetFor(x)!, t.widthMm)} data-testid="lib-use-trim">Use this trim</button>
+          </div>
+          <p className="tags">{t.tags.map((g) => <span key={g}>{g}</span>)}</p>
         </>
       );
     }
@@ -365,7 +421,7 @@ export function LibraryBrowser(p: LibraryBrowserProps) {
         </div>
         <footer className="lib-foot">
           <span className="sub">
-            All prints and motifs here are original designs drawn by the app in the style of each tradition, not copies of branded prints. Your own photos and palettes are kept on this computer.
+            All prints, motifs, embroidery and trims here are original designs drawn by the app in the style of each tradition, not copies of branded prints. Your own photos and palettes are kept on this computer.
           </span>
           <button onClick={importLibrary}>Import library…</button>
           <button onClick={exportLibrary} disabled={!p.user.palettes.length && !p.user.prints.length && !p.user.motifs.length}>Export my library…</button>

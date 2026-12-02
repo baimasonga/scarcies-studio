@@ -3,7 +3,7 @@ import { Project, Asset } from '../core/project';
 import type { Palette } from '../library/types';
 import { Alteration, History, describeDeltas, canUndo, canRedo } from '../core/layers';
 import { GarmentDef } from '../core/garment';
-import { TOOLS, ToolId } from '../core/tools';
+import { TOOLS, ToolId, EDGE_NAMES } from '../core/tools';
 import { ShapeOptions } from '../core/shape';
 import { Selection } from './Canvas';
 
@@ -150,7 +150,7 @@ export function LayersPanel(p: LayersProps) {
               <span className="lname">
                 {assetName(t.assetId)}
                 <small>
-                  trim on {t.pieceId} {t.edgeId}
+                  trim on {t.pieceId} {(EDGE_NAMES[t.edgeId] ?? t.edgeId).toLowerCase()}
                 </small>
               </span>
             </>,

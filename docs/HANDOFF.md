@@ -51,9 +51,12 @@ Design: "Scarcies Studio: fashion canvas UI/UX design" (Claude Doc in the projec
 | 33 print designs and 18 motifs drawn in code from a palette (seamless SVG tiles); 35 palettes | Done; every design checked as well-formed SVG in every palette (unit test) and reviewed visually in a contact sheet |
 | Library browser: tabs, search (all words, accent-insensitive), region filter, preview in any palette, details, add your own (fabric photo, motif image, palette or palette from a photo), import/export `.scarcies-library` | Done; e2e checks search, add palette, local storage |
 | Fabric Fill / Motif Stamp / main fabric from the library | Done; e2e tested |
+| Embroidery library: 13 designs drawn in a stitched look (satin fills, chain stitch, couched cord, running stitch, French knots) for the neck, yoke, chest pocket, back, sleeves and hem; each lists its stitches and where it goes; "Place below the front neckline" and "Place on the pocket" place it in one click | Done; unit + e2e tested |
+| Trim library: 17 braids, cords, laces, fringes, beading, woven and embroidered bands drawn as strips; "Choose trim" in Fabric › Trims, then tick any neckline, hem, slit, arm opening, sleeve end, cuff or collar edge | Done; unit + e2e tested |
+| Tech sheet notions: trim length per trim (every piece cut counted) and length to buy (+5% and 10 cm, rounded up to 10 cm); embroidery size, position, stitches and thread colours | Done; unit tested. Buy lengths are an allowance rule, not checked against a workshop |
 | Colourway tool (C): library designs are redrawn in the palette; photos and older artwork get a gradient map; Alt-click restores; colourway originals are kept in the project file | Done; unit + e2e tested |
 
-Limits: the user library lives in the webview's local storage (Chromium limits it to a few MB, so photos are shrunk to 1200 px; an error says so if it is full). It is not yet checked inside the installed Windows app. Trims (gold braid) are not in the library yet.
+Limits: the user library lives in the webview's local storage (Chromium limits it to a few MB, so photos are shrunk to 1200 px; an error says so if it is full). It is not yet checked inside the installed Windows app. Trims and embroidery are drawn by the app only (no user photos of trims yet). Fringe and lace are drawn inside the edge, since the 3D cloth ends at the edge. Embroidery is a picture on the cloth: no stitch count, and it does not stiffen the cloth in 3D.
 
 Not done yet: darts, comparing two fittings side by side, and keyboard nudging of handles. The Windows, print and fit pending items below still apply.
 
@@ -201,7 +204,7 @@ Height, chest, waist, hip, neck, shoulder width and arm length are used. Torso c
 2. Print a tiled PDF at 100%, measure the square and check tile joins; record results here.
 3. Kaftan details not drafted yet: front placket opening, cut-on-fold half pieces (would roughly halve the A4 page count), pockets.
 4. Solver decision, edge-against-edge contact, anisotropic stiffness.
-5. Next from the brief: embroidery and trim libraries, then reusable workshop blocks. The kaftan, iro and buba, long-sleeve shirt, agbada robe, sokoto and the agbada ensemble are done (see above). Still to add: darts, adding or removing ensemble parts in the UI, a fabric preset per part in the drape.
+5. Next from the brief: reusable workshop blocks (embroidery and trim libraries are done, see Design library). The kaftan, iro and buba, long-sleeve shirt, agbada robe, sokoto and the agbada ensemble are done (see above). Still to add: darts, adding or removing ensemble parts in the UI, a fabric preset per part in the drape.
 
 ## Windows acceptance checklist
 

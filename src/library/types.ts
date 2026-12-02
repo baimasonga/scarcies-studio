@@ -28,6 +28,7 @@ export interface Tile {
 
 export type PrintGenerator = (colors: string[], seed: number) => Tile;
 export type MotifGenerator = (colors: string[], seed: number) => Tile;
+export type TrimGenerator = (colors: string[], seed: number) => Tile;
 
 export interface PrintDesign {
   id: string;
@@ -66,6 +67,30 @@ export interface MotifDesign {
   widthPx?: number;
   heightPx?: number;
   user?: boolean;
+}
+
+/** Embroidery: a motif worked in thread, with how it is stitched and where it usually goes. */
+export interface EmbroideryDesign extends MotifDesign {
+  /** stitches used, in words, for the tech sheet */
+  stitch: string;
+  /** where it usually goes; 'neck' designs hang below the front neckline, 'pocket' sits on a pocket mark */
+  placement: ('neck' | 'chest' | 'pocket' | 'back' | 'sleeve' | 'hem')[];
+}
+
+/** A trim sewn along an edge, drawn as a strip that repeats along its length. */
+export interface TrimDesign {
+  id: string;
+  name: string;
+  /** Braid, Cord, Lace, Fringe, Beading, Woven band, Printed tape, Embroidered band */
+  family: string;
+  region: Region;
+  generator?: string;
+  seed: number;
+  defaultPalette: string;
+  /** usual width on the garment, mm */
+  widthMm: number;
+  tags: string[];
+  note: string;
 }
 
 export interface Material {

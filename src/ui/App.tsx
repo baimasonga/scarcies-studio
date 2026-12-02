@@ -9,7 +9,7 @@ import { diagnose } from '../core/pattern';
 import { Alteration, History, historyStart, historyPush, historyGo, canUndo, canRedo, newId, mergeIntoBlock, paramLabel, visibleShapes, hasShape } from '../core/layers';
 import { ShapeEdits, ShapeOptions, applyShapes, resolvePiece, trueSleeveToArmholes, moveNode, deleteNode, toggleSmooth, setEdgeLength, setEdgeAngle, edgeAngle, moveEdge, nodeName, selfIntersects, ResolvedNode } from '../core/shape';
 import { edgeLength } from '../core/pattern';
-import { v } from '../core/geometry';
+import { v, bounds } from '../core/geometry';
 import { ToolId, TOOLS, toolByKey, basePieceId, EDGE_NAMES } from '../core/tools';
 import { buildBody } from '../sim/body';
 import { dressLayers } from '../sim/ensemble';
@@ -123,10 +123,25 @@ export function App() {
   }, [basePattern, shapesAll]);
   const shapeProblems = useMemo(() => pattern.pieces.filter((p) => !isLeftTwin(p.id) && selfIntersects(p)).map((p) => `The ${(PIECE_NAMES[basePieceId(p.id)] ?? p.name).toLowerCase()} sewing line crosses itself. Move the points back so the outline does not cross.`), [pattern]);
   const ghost = useMemo(() => (showGhost && project.alterations.some((a) => a.visible) ? garment.draft(project.client.measurements, project.garment) : null), [showGhost, project.client.measurements, project.garment, project.alterations, garment]);
-  // where the gold braid toggles go: the necklines, or a collar's top edge and the cuffs
-  const trimSpots: [string, string, string][] = pattern.pieces.some((x) => x.id === 'collar')
-    ? [['collar', 'top', 'collar top edge'], ...(pattern.pieces.some((x) => x.id === 'cuff#R') ? [['cuff', 'bottom', 'cuff edges'] as [string, string, string]] : [])]
-    : [['front', 'neckline', 'front neckline'], ['back', 'neckline', 'back neckline']];
+  // where trims can go: every neckline, hem and open edge of the pieces worn
+  // in 3D (R and L edges of one opening are one spot), not the drawstring casing
+  const trimSpots = useMemo(() => {
+    const out: { pid: string; edges: string[]; where: string }[] = [];
+    for (const pc of pattern.pieces) {
+      if (isLeftTwin(pc.id) || pc.flatOnly) continue;
+      const pid = basePieceId(pc.id);
+      const groups = new Map<string, string[]>();
+      for (const e of pc.edges) {
+        if (e.kind === 'seam' || e.id === 'waist' || (pid === 'collar' && e.id !== 'top')) continue;
+        const g = /^(slit|opening|end|neckline)[RL]$/.test(e.id) ? e.id.slice(0, -1) : e.id;
+        groups.set(g, [...(groups.get(g) ?? []), e.id]);
+      }
+      const SPOT: Record<string, string> = { neckline: 'neckline', hem: 'hem', cuff: 'end', slit: 'slits', opening: 'arm openings', end: 'ends', top: 'top edge', bottom: 'bottom edge', waistline: 'top' };
+      for (const [g, ids] of groups) out.push({ pid, edges: ids, where: `${PIECE_NAMES[pid] ?? pc.name} ${SPOT[g] ?? (EDGE_NAMES[ids[0]] ?? g).toLowerCase()}` });
+    }
+    return out;
+  }, [pattern]);
+  const [trimChoice, setTrimChoice] = useState<{ asset: Asset; widthMm: number }>(() => ({ asset: BUNDLED_ASSETS.find((a) => a.id === 'trim:gold-braid')!, widthMm: 25 }));
   const diagnostics = useMemo(() => {
     const d = diagnose(pattern);
     return { ...d, problems: [...shapeProblems, ...d.problems] };
@@ -428,6 +443,46 @@ export function App() {
     setTool('stamp');
     setLibTab(null);
     setNotice({ kind: 'info', text: `Motif Stamp: click on a piece to place "${asset.name}".` });
+  };
+  const libUseTrim = (asset: Asset, widthMm: number) => {
+    keep(asset);
+    setTrimChoice({ asset, widthMm: Math.round(widthMm) });
+    setLibTab(null);
+    setSelection({ kind: 'fabric' });
+    setNotice({ kind: 'info', text: `Trims: tick an edge under Fabric › Trims to sew "${asset.name}" along it.` });
+  };
+  /** where one-click embroidery can go on the open garment */
+  const embroideryPlaces = useMemo(() => {
+    const front = pattern.pieces.find((x) => basePieceId(x.id) === 'front' && !x.flatOnly);
+    const neckPts = front?.edges.filter((e) => e.kind === 'neck').flatMap((e) => e.points) ?? [];
+    const neck = neckPts.length ? { x: 0, y: Math.max(...neckPts.filter((q) => Math.abs(q.x) < 60).map((q) => q.y), ...(neckPts.some((q) => Math.abs(q.x) < 60) ? [] : neckPts.map((q) => q.y))) } : null;
+    const mark = front?.marks?.find((m) => m.kind === 'placement');
+    const pocket = mark ? (() => {
+      const xs = mark.pts.map((q) => q.x), ys = mark.pts.map((q) => q.y);
+      return { x: (Math.min(...xs) + Math.max(...xs)) / 2, y: (Math.min(...ys) + Math.max(...ys)) / 2, w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) };
+    })() : null;
+    return { neck, pocket };
+  }, [pattern]);
+  const libPlaceEmbroidery = (asset: Asset, widthMm: number, where: 'neck' | 'pocket') => {
+    const aspect = asset.heightPx / asset.widthPx;
+    let at: { x: number; y: number; w: number } | null = null;
+    if (where === 'neck' && embroideryPlaces.neck) at = { x: 0, y: embroideryPlaces.neck.y + 15 + (widthMm * aspect) / 2, w: widthMm };
+    if (where === 'pocket' && embroideryPlaces.pocket) {
+      const pk = embroideryPlaces.pocket;
+      const w = Math.min(widthMm, pk.w - 20, (pk.h - 20) / aspect);
+      at = { x: pk.x, y: pk.y, w };
+    }
+    if (!at) return libStampWith(asset, widthMm);
+    const id = newId('m');
+    update((p) => {
+      p.assets[asset.id] = asset;
+      p.motifs.push({ id, assetId: asset.id, pieceId: 'front', x: Math.round(at!.x), y: Math.round(at!.y), widthMm: Math.round(at!.w), rotationDeg: 0 });
+      return p;
+    }, `Embroidery: ${asset.name} ${where === 'neck' ? 'below the neckline' : 'on the pocket'}`);
+    keep(asset);
+    setLibTab(null);
+    setTool('reshape');
+    setSelection({ kind: 'motif', id });
   };
   const libUsePalette = (pal: Palette) => {
     setColourPalette(pal.id);
@@ -814,29 +869,59 @@ export function App() {
           </label>
           <p className="sub">{fabricPhysics.note} Approximated: weight, bending stiffness, stretch resistance, friction. Not modelled: warp/weft differences, shear, fabric thickness.</p>
           <h3>Trims</h3>
-          {trimSpots.map(([pid, edgeId, where]) => {
-            const on = project.trims.some((t) => t.pieceId === pid && t.edgeId === edgeId);
+          <div className="trim-choice">
+            <span className="trim-swatch" style={{ backgroundImage: `url("${trimChoice.asset.dataUrl}")` }} />
+            <span className="lname">
+              {trimChoice.asset.name.split(' · ')[0]}
+              <small>
+                {trimChoice.asset.name.split(' · ')[1] ? `${trimChoice.asset.name.split(' · ')[1]} · ` : ''}
+                {f(trimChoice.widthMm)} wide
+              </small>
+            </span>
+            <button onClick={() => setLibTab('trim')} data-testid="choose-trim">Choose trim…</button>
+          </div>
+          {trimSpots.map(({ pid, edges, where }) => {
+            const mine = project.trims.filter((t) => t.pieceId === pid && edges.includes(t.edgeId));
+            const on = mine.length > 0;
+            const piece = pattern.pieces.find((x) => basePieceId(x.id) === pid);
+            const bb = piece ? bounds(piece.edges.flatMap((e) => e.points)) : null;
+            const width = Math.round(Math.min(trimChoice.widthMm, bb ? 0.3 * Math.min(bb.maxX - bb.minX, bb.maxY - bb.minY) : trimChoice.widthMm));
             return (
-              <label key={`${pid}.${edgeId}`} className="check">
+              <label key={`${pid}.${edges.join()}`} className="check" data-testid={`trim-${pid}-${edges[0]}`}>
                 <input
                   type="checkbox"
                   checked={on}
                   onChange={() =>
                     update((p) => {
-                      const braid = BUNDLED_ASSETS.find((a) => a.id === 'trim:gold-braid')!;
-                      if (on) p.trims = p.trims.filter((t) => !(t.pieceId === pid && t.edgeId === edgeId));
+                      if (on) p.trims = p.trims.filter((t) => !(t.pieceId === pid && edges.includes(t.edgeId)));
                       else {
-                        p.assets[braid.id] = braid;
-                        p.trims.push({ id: newId('t'), assetId: braid.id, pieceId: pid, edgeId, widthMm: pid === 'front' || pid === 'back' ? 25 : 12 });
+                        p.assets[trimChoice.asset.id] = trimChoice.asset;
+                        for (const edgeId of edges) p.trims.push({ id: newId('t'), assetId: trimChoice.asset.id, pieceId: pid, edgeId, widthMm: width });
                       }
                       return p;
-                    }, `${on ? 'Removed' : 'Added'} gold braid on ${where}`)
+                    }, `${on ? 'Removed trim from' : `Added ${trimChoice.asset.name} on`} ${where}`)
                   }
                 />
-                Gold braid on {where}
+                <span className="trim-spot">
+                  {where[0].toUpperCase() + where.slice(1)}
+                  {on && <small>{findAsset(mine[0].assetId)?.name ?? 'trim'}</small>}
+                </span>
               </label>
             );
           })}
+          {project.trims.some((t) => t.assetId !== trimChoice.asset.id) && (
+            <button
+              onClick={() =>
+                update((p) => {
+                  p.assets[trimChoice.asset.id] = trimChoice.asset;
+                  for (const t of p.trims) t.assetId = trimChoice.asset.id;
+                  return p;
+                }, `Trims: all in ${trimChoice.asset.name}`)
+              }
+            >
+              Use {trimChoice.asset.name.split(' · ')[0]} on every trimmed edge
+            </button>
+          )}
         </>
       );
     }
@@ -1348,6 +1433,9 @@ export function App() {
           onMainFabric={libMainFabric}
           onFillWith={libFillWith}
           onStampWith={libStampWith}
+          onPlaceEmbroidery={libPlaceEmbroidery}
+          onUseTrim={libUseTrim}
+          canPlace={{ neck: !!embroideryPlaces.neck, pocket: !!embroideryPlaces.pocket }}
           onUsePalette={libUsePalette}
           onNotice={(text, kind) => setNotice({ kind: kind ?? 'info', text })}
         />

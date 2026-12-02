@@ -581,6 +581,36 @@ try {
   check('Sokoto drapes: waist at the waist, legs to the ankles, seams closed', Math.abs(so3d.top - so3d.waistY) < 15 && so3d.bottom < 200 && soStats.maxSeamGap < 2 && soStats.maxPenetration < 2, { ...so3d, stats: soStats });
   await page.screenshot({ path: `${OUT}/e2e-sokoto-3d.png` });
 
+  // --- embroidery and trims, on a fresh agbada ---
+  await page.selectOption('select[aria-label="New from template"]', 'agbada');
+  await page.waitForTimeout(500);
+  await page.click('[data-testid="open-library"]');
+  await page.click('[data-testid="lib-tab-embroidery"]');
+  await page.fill('[data-testid="lib-search"]', 'pocket');
+  await page.click('[data-testid="lib-embroidery:pocket-panel"]');
+  await page.click('[data-testid="lib-place-pocket"]');
+  await page.waitForTimeout(300);
+  const emb = await H(() => {
+    const p = window.__scarcies.getProject();
+    const pat = window.__scarcies.getPattern();
+    const mark = pat.pieces.find((x) => x.id === 'front').marks.find((m) => m.kind === 'placement');
+    const xs = mark.pts.map((q) => q.x), ys = mark.pts.map((q) => q.y);
+    const m = p.motifs.find((x) => x.assetId.startsWith('lib:embroidery:pocket-panel@'));
+    return m && { x: m.x, y: m.y, w: m.widthMm, inX: m.x > Math.min(...xs) && m.x < Math.max(...xs), inY: m.y > Math.min(...ys) && m.y < Math.max(...ys), markW: Math.max(...xs) - Math.min(...xs) };
+  });
+  check('Embroidery library: the pocket panel is placed on the agbada pocket in one click, inside the pocket', !!emb && emb.inX && emb.inY && emb.w < emb.markW, emb);
+  await page.click('[data-testid=layer-fabric]');
+  await page.click('[data-testid="choose-trim"]');
+  await page.click('[data-testid="lib-trim:knot-band"]');
+  await page.click('[data-testid="lib-use-trim"]');
+  await page.click('[data-testid="trim-front-openingR"] input');
+  await page.click('[data-testid="trim-front-hem"] input');
+  await page.waitForTimeout(300);
+  const trims = await H(() => window.__scarcies.getProject().trims.map((t) => `${t.pieceId}.${t.edgeId}:${t.assetId.split('@')[0]}`));
+  check('Trim library: the knot band goes on both arm openings and the hem of the front', ['front.openingR', 'front.openingL', 'front.hem'].every((x) => trims.includes(`${x}:lib:trim:knot-band`)), { trims });
+  await page.waitForTimeout(1500);
+  await page.screenshot({ path: `${OUT}/e2e-embroidery-trims.png` });
+
   // --- ensemble: agbada over buba over sokoto ---
   t = await simTime();
   await page.selectOption('select[aria-label="New from template"]', 'agbada-ensemble');
