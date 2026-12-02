@@ -5,7 +5,7 @@ import { KaftanParams } from './kaftan';
 import { Pattern, PatternPiece, sewingLoop, edgeLength } from './pattern';
 import { Vec2, v, distToSegment, pointInPolygon } from './geometry';
 
-export type ToolId = 'reshape' | 'hand' | 'tape' | 'fill' | 'stamp' | 'pen' | 'warp';
+export type ToolId = 'reshape' | 'point' | 'hand' | 'tape' | 'fill' | 'stamp' | 'pen' | 'warp';
 
 export interface ToolInfo {
   id: ToolId;
@@ -20,11 +20,12 @@ export interface ToolInfo {
 
 export const TOOLS: ToolInfo[] = [
   { id: 'reshape', key: 'V', name: 'Reshape', like: 'Move / direct select', workroom: 'Pattern master and pencil', hint: 'Drag a round handle to change the pattern: hem, side seam, neck, sleeve end, cuff, flare. Each drag becomes an alteration layer. Drag a dashed motif circle to move it.' },
+  { id: 'point', key: 'A', name: 'Direct Select', like: 'Direct Selection', workroom: 'Pattern master: truing a line', hint: 'Drag any point to move it; drag a curve handle to shape the curve; drag a line to move it parallel (Shift: any direction). Click a line or point to type an exact length, angle or position. Arrow keys nudge a point 1 mm (Shift: 10 mm).' },
   { id: 'hand', key: 'H', name: 'Pan', like: 'Hand', workroom: 'Sliding the paper on the table', hint: 'Drag to slide the cutting mat. Scroll to zoom. Hold Space with any tool to pan.' },
   { id: 'tape', key: 'M', name: 'Tape measure', like: 'Ruler', workroom: 'Tape measure', hint: 'Drag between two points for a straight measurement. Click a seam line to read its sewing length.' },
   { id: 'fill', key: 'F', name: 'Fabric Fill', like: 'Paint bucket', workroom: 'Laying fabric on the piece', hint: 'Pick a fabric in the bar above, then click a piece to cut it from that fabric. Alt-click a piece to return it to the main fabric.' },
   { id: 'stamp', key: 'S', name: 'Motif Stamp', like: 'Stamp', workroom: 'Embroidery hoop placement', hint: 'Pick a motif in the bar above, then click on a piece to place it. Use Reshape to move it afterwards.' },
-  { id: 'pen', key: 'P', name: 'Seam Pen', like: 'Pen', workroom: 'Tailor\'s chalk', hint: 'Click on a side seam to mark where the slit should end. Click on the centre line to set the neckline depth.' },
+  { id: 'pen', key: 'P', name: 'Seam Pen', like: 'Pen', workroom: 'Tailor\'s chalk and French curve', hint: 'Click a line to add a point there; keep the button down and drag to pull out a curve. Click an added point to delete it. Alt-click any point to switch it between a sharp corner and a smooth curve.' },
   { id: 'warp', key: 'W', name: 'Fit Warp', like: 'Liquify', workroom: 'Pinning in or letting out at a fitting', hint: 'Drag sideways inside a piece to let out (outwards) or take in (inwards). Upper body changes chest ease, lower body the hem flare, sleeve the cuff.' },
 ];
 
@@ -99,38 +100,6 @@ export function warpZone(pieceId: string, p: Vec2, pattern: Pattern, design: Kaf
 export function warpDelta(zone: WarpZone, start: Vec2, now: Vec2): number {
   const side = start.x >= 0 ? 1 : -1;
   return Math.round((now.x - start.x) * side * zone.factor);
-}
-
-// ---------- Seam Pen ----------
-
-export interface PenMark {
-  param: keyof KaftanParams;
-  /** absolute target value, mm */
-  value: number;
-  label: string;
-}
-
-/** A Seam Pen click: on a side seam sets the slit top, on the centre line sets the neck depth. */
-export function penMark(piece: PatternPiece, p: Vec2, pattern: Pattern, design: KaftanParams, tolerance = 25): PenMark | null {
-  const base = basePieceId(piece.id);
-  if (base !== 'front' && base !== 'back') return null;
-  const D = pattern.dimensions;
-  const underarm = design.shoulderSlope + D.armholeDepth;
-  // centre line, upper part: neckline depth
-  if (Math.abs(p.x) <= tolerance && p.y > 5 && p.y < underarm) {
-    const param = base === 'front' ? 'frontNeckDepth' : 'backNeckDepth';
-    return { param, value: Math.round(p.y), label: base === 'front' ? 'Front neckline depth' : 'Back neckline depth' };
-  }
-  // side seams and slit edges, below the underarm
-  for (const e of piece.edges) {
-    if (!['sideR', 'sideL', 'slitR', 'slitL'].includes(e.id)) continue;
-    for (let i = 1; i < e.points.length; i++) {
-      if (distToSegment(p, e.points[i - 1], e.points[i]) <= tolerance && p.y > underarm + 50) {
-        return { param: 'sideSlit', value: Math.max(0, Math.round(D.length - p.y)), label: 'Side slit height' };
-      }
-    }
-  }
-  return null;
 }
 
 // ---------- Tape measure ----------

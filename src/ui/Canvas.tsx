@@ -9,7 +9,9 @@ import { Vec2, v, add, sub, scale, bounds, dist } from '../core/geometry';
 import { Motif } from '../core/project';
 import { Unit } from '../core/measurements';
 import { BakedPiece } from '../render/texture';
-import { ToolId, Handle, reshapeHandles, handleDelta, warpZone, warpDelta, penMark, edgeAt, insidePiece, EDGE_NAMES, basePieceId, WarpZone, PenMark } from '../core/tools';
+import { ToolId, Handle, reshapeHandles, handleDelta, warpZone, warpDelta, edgeAt, insidePiece, EDGE_NAMES, basePieceId, WarpZone } from '../core/tools';
+import { ResolvedNode, ShapeEdits, ShapeOptions, moveNode, moveEdge, setHandles, insertNode, deleteNode, toggleSmooth, nearestOnEdge, newPointId, nodeName } from '../core/shape';
+import { edgeLength } from '../core/pattern';
 
 export type Selection =
   | { kind: 'client' }
@@ -18,7 +20,12 @@ export type Selection =
   | { kind: 'piece'; id: string }
   | { kind: 'alteration'; id: string }
   | { kind: 'motif'; id: string }
-  | { kind: 'trim'; id: string };
+  | { kind: 'trim'; id: string }
+  | { kind: 'edge'; piece: string; edge: string }
+  | { kind: 'node'; piece: string; key: string };
+
+/** A free-form edit: `fn` gets the target layer's edits as they were when the drag began. */
+export type ShapeFn = (layer: ShapeEdits | undefined, others: ShapeEdits) => ShapeEdits;
 
 export interface AlterDrag {
   /** one id per drag; repeated calls with the same id update the same change */
@@ -50,6 +57,13 @@ interface Props {
   onAlterEnd(dragId: string): void;
   onFill(pieceId: string, reset: boolean): void;
   onStamp(pieceId: string, at: Vec2): void;
+  /** drafted pattern before free-form edits (edits are offsets from it) */
+  basePattern: Pattern;
+  /** resolved points of each piece ("front", "back", "sleeve") with all visible edits */
+  nodes: Record<string, ResolvedNode[][]>;
+  shapeOpts: ShapeOptions;
+  onShape(dragId: string, label: string, fn: ShapeFn): void;
+  onShapeEnd(dragId: string, select?: Selection): void;
 }
 
 interface View {
@@ -63,7 +77,11 @@ type Drag =
   | { kind: 'handle'; h: Handle; start: Vec2; id: string }
   | { kind: 'motif'; id: string; dx: number; dy: number; pieceOff: Vec2; dragId: string }
   | { kind: 'tape'; a: Vec2; b: Vec2; sx: number; sy: number }
-  | { kind: 'warp'; pieceId: string; zone: WarpZone; start: Vec2; now: Vec2; off: Vec2; id: string };
+  | { kind: 'warp'; pieceId: string; zone: WarpZone; start: Vec2; now: Vec2; off: Vec2; id: string }
+  | { kind: 'node'; piece: string; key: string; start: Vec2; id: string; name: string }
+  | { kind: 'hdl'; piece: string; key: string; which: 'hin' | 'hout'; orig: Vec2; other: Vec2 | null; start: Vec2; id: string; free: boolean }
+  | { kind: 'edge'; piece: string; edgeId: string; start: Vec2; normal: Vec2; id: string; free: boolean }
+  | { kind: 'pull'; piece: string; edgeId: string; t: number; at: Vec2; pid: string; start: Vec2; id: string };
 
 const pathD = (pts: Vec2[], closed = true) => pts.map((p, i) => `${i ? 'L' : 'M'}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ') + (closed ? 'Z' : '');
 
@@ -203,6 +221,60 @@ export function CuttingMat(props: Props) {
 
   const handles = useMemo(() => reshapeHandles(pattern, design), [pattern, design]);
 
+  // ---------- free-form hit tests (screen tolerance in px) ----------
+  const offOf = (base: string) => layout.find((l) => basePieceId(l.piece.id) === base && l.piece.id !== 'sleeve#L')?.off;
+  const nodeAt = (c: Vec2) => {
+    let best: { piece: string; node: ResolvedNode; d: number } | null = null;
+    for (const [base, lists] of Object.entries(props.nodes)) {
+      const off = offOf(base);
+      if (!off) continue;
+      for (const n of lists.flat()) {
+        const d = dist(add(n.p, off), c) * view.s;
+        if (d <= 9 && (!best || d < best.d)) best = { piece: base, node: n, d };
+      }
+    }
+    return best;
+  };
+  const visibleHandles = (): { piece: string; node: ResolvedNode; which: 'hin' | 'hout'; vec: Vec2 }[] => {
+    const out: { piece: string; node: ResolvedNode; which: 'hin' | 'hout'; vec: Vec2 }[] = [];
+    if (selection.kind !== 'node' && selection.kind !== 'edge') return out;
+    const lists = props.nodes[selection.piece];
+    if (!lists) return out;
+    const flat = lists.flat();
+    let shown: ResolvedNode[] = [];
+    if (selection.kind === 'node') {
+      const i = flat.findIndex((n) => n.key === selection.key);
+      if (i >= 0) shown = [flat[(i - 1 + flat.length) % flat.length], flat[i], flat[(i + 1) % flat.length]];
+    } else {
+      const ei = pattern.pieces.find((p) => basePieceId(p.id) === selection.piece)!.edges.findIndex((e) => e.id === selection.edge);
+      if (ei >= 0) shown = [...lists[ei], lists[(ei + 1) % lists.length][0]];
+    }
+    for (const n of shown) {
+      if (n.hin) out.push({ piece: selection.piece, node: n, which: 'hin', vec: n.hin });
+      if (n.hout) out.push({ piece: selection.piece, node: n, which: 'hout', vec: n.hout });
+    }
+    return out;
+  };
+  const handleAt = (c: Vec2) => {
+    for (const h of visibleHandles()) {
+      const off = offOf(h.piece);
+      if (off && dist(add(add(h.node.p, h.vec), off), c) * view.s <= 8) return h;
+    }
+    return null;
+  };
+  const edgeHit = (c: Vec2) => {
+    let best: { piece: string; edgeId: string; t: number; d: number; local: Vec2; pts: Vec2[] } | null = null;
+    for (const l of layout) {
+      const local = sub(c, l.off);
+      for (const e of l.piece.edges) {
+        const r = nearestOnEdge(e.points, local);
+        const d = r.d * view.s;
+        if (d <= 7 && (!best || d < best.d)) best = { piece: basePieceId(l.piece.id), edgeId: e.id, t: r.t, d, local: r.p, pts: e.points };
+      }
+    }
+    return best;
+  };
+
   const panning = tool === 'hand' || spaceDown;
 
   const onPointerDown = (e: React.PointerEvent) => {
@@ -228,16 +300,52 @@ export function CuttingMat(props: Props) {
       if (hit) props.onStamp(hit.l.piece.id, v(Math.round(hit.local.x), Math.round(hit.local.y)));
       return;
     }
-    if (tool === 'pen') {
-      const target = hit ?? pieceNear(c, 25 / Math.max(view.s, 0.05) * 0.3 + 15);
-      if (target) {
-        const mark = penMark(target.l.piece, target.local, pattern, design, Math.max(15, 12 / view.s));
-        if (mark) {
-          const id = nextDragId('pen');
-          props.onAlter({ dragId: id, tool: 'pen', name: `Seam Pen: ${mark.label.toLowerCase()}`, param: mark.param, value: mark.value });
-          props.onAlterEnd(id);
-        }
+    if (tool === 'point' || tool === 'pen') {
+      const opts = props.shapeOpts;
+      const bp = props.basePattern;
+      const hd = tool === 'point' ? handleAt(c) : null;
+      if (hd) {
+        setDrag({ kind: 'hdl', piece: hd.piece, key: hd.node.key, which: hd.which, orig: hd.vec, other: hd.which === 'hin' ? hd.node.hout : hd.node.hin, start: c, id: nextDragId('curve'), free: e.altKey });
+        return;
       }
+      const nd = nodeAt(c);
+      if (nd) {
+        const sel: Selection = { kind: 'node', piece: nd.piece, key: nd.node.key };
+        if (tool === 'pen') {
+          const id = nextDragId('pen');
+          const pc = bp.pieces.find((x) => basePieceId(x.id) === nd.piece)!;
+          if (e.altKey) {
+            props.onShape(id, `Seam Pen: ${nodeName(pc, nd.node.key)} ${nd.node.hin || nd.node.hout ? 'made sharp' : 'made smooth'}`, (layer) => toggleSmooth(layer, bp, nd.piece, nd.node.key, opts, props.nodes[nd.piece]));
+            props.onShapeEnd(id, sel);
+          } else if (nd.node.kind !== 'corner') {
+            props.onShape(id, `Seam Pen: deleted ${nodeName(pc, nd.node.key)}`, (layer) => deleteNode(layer, bp, nd.piece, nd.node.key, opts));
+            props.onShapeEnd(id, { kind: 'edge', piece: nd.piece, edge: nd.node.edgeId });
+          } else props.onSelect(sel);
+          return;
+        }
+        props.onSelect(sel);
+        const pc = bp.pieces.find((x) => basePieceId(x.id) === nd.piece)!;
+        setDrag({ kind: 'node', piece: nd.piece, key: nd.node.key, start: c, id: nextDragId('point'), name: nodeName(pc, nd.node.key) });
+        return;
+      }
+      const ed = edgeHit(c);
+      if (ed) {
+        if (tool === 'pen') {
+          const pid = newPointId();
+          const id = nextDragId('pen');
+          props.onShape(id, `Seam Pen: added a point on the ${(EDGE_NAMES[ed.edgeId] ?? ed.edgeId).toLowerCase()}`, (layer) => insertNode(layer, bp, ed.piece, ed.edgeId, ed.t, ed.local, opts, pid).shapes);
+          setDrag({ kind: 'pull', piece: ed.piece, edgeId: ed.edgeId, t: ed.t, at: ed.local, pid, start: c, id });
+          return;
+        }
+        props.onSelect({ kind: 'edge', piece: ed.piece, edge: ed.edgeId });
+        const a = ed.pts[0];
+        const b = ed.pts[ed.pts.length - 1];
+        const ch = sub(b, a);
+        const L = Math.hypot(ch.x, ch.y) || 1;
+        setDrag({ kind: 'edge', piece: ed.piece, edgeId: ed.edgeId, start: c, normal: v(-ch.y / L, ch.x / L), id: nextDragId('line'), free: e.shiftKey });
+        return;
+      }
+      if (hit) props.onSelect({ kind: 'piece', id: basePieceId(hit.l.piece.id) });
       return;
     }
     if (tool === 'warp') {
@@ -268,6 +376,31 @@ export function CuttingMat(props: Props) {
       props.onAlter({ dragId: drag.id, tool: 'reshape', name: `Reshape: ${drag.h.label.split(':')[0].toLowerCase()}`, param: drag.h.param, delta: d });
     } else if (drag.kind === 'motif') {
       props.onMoveMotif(drag.id, Math.round(c.x - drag.pieceOff.x - drag.dx), Math.round(c.y - drag.pieceOff.y - drag.dy), drag.dragId);
+    } else if (drag.kind === 'node') {
+      const d = sub(c, drag.start);
+      props.onShape(drag.id, `Moved the ${drag.name}`, (layer) => moveNode(layer, props.basePattern, drag.piece, drag.key, v(Math.round(d.x * 2) / 2, Math.round(d.y * 2) / 2), props.shapeOpts));
+    } else if (drag.kind === 'hdl') {
+      const vec = add(drag.orig, sub(c, drag.start));
+      const h: { hin?: Vec2 | null; hout?: Vec2 | null } = { [drag.which]: vec };
+      if (!drag.free && drag.other) {
+        const L = Math.hypot(drag.other.x, drag.other.y);
+        const n = Math.hypot(vec.x, vec.y) || 1;
+        h[drag.which === 'hin' ? 'hout' : 'hin'] = v((-vec.x / n) * L, (-vec.y / n) * L);
+      }
+      props.onShape(drag.id, 'Shaped a curve', (layer) => setHandles(layer, props.basePattern, drag.piece, drag.key, h, props.shapeOpts));
+    } else if (drag.kind === 'edge') {
+      const d = sub(c, drag.start);
+      const k = d.x * drag.normal.x + d.y * drag.normal.y;
+      const delta = drag.free || e.shiftKey ? d : v(drag.normal.x * k, drag.normal.y * k);
+      props.onShape(drag.id, `Moved the ${(EDGE_NAMES[drag.edgeId] ?? drag.edgeId).toLowerCase()}`, (layer) => moveEdge(layer, props.basePattern, drag.piece, drag.edgeId, v(Math.round(delta.x * 2) / 2, Math.round(delta.y * 2) / 2), props.shapeOpts));
+    } else if (drag.kind === 'pull') {
+      const d = sub(c, drag.start);
+      if (Math.hypot(d.x, d.y) * view.s < 3) return;
+      const r = (layer: ShapeEdits | undefined) => insertNode(layer, props.basePattern, drag.piece, drag.edgeId, drag.t, drag.at, props.shapeOpts, drag.pid);
+      props.onShape(drag.id, 'Seam Pen: pulled a curve', (layer) => {
+        const ins = r(layer);
+        return setHandles(ins.shapes, props.basePattern, drag.piece, ins.key, { hin: v(-d.x, -d.y), hout: d }, props.shapeOpts);
+      });
     } else if (drag.kind === 'warp') {
       const now = sub(c, drag.off);
       setDrag({ ...drag, now });
@@ -285,6 +418,9 @@ export function CuttingMat(props: Props) {
       } else setTape({ a: drag.a, b: drag.b, label: fmt(dist(drag.a, drag.b)) });
     }
     if (drag.kind === 'handle' || drag.kind === 'warp') props.onAlterEnd(drag.id);
+    if (drag.kind === 'node' || drag.kind === 'hdl') props.onShapeEnd(drag.id, { kind: 'node', piece: drag.piece, key: drag.key });
+    if (drag.kind === 'edge') props.onShapeEnd(drag.id, { kind: 'edge', piece: drag.piece, edge: drag.edgeId });
+    if (drag.kind === 'pull') props.onShapeEnd(drag.id, { kind: 'edge', piece: drag.piece, edge: drag.edgeId });
     setDrag(null);
   };
 
@@ -305,18 +441,7 @@ export function CuttingMat(props: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [view, size, unit]);
 
-  const cursor = panning ? (drag?.kind === 'pan' ? 'grabbing' : 'grab') : tool === 'tape' || tool === 'pen' ? 'crosshair' : tool === 'fill' ? 'cell' : tool === 'stamp' ? 'copy' : tool === 'warp' ? 'ew-resize' : 'default';
-
-  const hoverMark: { mark: PenMark; at: Vec2 } | null = useMemo(() => {
-    if (tool !== 'pen' || !hover) return null;
-    for (const l of layout) {
-      const local = sub(hover.content, l.off);
-      const m = penMark(l.piece, local, pattern, design, Math.max(15, 12 / view.s));
-      if (m) return { mark: m, at: hover.content };
-    }
-    return null;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [hover, tool, pattern, design, view.s]);
+  const cursor = panning ? (drag?.kind === 'pan' ? 'grabbing' : 'grab') : tool === 'tape' || tool === 'pen' ? 'crosshair' : tool === 'point' ? 'default' : tool === 'fill' ? 'cell' : tool === 'stamp' ? 'copy' : tool === 'warp' ? 'ew-resize' : 'default';
 
   const hoverZone = useMemo(() => {
     if (tool !== 'warp' || !hover?.piece) return null;
@@ -325,6 +450,88 @@ export function CuttingMat(props: Props) {
 
   const selectedPiece = selection.kind === 'piece' ? selection.id : null;
   const selectedMotif = selection.kind === 'motif' ? selection.id : null;
+
+  // ---------- free-form overlay (Direct Select and Seam Pen) ----------
+  const shownPiece = (base: string) => layout.find((l) => basePieceId(l.piece.id) === base && l.piece.id !== 'sleeve#L');
+  const edgeName = (id: string) => EDGE_NAMES[id] ?? id;
+  const hoverEdge = useMemo(() => (tool === 'point' || tool === 'pen') && hover && !drag ? edgeHit(hover.content) : null,
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [hover, tool, drag, pattern, view.s]);
+  const nodeEdgesText = (base: string, n: ResolvedNode) => {
+    const l = shownPiece(base);
+    if (!l) return '';
+    const E = l.piece.edges;
+    const i = E.findIndex((e) => e.id === n.edgeId);
+    const parts = [E[i]];
+    if (n.kind === 'corner') parts.unshift(E[(i - 1 + E.length) % E.length]);
+    return parts.map((e) => `${edgeName(e.id)} ${fmt(edgeLength(e))}`).join(' · ');
+  };
+  function freeformOverlay() {
+    const out: JSX.Element[] = [];
+    const selNode = selection.kind === 'node' ? selection : null;
+    const selEdge = selection.kind === 'edge' ? selection : null;
+    for (const [base, lists] of Object.entries(props.nodes)) {
+      const l = shownPiece(base);
+      if (!l) continue;
+      const off = l.off;
+      const g: JSX.Element[] = [];
+      if (selEdge && selEdge.piece === base) {
+        const e = l.piece.edges.find((x) => x.id === selEdge.edge);
+        if (e) g.push(<path key="sel-edge" d={pathD(e.points, false)} fill="none" stroke="#f4c542" strokeWidth={px(5)} strokeLinecap="round" opacity={0.9} data-testid="selected-edge" />);
+      }
+      if (hoverEdge && hoverEdge.piece === base) g.push(<path key="hov-edge" d={pathD(hoverEdge.pts, false)} fill="none" stroke="#ffffff" strokeWidth={px(3.5)} strokeLinecap="round" opacity={0.7} />);
+      for (const h of visibleHandles().filter((x) => x.piece === base)) {
+        const q = add(h.node.p, h.vec);
+        g.push(
+          <g key={`h-${h.node.key}-${h.which}`} className="curve-handle" data-testid={`handle-${base}-${h.node.key}-${h.which}`}>
+            <line x1={h.node.p.x} y1={h.node.p.y} x2={q.x} y2={q.y} strokeWidth={px(1.3)} />
+            <circle cx={q.x} cy={q.y} r={px(4)} strokeWidth={px(1.3)} />
+          </g>,
+        );
+      }
+      for (const n of lists.flat()) {
+        const isSel = selNode && selNode.piece === base && selNode.key === n.key;
+        const r = px(isSel ? 6 : 4.5);
+        g.push(
+          n.kind === 'corner' ? (
+            <rect key={n.key} x={n.p.x - r} y={n.p.y - r} width={2 * r} height={2 * r} className={`anchor ${isSel ? 'sel' : ''}`} strokeWidth={px(1.5)} data-testid={`node-${base}-${n.key}`} />
+          ) : (
+            <circle key={n.key} cx={n.p.x} cy={n.p.y} r={r} className={`anchor ${n.kind} ${isSel ? 'sel' : ''}`} strokeWidth={px(1.5)} data-testid={`node-${base}-${n.key}`} />
+          ),
+        );
+      }
+      out.push(
+        <g key={base} transform={`translate(${off.x} ${off.y})`}>
+          {g}
+        </g>,
+      );
+    }
+    return <g className="freeform">{out}</g>;
+  }
+  function freeformBubble() {
+    if (drag?.kind === 'node' || drag?.kind === 'hdl' || selection.kind === 'node') {
+      const base = drag && 'piece' in drag ? drag.piece : selection.kind === 'node' ? selection.piece : '';
+      const key = drag && 'key' in drag ? drag.key : selection.kind === 'node' ? selection.key : '';
+      const n = props.nodes[base]?.flat().find((x) => x.key === key);
+      const l = shownPiece(base);
+      if (n && l) return <Bubble at={toScreen(add(n.p, l.off))} text={nodeEdgesText(base, n)} testId="point-bubble" />;
+    }
+    const se = drag?.kind === 'edge' ? { piece: drag.piece, edge: drag.edgeId } : selection.kind === 'edge' ? selection : null;
+    if (se) {
+      const l = shownPiece(se.piece);
+      const e = l?.piece.edges.find((x) => x.id === se.edge);
+      if (l && e) {
+        const mid = nearestOnEdge(e.points, e.points[Math.floor(e.points.length / 2)]).p;
+        return <Bubble at={toScreen(add(mid, l.off))} text={`${edgeName(e.id)}: ${fmt(edgeLength(e))}`} testId="edge-bubble" />;
+      }
+    }
+    if (hoverEdge) {
+      const l = shownPiece(hoverEdge.piece);
+      const e = l?.piece.edges.find((x) => x.id === hoverEdge.edgeId);
+      if (l && e) return <Bubble at={toScreen(add(hoverEdge.local, l.off))} text={tool === 'pen' ? `Click to add a point on the ${edgeName(e.id).toLowerCase()}` : `${edgeName(e.id)}: ${fmt(edgeLength(e))}`} />;
+    }
+    return null;
+  }
 
   return (
     <div className="mat-wrap" ref={wrap} data-testid="cutting-mat" style={{ cursor }}>
@@ -443,13 +650,13 @@ export function CuttingMat(props: Props) {
             <circle cx={drag.now.x + drag.off.x} cy={drag.now.y + drag.off.y} r={70} className="warp-brush" strokeWidth={px(2)} />
           )}
           {hoverZone && !drag && hover && <circle cx={hover.content.x} cy={hover.content.y} r={70} className="warp-brush idle" strokeWidth={px(1.5)} />}
-          {hoverMark && <line x1={hoverMark.at.x - px(12)} x2={hoverMark.at.x + px(12)} y1={hoverMark.at.y} y2={hoverMark.at.y} stroke="#fff" strokeWidth={px(4)} strokeLinecap="round" />}
+          {(tool === 'point' || tool === 'pen') && freeformOverlay()}
         </g>
         {/* screen-space overlays */}
         {drag?.kind === 'tape' && <TapeLine a={toScreen(drag.a)} b={toScreen(drag.b)} label={fmt(dist(drag.a, drag.b))} />}
         {tape && 'a' in tape && <TapeLine a={toScreen(tape.a)} b={toScreen(tape.b)} label={tape.label} />}
         {tape && 'edge' in tape && <Bubble at={toScreen(tape.edge.at)} text={`${EDGE_NAMES[tape.edge.id] ?? tape.edge.id}: ${fmt(tape.edge.length)} on the sewing line`} testId="tape-edge" />}
-        {hoverMark && <Bubble at={toScreen(hoverMark.at)} text={`${hoverMark.mark.label}: ${fmt(hoverMark.mark.value)}`} />}
+        {(tool === 'point' || tool === 'pen') && freeformBubble()}
         {hoverZone && !drag && hover && <Bubble at={toScreen(hover.content)} text={`Warp the ${hoverZone.name}`} />}
         {drag?.kind === 'warp' && <Bubble at={toScreen(add(drag.now, drag.off))} text={`${drag.zone.name}: ${warpDelta(drag.zone, drag.start, drag.now) >= 0 ? 'let out' : 'take in'} ${fmt(Math.abs(warpDelta(drag.zone, drag.start, drag.now)))}`} />}
         <Rulers view={view} size={size} unit={unit} ruler={RULER} cursor={hover?.content ?? null} />

@@ -2,12 +2,14 @@ import { useEffect, useRef, useState } from 'react';
 import { Project, Asset } from '../core/project';
 import { Alteration, History, describeDeltas, canUndo, canRedo } from '../core/layers';
 import { TOOLS, ToolId } from '../core/tools';
+import { ShapeOptions } from '../core/shape';
 import { Selection } from './Canvas';
 
 // ---------- tool rail ----------
 
 const ICONS: Record<ToolId, string> = {
   reshape: 'M6 3l12 7.5-5.5 1.3L10 18z',
+  point: 'M5 3l11 7-5 1.2L8.5 16zM14.5 14.5h6v6h-6z',
   hand: 'M8 13V6a1.5 1.5 0 013 0v5M11 11V4.5a1.5 1.5 0 013 0V11M14 11V6a1.5 1.5 0 013 0v8c0 4-2.5 7-6 7-3 0-4.5-1.7-6-4.5L3.3 13a1.5 1.5 0 012.6-1.4L8 14.5',
   tape: 'M3.5 12a7 7 0 1014 0 7 7 0 10-14 0M10.5 12h11v4h-11M10.5 9.5a2.5 2.5 0 110 5',
   fill: 'M4.5 11.5l6.5-6.5 7.5 7.5-6.5 6.5zM4.5 11.5h14M19.5 15c1 1.6 1.8 2.9 1.8 3.8a1.8 1.8 0 01-3.6 0c0-.9.8-2.2 1.8-3.8',
@@ -16,7 +18,7 @@ const ICONS: Record<ToolId, string> = {
   warp: 'M12 4v16M3 12h6M15 12h6M6 9l-3 3 3 3M18 9l3 3-3 3',
 };
 
-const SHORT: Record<ToolId, string> = { reshape: 'Reshape', hand: 'Pan', tape: 'Tape', fill: 'Fill', stamp: 'Stamp', pen: 'Pen', warp: 'Warp' };
+const SHORT: Record<ToolId, string> = { reshape: 'Reshape', point: 'Point', hand: 'Pan', tape: 'Tape', fill: 'Fill', stamp: 'Stamp', pen: 'Pen', warp: 'Warp' };
 
 export function ToolRail({ tool, onTool }: { tool: ToolId; onTool(t: ToolId): void }) {
   return (
@@ -65,7 +67,7 @@ const Eye = ({ on, onClick, label }: { on: boolean; onClick(): void; label: stri
   </button>
 );
 
-const TOOL_TAG: Record<Alteration['tool'], string> = { reshape: 'Reshape', warp: 'Fit Warp', pen: 'Seam Pen', manual: 'Typed' };
+const TOOL_TAG: Record<Alteration['tool'], string> = { reshape: 'Reshape', warp: 'Fit Warp', pen: 'Seam Pen', manual: 'Typed', freehand: 'Freehand' };
 
 interface LayersProps {
   project: Project;
@@ -77,6 +79,7 @@ interface LayersProps {
   onToggleMotif(id: string): void;
   onTogglePiece(id: string): void;
   onNewAlteration(): void;
+  onNewFreehand(): void;
 }
 
 export function LayersPanel(p: LayersProps) {
@@ -99,6 +102,9 @@ export function LayersPanel(p: LayersProps) {
         <h2>Layers</h2>
         <button onClick={p.onNewAlteration} title="Add an empty alteration layer and type its changes" data-testid="new-alteration">
           + Alteration
+        </button>
+        <button onClick={p.onNewFreehand} title="Add a layer for Direct Select and Seam Pen edits" data-testid="new-freehand">
+          + Freehand
         </button>
       </header>
       <ul>
@@ -301,6 +307,8 @@ interface OptionsProps {
   onImportFabric(): void;
   showGhost: boolean;
   onShowGhost(on: boolean): void;
+  shapeOpts: ShapeOptions;
+  onShapeOpts(o: ShapeOptions): void;
 }
 
 export function ToolOptions(p: OptionsProps) {
@@ -337,6 +345,16 @@ export function ToolOptions(p: OptionsProps) {
                 </option>
               ))}
             </select>
+          </label>
+        </span>
+      )}
+      {(p.tool === 'point' || p.tool === 'pen') && (
+        <span className="swatches">
+          <label className="check" title="An edit on one half is copied to the other half">
+            <input type="checkbox" checked={p.shapeOpts.mirror} onChange={(e) => p.onShapeOpts({ ...p.shapeOpts, mirror: e.target.checked })} data-testid="opt-mirror" /> Mirror left and right
+          </label>
+          <label className="check" title="Shoulder, armhole, side, slit and hem points move on front and back together, and the sleeve head follows the armhole, so seams that sew together keep the same length">
+            <input type="checkbox" checked={p.shapeOpts.link} onChange={(e) => p.onShapeOpts({ ...p.shapeOpts, link: e.target.checked })} data-testid="opt-link" /> Link matching seams
           </label>
         </span>
       )}
