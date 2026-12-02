@@ -53,6 +53,7 @@ export function buildClothMesh(pattern: Pattern, spacing = 30): ClothMesh {
   const edgeVerts: Record<string, number[]> = {};
 
   pattern.pieces.forEach((piece, pi) => {
+    if (piece.flatOnly) return; // sewn flat onto another piece, not draped
     const start = rest.length / 2;
     const triStart = tris.length / 3;
     const boundary: Vec2[] = [];

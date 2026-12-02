@@ -42,7 +42,9 @@ function cloneProject(p: Project): Project {
   return { ...structuredClone(rest), assets: { ...assets } } as Project;
 }
 
-const PIECE_NAMES: Record<string, string> = { front: 'Front', back: 'Back', sleeve: 'Sleeve', wrapper: 'Wrapper' };
+const PIECE_NAMES: Record<string, string> = { front: 'Front', back: 'Back', sleeve: 'Sleeve', wrapper: 'Wrapper', cuff: 'Cuff', collar: 'Collar stand', placket: 'Placket strip' };
+/** a right and left pair (sleeve#R, sleeve#L) is drawn and edited once, as its right piece */
+const isLeftTwin = (id: string) => id.endsWith('#L');
 
 export function App() {
   const [history, setHistory] = useState<History<Project>>(() => historyStart(newProjectFromTemplate(BUNDLED_TEMPLATES[0], BUNDLED_ASSETS, 'Sample client'), 'New from Classic kaftan'));
@@ -97,14 +99,15 @@ export function App() {
   const pattern = useMemo(() => applyShapes(basePattern, shapesAll), [basePattern, shapesAll]);
   const nodes = useMemo(() => {
     const out: Record<string, ResolvedNode[][]> = {};
-    for (const [base, id] of [['front', 'front'], ['back', 'back'], ['sleeve', 'sleeve#R'], ['wrapper', 'wrapper']]) {
-      const pc = basePattern.pieces.find((x) => x.id === id);
-      if (pc) out[base] = resolvePiece(pc, shapesAll[base]);
-    }
+    for (const pc of basePattern.pieces) if (!isLeftTwin(pc.id)) out[basePieceId(pc.id)] = resolvePiece(pc, shapesAll[basePieceId(pc.id)]);
     return out;
   }, [basePattern, shapesAll]);
-  const shapeProblems = useMemo(() => pattern.pieces.filter((p) => p.id !== 'sleeve#L' && selfIntersects(p)).map((p) => `The ${p.id.startsWith('sleeve') ? 'sleeve' : p.name.toLowerCase()} sewing line crosses itself. Move the points back so the outline does not cross.`), [pattern]);
+  const shapeProblems = useMemo(() => pattern.pieces.filter((p) => !isLeftTwin(p.id) && selfIntersects(p)).map((p) => `The ${(PIECE_NAMES[basePieceId(p.id)] ?? p.name).toLowerCase()} sewing line crosses itself. Move the points back so the outline does not cross.`), [pattern]);
   const ghost = useMemo(() => (showGhost && project.alterations.some((a) => a.visible) ? garment.draft(project.client.measurements, project.garment) : null), [showGhost, project.client.measurements, project.garment, project.alterations, garment]);
+  // where the gold braid toggles go: the necklines, or a collar's top edge and the cuffs
+  const trimSpots: [string, string, string][] = pattern.pieces.some((x) => x.id === 'collar')
+    ? [['collar', 'top', 'collar top edge'], ...(pattern.pieces.some((x) => x.id === 'cuff#R') ? [['cuff', 'bottom', 'cuff edges'] as [string, string, string]] : [])]
+    : [['front', 'neckline', 'front neckline'], ['back', 'neckline', 'back neckline']];
   const diagnostics = useMemo(() => {
     const d = diagnose(pattern);
     return { ...d, problems: [...shapeProblems, ...d.problems] };
@@ -769,26 +772,26 @@ export function App() {
           </label>
           <p className="sub">{fabricPhysics.note} Approximated: weight, bending stiffness, stretch resistance, friction. Not modelled: warp/weft differences, shear, fabric thickness.</p>
           <h3>Trims</h3>
-          {['front', 'back'].map((pid) => {
-            const on = project.trims.some((t) => t.pieceId === pid && t.edgeId === 'neckline');
+          {trimSpots.map(([pid, edgeId, where]) => {
+            const on = project.trims.some((t) => t.pieceId === pid && t.edgeId === edgeId);
             return (
-              <label key={pid} className="check">
+              <label key={`${pid}.${edgeId}`} className="check">
                 <input
                   type="checkbox"
                   checked={on}
                   onChange={() =>
                     update((p) => {
                       const braid = BUNDLED_ASSETS.find((a) => a.id === 'trim:gold-braid')!;
-                      if (on) p.trims = p.trims.filter((t) => !(t.pieceId === pid && t.edgeId === 'neckline'));
+                      if (on) p.trims = p.trims.filter((t) => !(t.pieceId === pid && t.edgeId === edgeId));
                       else {
                         p.assets[braid.id] = braid;
-                        p.trims.push({ id: newId('t'), assetId: braid.id, pieceId: pid, edgeId: 'neckline', widthMm: 25 });
+                        p.trims.push({ id: newId('t'), assetId: braid.id, pieceId: pid, edgeId, widthMm: pid === 'front' || pid === 'back' ? 25 : 12 });
                       }
                       return p;
-                    }, `${on ? 'Removed' : 'Added'} gold braid on ${pid} neckline`)
+                    }, `${on ? 'Removed' : 'Added'} gold braid on ${where}`)
                   }
                 />
-                Gold braid on {pid} neckline
+                Gold braid on {where}
               </label>
             );
           })}
@@ -802,7 +805,12 @@ export function App() {
         <>
           <h2>{PIECE_NAMES[s.id]}</h2>
           <p className="sub">
-            Cut {s.id === 'sleeve' ? '2 (a mirrored pair)' : '1'} {piece.name !== PIECE_NAMES[s.id] && !piece.name.startsWith('Sleeve') ? `(${piece.name})` : ''} · {piece.edges.length} edges · {piece.notches.length} notches
+            {(() => {
+              const pr = printablePieces(pattern).find((x) => x.id === s.id);
+              const n = pr?.cutQuantity ?? 1;
+              return `Cut ${n}${pr?.mirror === 'mirror-pair' ? ' (a mirrored pair)' : ''}`;
+            })()}{' '}
+            {pattern.pieces.filter((x) => basePieceId(x.id) === s.id).length === 1 && piece.name !== PIECE_NAMES[s.id] ? `(${piece.name})` : ''} · {piece.edges.length} edges · {piece.notches.length} notches
           </p>
           <label className="check">
             <input type="checkbox" checked={!hiddenPieces.has(s.id)} onChange={() => togglePiece(s.id)} /> Show on the cutting mat
@@ -942,9 +950,9 @@ export function App() {
     );
   };
 
-  const pieceTitle = (base: string) => (base === 'sleeve' ? 'sleeve' : base);
+  const pieceTitle = (base: string) => (PIECE_NAMES[base] ?? base).toLowerCase();
   const edgeLabel = (id: string) => EDGE_NAMES[id] ?? id;
-  const shownPieceOf = (base: string) => pattern.pieces.find((x) => x.id === (base === 'sleeve' ? 'sleeve#R' : base))!;
+  const shownPieceOf = (base: string) => pattern.pieces.find((x) => basePieceId(x.id) === base && !isLeftTwin(x.id))!;
 
   function nodeInspector(base: string, key: string) {
     const n = nodes[base]?.flat().find((x) => x.key === key);
@@ -960,7 +968,7 @@ export function App() {
         <h2 style={{ textTransform: 'capitalize' }}>{name}</h2>
         <p className="sub">
           Point on the {pieceTitle(base)}. {shapeOpts.mirror ? 'Mirrored to the other half. ' : ''}
-          {shapeOpts.link && base !== 'sleeve' ? 'Seam points move on front and back together.' : ''}
+          {shapeOpts.link && (base === 'front' || base === 'back') ? 'Seam points move on front and back together.' : ''}
         </p>
         <NumField key={`x-${base}-${key}`} label="Across from centre line" mm={n.p.x} unit={unit} testId="node-x" onChange={(mm) => shapeOnce(`Moved the ${name}`, (layer) => moveNode(layer, basePattern, base, key, v(mm - n.p.x, 0), shapeOpts))} />
         <NumField key={`y-${base}-${key}`} label="Down from shoulder line" mm={n.p.y} unit={unit} testId="node-y" onChange={(mm) => shapeOnce(`Moved the ${name}`, (layer) => moveNode(layer, basePattern, base, key, v(0, mm - n.p.y), shapeOpts))} />

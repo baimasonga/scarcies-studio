@@ -29,6 +29,17 @@ export interface PatternPiece {
   /** 'mirror-pair': cut pairs face to face; 'single': cut once on open fabric */
   mirror: 'single' | 'mirror-pair';
   labelAt: Vec2;
+  /** lines drawn inside the piece: a slash to cut, a fold, button positions */
+  marks?: PieceMark[];
+  /** sewn flat onto another piece (a placket strip); left out of the 3D drape */
+  flatOnly?: boolean;
+}
+
+export interface PieceMark {
+  kind: 'slash' | 'button';
+  /** a slash is a line; a button is one point */
+  pts: Vec2[];
+  label?: string;
 }
 
 export interface SeamSide {

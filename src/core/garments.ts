@@ -4,6 +4,7 @@
 import { GarmentDef, GarmentType } from './garment';
 import { DEFAULT_KAFTAN, KAFTAN_DRAFT_VERSION, KAFTAN_PARAM_INFO, draftKaftan } from './kaftan';
 import { IRO_BUBA } from './iroBuba';
+import { SHIRT } from './shirt';
 import { reshapeHandles, warpZone } from './tools';
 
 export const KAFTAN: GarmentDef = {
@@ -30,6 +31,6 @@ export const KAFTAN: GarmentDef = {
   warpZone,
 };
 
-export const GARMENTS: Record<GarmentType, GarmentDef> = { kaftan: KAFTAN, 'iro-buba': IRO_BUBA };
+export const GARMENTS: Record<GarmentType, GarmentDef> = { kaftan: KAFTAN, 'iro-buba': IRO_BUBA, shirt: SHIRT };
 
 export const garmentDef = (id: string | undefined): GarmentDef => GARMENTS[id as GarmentType] ?? KAFTAN;

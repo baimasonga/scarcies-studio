@@ -104,6 +104,13 @@ export function edgeAt(piece: PatternPiece, p: Vec2, tolerance = 15): { id: stri
 
 export const EDGE_NAMES: Record<string, string> = {
   neckline: 'Neckline',
+  necklineL: 'Neckline (left of the placket)',
+  necklineR: 'Neckline (right of the placket)',
+  neckFrontR: 'Collar edge (right front neck)',
+  neckFrontL: 'Collar edge (left front neck)',
+  neckBack: 'Collar edge (back neck)',
+  top: 'Top edge',
+  bottom: 'Bottom edge',
   shoulderR: 'Shoulder seam',
   shoulderL: 'Shoulder seam',
   armholeR: 'Armhole',
@@ -114,13 +121,13 @@ export const EDGE_NAMES: Record<string, string> = {
   slitL: 'Slit edge',
   hem: 'Hem',
   waistline: 'Wrapper top (tied at the waist)',
-  endR: 'Wrapper end',
-  endL: 'Wrapper end',
+  endR: 'End',
+  endL: 'End',
   capFront: 'Sleeve head (front half)',
   capBack: 'Sleeve head (back half)',
   underarmBack: 'Underarm seam',
   underarmFront: 'Underarm seam',
-  cuff: 'Cuff',
+  cuff: 'Sleeve end (cuff)',
 };
 
 export function insidePiece(piece: PatternPiece, p: Vec2) {

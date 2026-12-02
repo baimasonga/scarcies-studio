@@ -107,6 +107,29 @@ Template "Iro and buba" (`src/core/iroBuba.ts`): a fitted hip-length blouse (bub
   - A head tie (gele).
   - The technical sheet's flat drawing is still drawn from the front and back pieces only, so it shows the blouse without the wrapper.
 
+## Third garment: long-sleeve shirt
+
+Template "Long-sleeve shirt" (`src/core/shirt.ts`): the contemporary long-sleeve African shirt from the brief. It is hip length and nearly straight, with a mandarin (stand) collar, a buttoned half placket at the centre front, set-in long sleeves with pleated, buttoned cuffs, and side slits.
+
+- **Body.** Drafted like the buba (one side seam through body + ease at chest, waist and hip), with shirt eases (120, 200, 120 mm) and side slits (100 mm). The neck opening comes from the neck measurement (half width neck/6 + 10 mm, front depth neck/6 + 15 mm) unless set by hand. The front neckline is two edges, `necklineL` and `necklineR`, split at the centre front where the placket opens.
+- **Collar stand.** Its sewing edge is three edges (`neckFrontR`, `neckBack`, `neckFrontL`) as long as the right front, back and left front necklines, so it fits the neckline by construction. Its ends rise by `collarCurve` (10 mm) so it hugs the neck. Cut 2 (outer and inner).
+- **Sleeves and cuffs.** The sleeve head is solved to the armhole plus ease, as for the buba. Sleeve length defaults to arm length + 30 mm to the cuff edge. The sleeve end is the cuff round plus the pleats (default 240 + 40 mm). The cuff's sewing line is the finished round, and the 20 mm button overlap is cut beyond one end. Cut 4 cuff pieces.
+- **Placket.** A slash at the centre front (`PatternPiece.marks`, drawn dashed on the mat and in print) and two placket strips with button marks. The strips have `flatOnly: true`: they are printed and cut but left out of the 3D drape.
+- **3D.** The collar starts as a ring round the neck and is sewn to the neckline. Each cuff starts as a ring beyond the sleeve end, is sewn to it, and its two ends are sewn shut (buttoned).
+- **Shared changes.**
+  - Small pieces (cuffs, collar, placket) are stacked in a column on the mat.
+  - The cut list adds up each piece's own cut quantity, so a pair of cuffs cut 2 each prints "Cut 4".
+  - The technical sheet has construction notes for each garment. The kaftan's notes are unchanged, the iro and buba and the shirt have their own, and the kaftan-only hem flare no longer gives blank dimension lines for the other garments.
+- **Tested.**
+  - Unit tests check: seams match; cut list; body + ease; collar = neckline round; sleeve head = armhole + ease; sleeve end = cuff + pleats; finished sleeve length; slash and button marks in print; tech sheet notes; save and reopen.
+  - A headless drape settles with seams closed (gap 1.6 mm), no body penetration, under 20 cloth crossings, the collar round the neck and the cuffs at the wrists.
+  - The browser e2e opens the template, checks pieces, seams, marks and the drape, and changes the cuff round.
+- **Not done.**
+  - A collar with a fall (a two-piece shirt collar), a yoke, pockets, and a full button front.
+  - Darts or back pleats.
+  - The placket and sleeve placket are not drawn on the 3D shirt.
+  - On the avatar the shirt rides about 6 cm high at the hem, as the buba does: its shoulders and upright cylinder neck hold the neckline above the high point of shoulder. This is the avatar, not the draft. Check the length on a real fitting.
+
 ## Cloth self-collision
 
 Cloth passing through cloth had two causes, both fixed:
@@ -134,7 +157,7 @@ Height, chest, waist, hip, neck, shoulder width and arm length are used. Torso c
 2. Print a tiled PDF at 100%, measure the square and check tile joins; record results here.
 3. Kaftan details not drafted yet: front placket opening, cut-on-fold half pieces (would roughly halve the A4 page count), pockets.
 4. Solver decision, edge-against-edge contact, anisotropic stiffness.
-5. Next garments from the brief: long-sleeve shirt (iro and buba done, see above; darts still to add); then agbada with undergarments, embroidery and trim libraries, workshop blocks.
+5. Next garments from the brief: agbada with undergarments, embroidery and trim libraries, workshop blocks (kaftan, iro and buba, and the long-sleeve shirt are done, see above; darts still to add).
 
 ## Windows acceptance checklist
 

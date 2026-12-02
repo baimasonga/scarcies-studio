@@ -84,6 +84,10 @@ const MIRROR_EDGE: Record<string, string> = {
   underarmFront: 'underarmBack',
   endR: 'endL',
   endL: 'endR',
+  necklineR: 'necklineL',
+  necklineL: 'necklineR',
+  neckFrontR: 'neckFrontL',
+  neckFrontL: 'neckFrontR',
 };
 const mirrorEdgeId = (id: string) => MIRROR_EDGE[id] ?? id;
 
@@ -91,6 +95,8 @@ const LINKED_EDGES = new Set(['shoulderR', 'shoulderL', 'armholeR', 'armholeL', 
 
 const CORNER_NAMES: Record<string, string> = {
   'neckline@0': 'left neck point',
+  'necklineL@0': 'left neck point',
+  'necklineR@0': 'centre front neck',
   'shoulderR@0': 'right neck point',
   'armholeR@0': 'right shoulder point',
   'sideR@0': 'right underarm',
@@ -264,16 +270,16 @@ export function measureDimensions(pattern: Pattern): Record<string, number> {
     if (hem) D.hemWidthPerPanel = Math.abs(hem[0].x - hem[hem.length - 1].x);
     const slit = edge(front, 'slitR')?.points;
     D.sideSlit = slit ? Math.abs(slit[slit.length - 1].y - slit[0].y) : 0;
-    const neck = edge(front, 'neckline');
-    if (neck) D.frontNeckDepth = maxY(neck.points);
+    const necks = front.edges.filter((e) => e.kind === 'neck');
+    if (necks.length) D.frontNeckDepth = Math.max(...necks.map((e) => maxY(e.points)));
     const bn = edge(back, 'neckline');
-    if (neck && bn) D.neckOpeningPerimeter = edgeLength(neck) + edgeLength(bn);
+    if (necks.length && bn) D.neckOpeningPerimeter = necks.reduce((a, e) => a + edgeLength(e), 0) + edgeLength(bn);
     const ah = edge(front, 'armholeR')?.points;
     if (ah) D.armholeDepth = Math.abs(ah[ah.length - 1].y - ah[0].y);
   }
   if (sleeve) {
     D.sleevePieceLength = maxY(sewingLoop(sleeve));
-    D.sleeveFinishedFromShoulder = D.sleevePieceLength + (D.shoulderDrop ?? 0);
+    D.sleeveFinishedFromShoulder = D.sleevePieceLength + (D.shoulderDrop ?? 0) + (D.cuffDepth ?? 0);
     const cuff = edge(sleeve, 'cuff');
     if (cuff) D.cuff = polylineLength(cuff.points);
   }

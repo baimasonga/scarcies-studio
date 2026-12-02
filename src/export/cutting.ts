@@ -79,6 +79,17 @@ export function pieceOps(piece: PatternPiece, meta: PatternMeta): Op[] {
     }
   }
   ops.push(...arrow(piece.grainline[0], piece.grainline[1]));
+  // a slash is cut along the line; a button is marked with a small circle
+  for (const mk of piece.marks ?? []) {
+    if (mk.kind === 'slash') {
+      ops.push({ t: 'path', pts: mk.pts, width: 0.5, stroke: '#000000', dash: [6, 2, 1, 2] });
+      if (mk.label) ops.push({ t: 'text', x: mk.pts[0].x + 3, y: (mk.pts[0].y + mk.pts[mk.pts.length - 1].y) / 2, size: 3.6, text: mk.label.toUpperCase(), color: '#000000', rotate: 90 });
+    } else {
+      const c = mk.pts[0];
+      ops.push({ t: 'path', pts: Array.from({ length: 16 }, (_, i) => v(c.x + 4 * Math.cos((i / 16) * 2 * Math.PI), c.y + 4 * Math.sin((i / 16) * 2 * Math.PI))), closed: true, width: 0.4, stroke: '#000000' });
+      ops.push({ t: 'path', pts: [v(c.x - 2, c.y), v(c.x + 2, c.y)], width: 0.3, stroke: '#000000' });
+    }
+  }
   const g = piece.grainline;
   ops.push({ t: 'text', x: g[0].x + 4, y: (g[0].y + g[1].y) / 2, size: 4, text: 'GRAIN', color: '#000000' });
   const lines = [...pieceLabelLines(piece, meta.garment), `${meta.clientName}`, `Draft v${meta.draftVersion}  ${meta.date}`, 'Sewing line dashed, cut on solid line'];

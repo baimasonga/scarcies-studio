@@ -6,7 +6,7 @@ import { Measurements } from './measurements';
 import { Pattern } from './pattern';
 import { Vec2 } from './geometry';
 
-export type GarmentType = 'kaftan' | 'iro-buba';
+export type GarmentType = 'kaftan' | 'iro-buba' | 'shirt';
 
 /** Design parameters of a block, by key (mm, or a count where noted). */
 export type GarmentParams = Record<string, number>;
@@ -43,7 +43,7 @@ export interface WarpZone {
 
 export interface GarmentDef {
   id: GarmentType;
-  /** "Kaftan", "Iro and buba" */
+  /** "Kaftan", "Iro and buba", "Long-sleeve shirt" */
   name: string;
   draftVersion: number;
   defaults: GarmentParams;
