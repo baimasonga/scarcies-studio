@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BUNDLED_ASSETS } from '../assets/catalog';
-import { BUNDLED_TEMPLATES, Project, newProjectFromTemplate, designParams, projectGarment, serializeProject, parseProject, Asset, Motif, partView, writePartView, wornGarments, draftProject } from '../core/project';
+import { BUNDLED_TEMPLATES, Project, newProjectFromTemplate, designParams, projectGarment, serializeProject, parseProject, Asset, Motif, partView, writePartView, wornGarments, draftProject, addPart, removePart, PART_CHOICES } from '../core/project';
+import type { GarmentType } from '../core/garment';
 import { MEASUREMENT_INFO, Unit, fmt, validateMeasurements, MeasurementKey } from '../core/measurements';
 import { GarmentParams, resolveAutoParams } from '../core/garment';
 import { garmentDef } from '../core/garments';
@@ -109,6 +110,27 @@ export function App() {
     setActivePart(0);
     setHistory(historyStart(p, label));
     setSelection({ kind: 'client' });
+  };
+  // ensemble: wear another garment with this one, or take one off (both undoable)
+  const wearWith = (type: GarmentType) => {
+    const cur = history.entries[history.index].state;
+    const { project: next, index } = addPart(cloneProject(cur), type);
+    const name = next.parts![index - 1].name;
+    setHistory((h) => historyPush(h, next, `Added ${name} to the ensemble`));
+    setDirty(true);
+    setActivePart(index);
+    setSelection({ kind: 'block' });
+    setNotice({ kind: 'info', text: `${name} added, worn under the ${projectGarment(cur).name.toLowerCase()}. Design it on its own tab; the fitting mirror shows them worn together.` });
+  };
+  const takeOff = (id: string) => {
+    const cur = history.entries[history.index].state;
+    const part = cur.parts?.find((x) => x.id === id);
+    if (!part) return;
+    setHistory((h) => historyPush(h, removePart(cloneProject(cur), id), `Removed ${part.name} from the ensemble`));
+    setDirty(true);
+    setActivePart(0);
+    setSelection({ kind: 'client' });
+    setNotice({ kind: 'info', text: `${part.name} removed from the ensemble. Undo (Ctrl+Z) brings it back with its design.` });
   };
   const undo = () => canUndo(history) && (setHistory((h) => historyGo(h, h.index - 1)), setDirty(true));
   const redo = () => canRedo(history) && (setHistory((h) => historyGo(h, h.index + 1)), setDirty(true));
@@ -1373,16 +1395,30 @@ export function App() {
           {inspector()}
         </aside>
         <section className="table">
-          {worn.length > 1 && (
-            <nav className="part-tabs" aria-label="Garments in this ensemble">
-              {[...worn].reverse().map((w) => (
-                <button key={w.index} className={w.index === active ? 'on' : ''} aria-pressed={w.index === active} onClick={() => (setActivePart(w.index), setSelection({ kind: 'client' }))}>
-                  {w.index === 0 ? `${w.name} (outer)` : w.name}
-                </button>
+          <nav className="part-tabs" aria-label="Garments in this ensemble">
+            {worn.length > 1 &&
+              [...worn].reverse().map((w) => (
+                <span key={w.index} className={`part-tab-wrap ${w.index === active ? 'on' : ''}`}>
+                  <button className={`part-tab ${w.index === active ? 'on' : ''}`} aria-pressed={w.index === active} onClick={() => (setActivePart(w.index), setSelection({ kind: 'client' }))}>
+                    {w.index === 0 ? `${w.name} (outer)` : w.name}
+                  </button>
+                  {w.index > 0 && (
+                    <button className="part-x" onClick={() => takeOff(fullProject.parts![w.index - 1].id)} aria-label={`Remove ${w.name} from the ensemble`} title={`Remove ${w.name} from the ensemble (Undo brings it back)`} data-testid={`part-remove-${fullProject.parts![w.index - 1].id}`}>
+                      ×
+                    </button>
+                  )}
+                </span>
               ))}
-              <span className="sub">Each garment has its own design, layers, fabric and print. The fitting mirror shows them worn together.</span>
-            </nav>
-          )}
+            <select className="part-add" value="" onChange={(e) => e.target.value && wearWith(e.target.value as GarmentType)} aria-label="Wear another garment with this one" data-testid="add-part">
+              <option value="">+ Wear with…</option>
+              {PART_CHOICES.map((c) => (
+                <option key={c.type} value={c.type}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+            <span className="sub">{worn.length > 1 ? 'Each garment has its own design, layers, fabric and print. The fitting mirror shows them worn together.' : 'Add trousers, a buba or another garment to design an ensemble, fitted and draped together.'}</span>
+          </nav>
           <ToolOptions
             tool={tool}
             fabrics={fabricAssets}
