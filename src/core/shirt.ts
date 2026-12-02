@@ -502,4 +502,8 @@ export const SHIRT: GarmentDef = {
   draft: draftShirt,
   handles: shirtHandles,
   warpZone: shirtWarp,
+  autoValues: (m, params) => {
+    const p = { ...DEFAULT_SHIRT, ...params } as ShirtParams;
+    return { neckWidth: 2 * shirtNeckHalfWidth(m, p), frontNeckDepth: shirtFrontNeckDepth(m, p), armholeDepth: autoShirtArmhole(m, p), sleeveLength: autoShirtSleeve(m) };
+  },
 };

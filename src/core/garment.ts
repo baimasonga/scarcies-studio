@@ -53,6 +53,28 @@ export interface GarmentDef {
   draft(m: Measurements, p: GarmentParams): Pattern;
   handles(pattern: Pattern, p: GarmentParams): Handle[];
   warpZone(pieceId: string, at: Vec2, pattern: Pattern, p: GarmentParams): WarpZone | null;
+  /**
+   * The values the draft uses for parameters where 0 means "automatic" (from
+   * the measurements). A Reshape drag or alteration on such a parameter starts
+   * from this value, not from 0.
+   */
+  autoValues?(m: Measurements, p: GarmentParams): GarmentParams;
+}
+
+/**
+ * The block with "automatic" (0) parameters filled in wherever an alteration
+ * changes them, so "+5 cm" means 5 cm more than the automatic value.
+ */
+export function resolveAutoParams(def: GarmentDef, m: Measurements, block: GarmentParams, alterations: { visible: boolean; deltas: Record<string, number | undefined> }[] | undefined): GarmentParams {
+  if (!def.autoValues) return block;
+  const changed = new Set<string>();
+  for (const a of alterations ?? []) if (a.visible) for (const [k, d] of Object.entries(a.deltas)) if (d) changed.add(k);
+  const need = Object.keys(block).filter((k) => block[k] === 0 && changed.has(k));
+  if (!need.length) return block;
+  const auto = def.autoValues(m, { ...def.defaults, ...block });
+  const out = { ...block };
+  for (const k of need) if (Number.isFinite(auto[k]) && auto[k] > 0) out[k] = auto[k];
+  return out;
 }
 
 /** Body lengths below the high point of shoulder, matching the avatar (sim/body.ts). */

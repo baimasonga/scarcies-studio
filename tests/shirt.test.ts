@@ -5,7 +5,7 @@ import { diagnose } from '../src/core/pattern';
 import { polylineLength, bounds } from '../src/core/geometry';
 import { printablePieces } from '../src/core/kaftan';
 import { applyShapes, measureDimensions } from '../src/core/shape';
-import { BUNDLED_TEMPLATES, newProjectFromTemplate, draftProject, serializeProject, parseProject } from '../src/core/project';
+import { BUNDLED_TEMPLATES, newProjectFromTemplate, draftProject, serializeProject, parseProject, designParams } from '../src/core/project';
 import { layoutPieces, pieceOps } from '../src/export/cutting';
 import { techSheet } from '../src/export/techsheet';
 import { buildClothMesh } from '../src/sim/clothMesh';
@@ -117,3 +117,17 @@ describe('long-sleeve shirt draft', () => {
     expect(kHi).toBeLessThan(L.waistY + 150);
   });
 }, 180000);
+
+describe('automatic parameters', () => {
+  it('a drag on an automatic sleeve length starts from the automatic length, not from 0', () => {
+    const t = BUNDLED_TEMPLATES.find((x) => x.id === 'shirt-classic')!;
+    const p = newProjectFromTemplate(t, [], 'Test');
+    expect(p.garment.sleeveLength).toBe(0);
+    p.alterations = [{ id: 'a', name: 'Longer sleeve', visible: true, tool: 'manual', deltas: { sleeveLength: 50 } }];
+    expect(designParams(p).sleeveLength).toBeCloseTo(autoShirtSleeve(m) + 50, 6);
+    expect(draftProject(p).dimensions.sleeveFinishedFromShoulder).toBeCloseTo(autoShirtSleeve(m) + 50, 6);
+    // hidden, the layer changes nothing and the sleeve follows the arm again
+    p.alterations[0].visible = false;
+    expect(designParams(p).sleeveLength).toBe(0);
+  });
+});

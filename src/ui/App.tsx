@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BUNDLED_ASSETS } from '../assets/catalog';
 import { BUNDLED_TEMPLATES, Project, newProjectFromTemplate, designParams, projectGarment, serializeProject, parseProject, Asset, Motif } from '../core/project';
 import { MEASUREMENT_INFO, Unit, fmt, validateMeasurements, MeasurementKey } from '../core/measurements';
-import { GarmentParams } from '../core/garment';
+import { GarmentParams, resolveAutoParams } from '../core/garment';
 import { garmentDef } from '../core/garments';
 import { printablePieces } from '../core/kaftan';
 import { diagnose } from '../core/pattern';
@@ -40,6 +40,12 @@ function useDebounced<T>(value: T, ms: number): T {
 function cloneProject(p: Project): Project {
   const { assets, ...rest } = p;
   return { ...structuredClone(rest), assets: { ...assets } } as Project;
+}
+
+/** A parameter's value as a drag on it starts: an automatic (0) value counts as what the draft uses. */
+function startValue(p: Project, param: string): number {
+  const d = projectGarment(p);
+  return resolveAutoParams(d, p.client.measurements, designParams(p), [{ visible: true, deltas: { [param]: 1 } }])[param];
 }
 
 const PIECE_NAMES: Record<string, string> = { front: 'Front', back: 'Back', sleeve: 'Sleeve', wrapper: 'Wrapper', cuff: 'Cuff', collar: 'Collar stand', placket: 'Placket strip' };
@@ -246,7 +252,7 @@ export function App() {
       // refine the selected alteration if it already changes this measurement; otherwise start a new layer
       const sel = selectionRef.current;
       const selAlt = sel.kind === 'alteration' ? cur.alterations.find((x) => x.id === sel.id && x.deltas[a.param] !== undefined) : undefined;
-      t = dragTarget.current = { dragId: a.dragId, layerId: selAlt?.id ?? newId('alt'), base: selAlt?.deltas[a.param] ?? 0, isNew: !selAlt, startEffective: designParams(cur)[a.param] };
+      t = dragTarget.current = { dragId: a.dragId, layerId: selAlt?.id ?? newId('alt'), base: selAlt?.deltas[a.param] ?? 0, isNew: !selAlt, startEffective: startValue(cur, a.param) };
     }
     const target = t;
     const delta = a.value !== undefined ? target.base + (a.value - target.startEffective) : target.base + (a.delta ?? 0);
@@ -894,7 +900,7 @@ export function App() {
               onClick={() => {
                 update((p) => {
                   const layer = p.alterations.find((x) => x.id === a.id)!;
-                  p.garment = mergeIntoBlock(p.garment, layer, projectGarment(p).params);
+                  p.garment = mergeIntoBlock(resolveAutoParams(projectGarment(p), p.client.measurements, p.garment, [layer]), layer, projectGarment(p).params);
                   p.alterations = p.alterations.filter((x) => x.id !== a.id);
                   return p;
                 }, `Merged "${a.name}" into the block`);

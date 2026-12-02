@@ -2,7 +2,7 @@
 // template's garment); everything garment-specific goes through this table.
 
 import { GarmentDef, GarmentType } from './garment';
-import { DEFAULT_KAFTAN, KAFTAN_DRAFT_VERSION, KAFTAN_PARAM_INFO, draftKaftan } from './kaftan';
+import { DEFAULT_KAFTAN, KAFTAN_DRAFT_VERSION, KAFTAN_PARAM_INFO, KaftanParams, autoArmholeDepth, draftKaftan } from './kaftan';
 import { IRO_BUBA } from './iroBuba';
 import { SHIRT } from './shirt';
 import { reshapeHandles, warpZone } from './tools';
@@ -29,6 +29,7 @@ export const KAFTAN: GarmentDef = {
   draft: (m, p) => draftKaftan(m, { ...DEFAULT_KAFTAN, ...p }),
   handles: reshapeHandles,
   warpZone,
+  autoValues: (m, p) => ({ armholeDepth: autoArmholeDepth(m, { ...DEFAULT_KAFTAN, ...p } as KaftanParams) }),
 };
 
 export const GARMENTS: Record<GarmentType, GarmentDef> = { kaftan: KAFTAN, 'iro-buba': IRO_BUBA, shirt: SHIRT };

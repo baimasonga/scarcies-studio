@@ -8,7 +8,7 @@ import { Measurements, DEFAULT_MEASUREMENTS, Unit } from './measurements';
 import { DEFAULT_KAFTAN } from './kaftan';
 import { DEFAULT_SHIRT } from './shirt';
 import { DEFAULT_IRO_BUBA } from './iroBuba';
-import { GarmentDef, GarmentParams, GarmentType } from './garment';
+import { GarmentDef, GarmentParams, GarmentType, resolveAutoParams } from './garment';
 import { garmentDef } from './garments';
 import { bounds, round } from './geometry';
 import { Pattern, sewingLoop } from './pattern';
@@ -206,7 +206,8 @@ export function projectGarment(p: Project): GarmentDef {
 
 /** The design actually drafted: block plus visible alteration layers. */
 export function designParams(p: Project): GarmentParams {
-  return effectiveGarment(p.garment, p.alterations, projectGarment(p).params);
+  const def = projectGarment(p);
+  return effectiveGarment(resolveAutoParams(def, p.client.measurements, p.garment, p.alterations), p.alterations, def.params);
 }
 
 export function draftProject(p: Project): Pattern {

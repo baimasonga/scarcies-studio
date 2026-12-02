@@ -371,5 +371,6 @@ export const IRO_BUBA: GarmentDef = {
   draft: draftIroBuba,
   handles: bubaHandles,
   warpZone: bubaWarp,
+  autoValues: (m, p) => ({ armholeDepth: autoBubaArmhole(m, { ...DEFAULT_IRO_BUBA, ...p } as IroBubaParams) }),
 };
 
