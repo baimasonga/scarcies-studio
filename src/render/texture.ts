@@ -4,7 +4,7 @@
 // placed on the flat piece lands in the same spot everywhere.
 
 import { PatternPiece, cuttingLoop } from '../core/pattern';
-import { Project, Asset } from '../core/project';
+import { Project, Asset, FabricSettings, fabricFor } from '../core/project';
 import { bounds, Vec2, pointAt, polylineLength } from '../core/geometry';
 
 export interface BakedPiece {
@@ -49,8 +49,7 @@ export async function loadAssetImages(assets: Record<string, Asset>): Promise<Ma
 }
 
 /** Fabric repeat matrix: image pixels -> piece mm. */
-export function fabricMatrix(project: Project, img: { width: number; height: number }): DOMMatrix {
-  const f = project.fabric;
+export function fabricMatrix(f: FabricSettings, img: { width: number; height: number }): DOMMatrix {
   const s = f.repeatWidthMm / img.width;
   const rot = f.rotationDeg + (f.direction === 'weft' ? 90 : 0);
   return new DOMMatrix().translateSelf(f.offsetXMm, f.offsetYMm).rotateSelf(rot).scaleSelf(s, s);
@@ -96,11 +95,12 @@ export function bakePiece(piece: PatternPiece, project: Project, images: Map<str
   // base colour outside the print so seams never show transparent
   ctx.fillStyle = '#d9cfc0';
   ctx.fillRect(minX, minY, widthMm, heightMm);
-  const fabricImg = images.get(project.fabric.assetId);
+  const fabric = fabricFor(project, piece.id);
+  const fabricImg = images.get(fabric.assetId);
   if (fabricImg) {
     const pat = ctx.createPattern(fabricImg, 'repeat');
     if (pat) {
-      pat.setTransform(fabricMatrix(project, fabricImg));
+      pat.setTransform(fabricMatrix(fabric, fabricImg));
       ctx.fillStyle = pat;
       ctx.fillRect(minX, minY, widthMm, heightMm);
     }
@@ -113,6 +113,7 @@ export function bakePiece(piece: PatternPiece, project: Project, images: Map<str
     if (e && img) drawTrim(ctx, e.points, img, t.widthMm);
   }
   for (const m of project.motifs) {
+    if (m.hidden) continue;
     if (m.pieceId !== piece.id && m.pieceId !== basePiece) continue;
     const img = images.get(m.assetId);
     if (!img) continue;

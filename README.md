@@ -4,6 +4,26 @@ An offline desktop dressmaking studio for African garments, for seamstresses and
 
 **Status: prototype, milestone 1 (kaftan).** See [docs/HANDOFF.md](docs/HANDOFF.md) for exactly what is implemented, what was tested where, and what is still pending. Windows acceptance testing, physical print checks and sewn-sample fitting have **not** been done yet.
 
+## The fashion canvas
+
+The studio works like a photo editor, with dressmaking tools in place of photo tools:
+
+| Tool (key) | Like this photo tool | In the workroom | What it does |
+|---|---|---|---|
+| Reshape (V) | Move / direct select | Pattern master and pencil | Drag round handles (hem, side seam, hem corner, neck point, neckline, sleeve end, cuff) to change the pattern; drag a motif's dashed circle to move it |
+| Pan (H, or hold Space) | Hand | Sliding the paper | Slide the cutting mat; scroll to zoom; Fit and 1:1 buttons |
+| Tape measure (M) | Ruler | Tape measure | Drag for a straight measurement; click a seam line to read its sewing length |
+| Fabric Fill (F) | Paint bucket | Laying fabric on a piece | Click a piece to cut it from another fabric (contrast sleeves); Alt-click returns it to the main fabric |
+| Motif Stamp (S) | Stamp | Embroidery placement | Click on a piece to place a motif |
+| Seam Pen (P) | Pen | Tailor's chalk | Click a side seam to set where the slit ends, or the centre line to set the neckline depth |
+| Fit Warp (W) | Liquify | Pinning in or letting out | Drag sideways inside a piece: upper body changes chest ease, lower body the hem flare, sleeve the cuff |
+
+- **Layers**: the kaftan block is the base layer. Reshape, Fit Warp and Seam Pen add **alteration layers** (like adjustment layers): each holds signed changes such as "Length +5 cm". The pattern is block + visible alterations. Hide a layer to compare, merge it into the block, or delete it. Client measurements are separate and never changed by a design edit. A blue dotted outline shows the block under the alterations.
+- **History**: every change is a named step (a drag is one step). Ctrl+Z / Ctrl+Y, or click a step to go back to it. **Client fittings** save a named snapshot (measurements, block, alterations) in the project file and restore it later.
+- **Cutting mat**: green mat with a 1 cm grid (1 inch when the client uses inches), tape-measure rulers along the edges with a cursor mark, pieces at true proportions.
+- **Inspector**: properties of the selected layer: measurements, block, fabric, piece, alteration, motif or trim.
+- **Fitting mirror**: the 3D avatar and simulated garment beside the mat; it re-drapes when you pause dragging.
+
 ## What works in this milestone
 
 - **Design table**: kaftan block (front, back, two sleeves) drafted in millimetres from client measurements plus separate design ease and seam allowances. Editable length, sleeve, cuff, neckline, slits, flare, ease and allowances. Seam pairing and seam-length diagnostics.
@@ -40,11 +60,11 @@ The installer bundles the WebView2 runtime offline installer, so it installs wit
 ## First fitting (reproduce)
 
 1. Start the app. The "Classic kaftan" template opens with a sample client.
-2. Enter the client's measurements (left panel) in cm or inches. Hover `?` for how to measure.
-3. Set garment length, sleeve length and chest ease under **Kaftan**. Watch the finished dimensions box.
-4. Pick a print or **Import fabric photo…**, then set **Repeat width** to the real width of one repeat measured on the cloth.
+2. Enter the client's measurements in the inspector (layer **Measurements**) in cm or inches. Hover `?` for how to measure.
+3. With **Reshape (V)**, drag the hem handle to set the length and the side-seam handle to set the chest ease, or type values on the **Kaftan block** layer. Watch the finished dimensions box.
+4. Select the **Fabric** layer, pick a print or **Import fabric photo…**, then set **Repeat width** to the real width of one repeat measured on the cloth.
 5. Drag the medallion's dashed circle on the front piece to place it. The 3D garment updates.
-6. Wait for "Settled" under the fitting room. Use Front / Side / Back to inspect.
+6. Wait for "Settled" in the status bar. Use Front / Side / Back on the fitting mirror to inspect.
 7. **Save** to a `.scarcies` file.
 8. **Print desk → Tiled A4 PDF**. Print at 100% / Actual size and measure the 100 mm square before cutting.
 
@@ -52,11 +72,11 @@ The installer bundles the WebView2 runtime offline installer, so it installs wit
 
 | Folder | What |
 |---|---|
-| `src/core` | Pure TypeScript, mm units: geometry, measurements, kaftan draft, pattern pieces/seams/diagnostics, project format |
+| `src/core` | Pure TypeScript, mm units: geometry, measurements, kaftan draft, pattern pieces/seams/diagnostics, project format, alteration layers and history (`layers.ts`), canvas tool geometry (`tools.ts`) |
 | `src/sim` | Avatar body model, sewing mesh from the pattern, XPBD cloth solver, Web Worker |
 | `src/render` | Fabric/motif/trim texture baking per piece, avatar meshes |
 | `src/export` | Display list, PDF writer, tiled/plotter/SVG cutting pattern, technical sheet, illustration helpers |
-| `src/ui` | React app: design table, fitting room (Three.js), print desk |
+| `src/ui` | React app: cutting-mat canvas, tool rail, layers, history, inspector, fitting mirror (Three.js), print desk |
 | `src-tauri` | Desktop shell (Tauri 2) and the `safe-save` crate |
 
 The sewing mesh, the on-screen pattern and the cutting exports are all generated from the same `Pattern` object. The on-screen layout transform is separate from the physical 1:1 export scale.

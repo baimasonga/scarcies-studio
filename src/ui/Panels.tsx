@@ -1,0 +1,349 @@
+import { useEffect, useRef, useState } from 'react';
+import { Project, Asset } from '../core/project';
+import { Alteration, History, describeDeltas, canUndo, canRedo } from '../core/layers';
+import { TOOLS, ToolId } from '../core/tools';
+import { Selection } from './Canvas';
+
+// ---------- tool rail ----------
+
+const ICONS: Record<ToolId, string> = {
+  reshape: 'M6 3l12 7.5-5.5 1.3L10 18z',
+  hand: 'M8 13V6a1.5 1.5 0 013 0v5M11 11V4.5a1.5 1.5 0 013 0V11M14 11V6a1.5 1.5 0 013 0v8c0 4-2.5 7-6 7-3 0-4.5-1.7-6-4.5L3.3 13a1.5 1.5 0 012.6-1.4L8 14.5',
+  tape: 'M3.5 12a7 7 0 1014 0 7 7 0 10-14 0M10.5 12h11v4h-11M10.5 9.5a2.5 2.5 0 110 5',
+  fill: 'M4.5 11.5l6.5-6.5 7.5 7.5-6.5 6.5zM4.5 11.5h14M19.5 15c1 1.6 1.8 2.9 1.8 3.8a1.8 1.8 0 01-3.6 0c0-.9.8-2.2 1.8-3.8',
+  stamp: 'M9.5 3.5h5v5.5l3.5 3H6l3.5-3zM5 15.5h14v3H5z',
+  pen: 'M4 20l3.5-11L15 4.5 19.5 9 15 16.5zM4 20l6.5-6.5M11.5 11.5a1.5 1.5 0 102 2',
+  warp: 'M12 4v16M3 12h6M15 12h6M6 9l-3 3 3 3M18 9l3 3-3 3',
+};
+
+const SHORT: Record<ToolId, string> = { reshape: 'Reshape', hand: 'Pan', tape: 'Tape', fill: 'Fill', stamp: 'Stamp', pen: 'Pen', warp: 'Warp' };
+
+export function ToolRail({ tool, onTool }: { tool: ToolId; onTool(t: ToolId): void }) {
+  return (
+    <nav className="rail" aria-label="Tools">
+      {TOOLS.map((t) => (
+        <button
+          key={t.id}
+          className={tool === t.id ? 'on' : ''}
+          onClick={() => onTool(t.id)}
+          title={`${t.name} (${t.key})\nLike the ${t.like} tool in a photo editor; in the workroom: ${t.workroom}.\n\n${t.hint}`}
+          aria-label={`${t.name} (${t.key})`}
+          aria-pressed={tool === t.id}
+          data-testid={`tool-${t.id}`}
+        >
+          <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden>
+            <path d={ICONS[t.id]} fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+          </svg>
+          <span>{SHORT[t.id]}</span>
+          <kbd>{t.key}</kbd>
+        </button>
+      ))}
+    </nav>
+  );
+}
+
+// ---------- layers ----------
+
+const Eye = ({ on, onClick, label }: { on: boolean; onClick(): void; label: string }) => (
+  <button
+    className={`eye ${on ? '' : 'off'}`}
+    onClick={(e) => {
+      e.stopPropagation();
+      onClick();
+    }}
+    aria-label={`${on ? 'Hide' : 'Show'} ${label}`}
+    aria-pressed={on}
+    title={on ? 'Hide' : 'Show'}
+  >
+    <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden>
+      {on ? (
+        <path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12zM12 9a3 3 0 100 6 3 3 0 100-6" fill="none" stroke="currentColor" strokeWidth="1.6" />
+      ) : (
+        <path d="M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6S2 12 2 12zM4 20L20 4" fill="none" stroke="currentColor" strokeWidth="1.6" />
+      )}
+    </svg>
+  </button>
+);
+
+const TOOL_TAG: Record<Alteration['tool'], string> = { reshape: 'Reshape', warp: 'Fit Warp', pen: 'Seam Pen', manual: 'Typed' };
+
+interface LayersProps {
+  project: Project;
+  selection: Selection;
+  hiddenPieces: Set<string>;
+  fmtSigned(mm: number): string;
+  onSelect(s: Selection): void;
+  onToggleAlteration(id: string): void;
+  onToggleMotif(id: string): void;
+  onTogglePiece(id: string): void;
+  onNewAlteration(): void;
+}
+
+export function LayersPanel(p: LayersProps) {
+  const { project, selection } = p;
+  const is = (s: Selection) => JSON.stringify(s) === JSON.stringify(selection);
+  const row = (s: Selection, content: React.ReactNode, testId?: string, extraClass = '') => (
+    <li className={`layer ${is(s) ? 'sel' : ''} ${extraClass}`} onClick={() => p.onSelect(s)} data-testid={testId} tabIndex={0} onKeyDown={(e) => e.key === 'Enter' && p.onSelect(s)}>
+      {content}
+    </li>
+  );
+  const assetName = (id: string) => project.assets[id]?.name ?? id;
+  const pieces: [string, string][] = [
+    ['front', 'Front'],
+    ['back', 'Back'],
+    ['sleeve', 'Sleeve ×2'],
+  ];
+  return (
+    <section className="dock layers" aria-label="Layers">
+      <header>
+        <h2>Layers</h2>
+        <button onClick={p.onNewAlteration} title="Add an empty alteration layer and type its changes" data-testid="new-alteration">
+          + Alteration
+        </button>
+      </header>
+      <ul>
+        <li className="group">Alterations (adjustment layers)</li>
+        {project.alterations.length === 0 && <li className="empty">None yet. Drag a handle with Reshape, or use Fit Warp or Seam Pen.</li>}
+        {[...project.alterations].reverse().map((a) =>
+          row(
+            { kind: 'alteration', id: a.id },
+            <>
+              <Eye on={a.visible} onClick={() => p.onToggleAlteration(a.id)} label={a.name} />
+              <span className="lname">
+                {a.name}
+                <small>{describeDeltas(a, p.fmtSigned)}</small>
+              </span>
+              <span className="tag">{TOOL_TAG[a.tool]}</span>
+            </>,
+            `layer-alt-${a.id}`,
+            a.visible ? '' : 'hidden',
+          ),
+        )}
+        <li className="group">Embellishments</li>
+        {project.motifs.map((m) =>
+          row(
+            { kind: 'motif', id: m.id },
+            <>
+              <Eye on={!m.hidden} onClick={() => p.onToggleMotif(m.id)} label={assetName(m.assetId)} />
+              <span className="lname">
+                {assetName(m.assetId)}
+                <small>motif on {m.pieceId}</small>
+              </span>
+            </>,
+            `layer-motif-${m.id}`,
+            m.hidden ? 'hidden' : '',
+          ),
+        )}
+        {project.trims.map((t) =>
+          row(
+            { kind: 'trim', id: t.id },
+            <>
+              <span className="eye-space" />
+              <span className="lname">
+                {assetName(t.assetId)}
+                <small>
+                  trim on {t.pieceId} {t.edgeId}
+                </small>
+              </span>
+            </>,
+          ),
+        )}
+        {project.motifs.length + project.trims.length === 0 && <li className="empty">Use Motif Stamp to place a motif.</li>}
+        <li className="group">Fabric</li>
+        {row(
+          { kind: 'fabric' },
+          <>
+            <span className="swatch" style={{ backgroundImage: `url("${project.assets[project.fabric.assetId]?.dataUrl ?? ''}")` }} />
+            <span className="lname">
+              {assetName(project.fabric.assetId)}
+              <small>main fabric</small>
+            </span>
+          </>,
+          'layer-fabric',
+        )}
+        {Object.entries(project.pieceFabrics).map(([pid, f]) =>
+          row(
+            { kind: 'piece', id: pid },
+            <>
+              <span className="swatch" style={{ backgroundImage: `url("${project.assets[f.assetId]?.dataUrl ?? ''}")` }} />
+              <span className="lname">
+                {assetName(f.assetId)}
+                <small>Fabric Fill on {pid}</small>
+              </span>
+            </>,
+            `layer-fill-${pid}`,
+          ),
+        )}
+        <li className="group">Pattern pieces</li>
+        {pieces.map(([id, name]) =>
+          row(
+            { kind: 'piece', id },
+            <>
+              <Eye on={!p.hiddenPieces.has(id)} onClick={() => p.onTogglePiece(id)} label={name} />
+              <span className="lname">{name}</span>
+            </>,
+            `layer-piece-${id}`,
+          ),
+        )}
+        {row(
+          { kind: 'block' },
+          <>
+            <span className="eye-space lock" title="The block is the base layer">
+              ▣
+            </span>
+            <span className="lname">
+              Kaftan block
+              <small>{project.template.name}</small>
+            </span>
+          </>,
+          'layer-block',
+        )}
+        {row(
+          { kind: 'client' },
+          <>
+            <span className="eye-space lock">◉</span>
+            <span className="lname">
+              Measurements
+              <small>{project.client.name}</small>
+            </span>
+          </>,
+          'layer-client',
+        )}
+      </ul>
+    </section>
+  );
+}
+
+// ---------- history ----------
+
+interface HistoryProps {
+  history: History<Project>;
+  project: Project;
+  onGo(index: number): void;
+  onUndo(): void;
+  onRedo(): void;
+  onSaveFitting(name: string): void;
+  onRestoreFitting(id: string): void;
+  onDeleteFitting(id: string): void;
+}
+
+export function HistoryPanel(p: HistoryProps) {
+  const list = useRef<HTMLOListElement>(null);
+  const [name, setName] = useState('');
+  useEffect(() => {
+    list.current?.querySelector('.cur')?.scrollIntoView({ block: 'nearest' });
+  }, [p.history.index, p.history.entries.length]);
+  const fittings = p.project.fittings;
+  return (
+    <section className="dock history" aria-label="History">
+      <header>
+        <h2>History</h2>
+        <button onClick={p.onUndo} disabled={!canUndo(p.history)} title="Undo (Ctrl+Z)" data-testid="undo">
+          ↶ Undo
+        </button>
+        <button onClick={p.onRedo} disabled={!canRedo(p.history)} title="Redo (Ctrl+Y)" data-testid="redo">
+          ↷ Redo
+        </button>
+      </header>
+      <ol ref={list} data-testid="history-list">
+        {p.history.entries.map((e, i) => (
+          <li key={i} className={i === p.history.index ? 'cur' : i > p.history.index ? 'future' : ''} onClick={() => p.onGo(i)}>
+            {e.label}
+          </li>
+        ))}
+      </ol>
+      <div className="fittings">
+        <h3>Client fittings</h3>
+        <form
+          className="row"
+          onSubmit={(e) => {
+            e.preventDefault();
+            p.onSaveFitting(name.trim() || `Fitting ${fittings.length + 1}`);
+            setName('');
+          }}
+        >
+          <input value={name} onChange={(e) => setName(e.target.value)} placeholder={`Fitting ${fittings.length + 1}`} aria-label="Fitting name" />
+          <button type="submit" data-testid="save-fitting">
+            Save fitting
+          </button>
+        </form>
+        <ul>
+          {fittings.map((f) => (
+            <li key={f.id}>
+              <span>
+                {f.name} <small>{f.at.slice(0, 10)}</small>
+              </span>
+              <button onClick={() => p.onRestoreFitting(f.id)}>Restore</button>
+              <button className="x" onClick={() => p.onDeleteFitting(f.id)} aria-label={`Delete ${f.name}`}>
+                ×
+              </button>
+            </li>
+          ))}
+        </ul>
+      </div>
+    </section>
+  );
+}
+
+// ---------- tool options bar ----------
+
+interface OptionsProps {
+  tool: ToolId;
+  fabrics: Asset[];
+  motifs: Asset[];
+  fillAsset: string;
+  stampAsset: string;
+  stampWidth: number;
+  fmt(mm: number): string;
+  onFillAsset(id: string): void;
+  onStampAsset(id: string): void;
+  onStampWidth(mm: number): void;
+  onImportFabric(): void;
+  showGhost: boolean;
+  onShowGhost(on: boolean): void;
+}
+
+export function ToolOptions(p: OptionsProps) {
+  const t = TOOLS.find((x) => x.id === p.tool)!;
+  return (
+    <div className="options" data-testid="tool-options">
+      <b>{t.name}</b>
+      <span className="like">
+        like {t.like} · {t.workroom}
+      </span>
+      {p.tool === 'fill' && (
+        <span className="swatches" role="radiogroup" aria-label="Fill fabric">
+          {p.fabrics.map((a) => (
+            <button key={a.id} role="radio" aria-checked={p.fillAsset === a.id} className={`sw ${p.fillAsset === a.id ? 'on' : ''}`} onClick={() => p.onFillAsset(a.id)} title={a.name} data-testid={`fill-${a.id}`}>
+              <span style={{ backgroundImage: `url("${a.dataUrl}")` }} />
+            </button>
+          ))}
+          <button onClick={p.onImportFabric}>Import photo…</button>
+        </span>
+      )}
+      {p.tool === 'stamp' && (
+        <span className="swatches" role="radiogroup" aria-label="Motif">
+          {p.motifs.map((a) => (
+            <button key={a.id} role="radio" aria-checked={p.stampAsset === a.id} className={`sw ${p.stampAsset === a.id ? 'on' : ''}`} onClick={() => p.onStampAsset(a.id)} title={a.name}>
+              <span style={{ backgroundImage: `url("${a.dataUrl}")`, backgroundSize: 'contain' }} />
+            </button>
+          ))}
+          <label>
+            Width{' '}
+            <select value={p.stampWidth} onChange={(e) => p.onStampWidth(Number(e.target.value))}>
+              {[80, 100, 120, 140, 160, 200, 250].map((w) => (
+                <option key={w} value={w}>
+                  {p.fmt(w)}
+                </option>
+              ))}
+            </select>
+          </label>
+        </span>
+      )}
+      <span className="spacer" />
+      <label className="check" title="Show the block without alterations as a blue dotted line">
+        <input type="checkbox" checked={p.showGhost} onChange={(e) => p.onShowGhost(e.target.checked)} /> Show block outline
+      </label>
+    </div>
+  );
+}

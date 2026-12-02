@@ -138,7 +138,7 @@ export async function fabricSwatch(project: Project, sizeMm = 100, px = 400): Pr
   const ctx = c.getContext('2d')!;
   ctx.scale(px / sizeMm, px / sizeMm);
   const pat = ctx.createPattern(img, 'repeat')!;
-  pat.setTransform(fabricMatrix(project, img));
+  pat.setTransform(fabricMatrix(project.fabric, img));
   ctx.fillStyle = pat;
   ctx.fillRect(0, 0, sizeMm, sizeMm);
   return c.toDataURL('image/jpeg', 0.9);

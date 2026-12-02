@@ -238,6 +238,7 @@ try {
 
   // --- fabric presets affect drape ---
   const drape = {};
+  await page.click('[data-testid=layer-fabric]');
   for (const id of ['bazin', 'chiffon']) {
     await page.selectOption('[data-testid=f-preset]', id);
     await page.waitForTimeout(500);
@@ -247,6 +248,87 @@ try {
     await page.screenshot({ path: `${OUT}/e2e-06-${id}.png` });
   }
   check('fabric presets visibly change drape (hem width or sleeve droop differs)', Math.abs(drape.bazin.hemWidth - drape.chiffon.hemWidth) > 20 || Math.abs(drape.bazin.sleeveMeanY - drape.chiffon.sleeveMeanY) > 15, drape);
+
+
+  // --- fashion canvas: layers, Reshape, Fit Warp, Seam Pen, Fabric Fill, history ---
+  const center = (b) => ({ x: b.x + b.width / 2, y: b.y + b.height / 2 });
+  const dragBy = async (from, dx, dy) => {
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    for (let i = 1; i <= 8; i++) await page.mouse.move(from.x + (dx * i) / 8, from.y + (dy * i) / 8);
+    await page.mouse.up();
+    await page.waitForTimeout(300);
+  };
+  const state = () => H(() => ({ len: window.__scarcies.getPattern().dimensions.length, chest: window.__scarcies.getPattern().dimensions.finishedChest, slit: window.__scarcies.getPattern().dimensions.sideSlit, block: { ...window.__scarcies.getProject().garment }, alts: window.__scarcies.getProject().alterations, fills: window.__scarcies.getProject().pieceFabrics, hist: window.__scarcies.history() }));
+  await page.keyboard.press('v');
+  await page.click('[data-testid=tool-reshape]');
+  const k0 = await state();
+  const hemH = center(await page.locator('[data-testid="handle-front:hem"] circle').boundingBox());
+  const sideH = center(await page.locator('[data-testid="handle-front:side"] circle').boundingBox());
+  const flareH = center(await page.locator('[data-testid="handle-front:flare"] circle').boundingBox());
+  await dragBy(hemH, 0, 25);
+  const k1 = await state();
+  const hemAlt = k1.alts.find((a) => a.deltas.length !== undefined);
+  check('Reshape: dragging the hem handle adds an alteration layer; pattern length = block + layer; block and measurements unchanged',
+    k1.alts.length === k0.alts.length + 1 && hemAlt && hemAlt.deltas.length > 20 && Math.abs(k1.len - (k0.len + hemAlt.deltas.length)) < 0.01 && k1.block.length === k0.block.length && k1.hist.labels.at(-1) === 'Reshape: hem',
+    { before: k0.len, after: k1.len, layer: hemAlt, lastStep: k1.hist.labels.at(-1) });
+  await page.click(`[data-testid=layer-alt-${hemAlt.id}] .eye`);
+  const kHidden = await state();
+  await page.click(`[data-testid=layer-alt-${hemAlt.id}] .eye`);
+  const kShown = await state();
+  check('Layers: hiding the alteration restores the block length, showing it re-applies it', Math.abs(kHidden.len - k0.len) < 0.01 && Math.abs(kShown.len - k1.len) < 0.01, { hidden: kHidden.len, shown: kShown.len });
+  await page.mouse.click(5, 300); // focus away from inputs
+  await page.keyboard.press('Control+z');
+  await page.keyboard.press('Control+z');
+  await page.keyboard.press('Control+z');
+  const kUndo = await state();
+  await page.keyboard.press('Control+y');
+  await page.keyboard.press('Control+y');
+  await page.keyboard.press('Control+y');
+  const kRedo = await state();
+  check('History: Ctrl+Z takes the hem change back out, Ctrl+Y puts it back', Math.abs(kUndo.len - k0.len) < 0.01 && kUndo.alts.length === k0.alts.length && Math.abs(kRedo.len - k1.len) < 0.01, { undo: kUndo.len, redo: kRedo.len });
+
+  // Fit Warp: drag outwards in the upper front near the right side seam
+  await page.keyboard.press('w');
+  await dragBy({ x: sideH.x - 30, y: sideH.y + 20 }, 12, 0);
+  const k2 = await state();
+  const warpAlt = k2.alts.find((a) => a.tool === 'warp');
+  check('Fit Warp: dragging outwards in the chest area lets out chest ease on a new layer', warpAlt && warpAlt.deltas.chestEase > 0 && k2.chest > k1.chest + 20 && k2.block.chestEase === k0.block.chestEase, { layer: warpAlt, chest: [k1.chest, k2.chest] });
+
+  // Seam Pen: click on the side seam 70% of the way from underarm to hem; the slit should start there
+  // the warp widened the panel: read the side seam's handles again
+  await page.keyboard.press('v');
+  await page.waitForTimeout(200);
+  const side2 = center(await page.locator('[data-testid="handle-front:side"] circle').boundingBox());
+  const flare2 = center(await page.locator('[data-testid="handle-front:flare"] circle').boundingBox());
+  await page.keyboard.press('p');
+  const at = { x: side2.x + (flare2.x - side2.x) * 0.7, y: side2.y + (flare2.y - side2.y) * 0.7 };
+  const pxPerMm = (flare2.y - side2.y) / (k2.len - (k1.block.shoulderSlope + (await H(() => window.__scarcies.getPattern().dimensions.armholeDepth))));
+  await page.mouse.click(at.x, at.y);
+  await page.waitForTimeout(300);
+  const k3 = await state();
+  const expectSlit = (flare2.y - at.y) / pxPerMm;
+  check('Seam Pen: clicking the side seam sets the slit top at that point', k3.alts.some((a) => a.tool === 'pen' && a.deltas.sideSlit !== undefined) && Math.abs(k3.slit - expectSlit) < 15, { slit: k3.slit, expected: Math.round(expectSlit) });
+
+  // Fabric Fill: sleeves in the indigo fabric
+  await page.keyboard.press('f');
+  await page.click('[data-testid="fill-fabric:indigo-resist"]');
+  const sleeveBox = await page.locator('[data-piece="sleeve#R"]').boundingBox();
+  await page.mouse.click(sleeveBox.x + sleeveBox.width / 2, sleeveBox.y + sleeveBox.height * 0.6);
+  await page.waitForTimeout(300);
+  const k4 = await state();
+  check('Fabric Fill: clicking the sleeve cuts it from the chosen fabric', k4.fills.sleeve?.assetId === 'fabric:indigo-resist' && !k4.fills.front, { fills: k4.fills });
+  await page.keyboard.press('v');
+  await page.waitForTimeout(1500);
+  await page.screenshot({ path: `${OUT}/e2e-07-canvas-tools.png` });
+
+  const savedLayers = await H(() => window.__scarcies.serialize());
+  await H((text) => window.__scarcies.loadProjectText(text), savedLayers);
+  await page.waitForTimeout(300);
+  const k5 = await state();
+  check('Save and reopen keeps alteration layers and fabric fills with the same pattern', k5.alts.length === k4.alts.length && Math.abs(k5.len - k4.len) < 0.01 && Math.abs(k5.slit - k4.slit) < 0.01 && k5.fills.sleeve?.assetId === 'fabric:indigo-resist', { len: [k4.len, k5.len], alts: k5.alts.length });
+  // back to a plain block for the timing check below
+  await H(() => window.__scarcies.setProject((p) => ((p.alterations = []), (p.pieceFabrics = {}), p)));
 
   // --- UI stays responsive while simulating ---
   t = await simTime();
