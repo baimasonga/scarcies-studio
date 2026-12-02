@@ -123,7 +123,7 @@ export const autoShirtArmhole = (m: Measurements, p: ShirtParams) => Math.max(17
 export const autoShirtSleeve = (m: Measurements) => m.armLength + 30;
 
 /** Split a polyline where it crosses height y (it runs downward). */
-function splitAtY(pts: Vec2[], y: number): [Vec2[], Vec2[]] {
+export function splitAtY(pts: Vec2[], y: number): [Vec2[], Vec2[]] {
   for (let i = 1; i < pts.length; i++) {
     const a = pts[i - 1], b = pts[i];
     if (a.y <= y && b.y >= y && b.y > a.y) {

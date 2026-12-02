@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BUNDLED_ASSETS } from '../assets/catalog';
-import { BUNDLED_TEMPLATES, Project, newProjectFromTemplate, designParams, projectGarment, serializeProject, parseProject, Asset, Motif, partView, writePartView, wornGarments, draftProject, addPart, removePart, PART_CHOICES } from '../core/project';
+import { BUNDLED_TEMPLATES, Project, newProjectFromTemplate, designParams, projectGarment, serializeProject, parseProject, Asset, Motif, partView, writePartView, wornGarments, draftProject, addPart, removePart, PART_CHOICES, convertToParts, newProjectFromOutfit, retargetTrims } from '../core/project';
+import { OUTFITS, Outfit, GarmentPart, outfitDesign, withPart, partById } from '../core/partsLibrary';
+import { PartsPanel } from './PartsPanel';
 import type { GarmentType } from '../core/garment';
 import { MEASUREMENT_INFO, Unit, fmt, validateMeasurements, MeasurementKey } from '../core/measurements';
 import { GarmentParams, resolveAutoParams } from '../core/garment';
@@ -51,7 +53,7 @@ function startValue(p: Project, param: string): number {
   return resolveAutoParams(d, p.client.measurements, designParams(p), [{ visible: true, deltas: { [param]: 1 } }])[param];
 }
 
-const PIECE_NAMES: Record<string, string> = { front: 'Front', back: 'Back', sleeve: 'Sleeve', wrapper: 'Wrapper', cuff: 'Cuff', collar: 'Collar stand', placket: 'Placket strip', pocket: 'Chest pocket', legFront: 'Trouser front', legBack: 'Trouser back' };
+const PIECE_NAMES: Record<string, string> = { front: 'Front', back: 'Back', sleeve: 'Sleeve', wrapper: 'Wrapper', cuff: 'Cuff', collar: 'Collar stand', placket: 'Placket strip', pocket: 'Chest pocket', legFront: 'Trouser front', legBack: 'Trouser back', skirtFront: 'Skirt front', skirtBack: 'Skirt back', yoke: 'Applied yoke', hipPocket: 'Hip pocket' };
 /** a right and left pair (sleeve#R, sleeve#L) is drawn and edited once, as its right piece */
 const isLeftTwin = (id: string) => id.endsWith('#L');
 const BLOCKS_FILTER = { name: 'Scarcies Studio workshop blocks', extensions: ['scarcies-blocks'] };
@@ -91,6 +93,7 @@ export function App() {
   const [blocks, setBlocks] = useState<BlockLibrary>(() => loadBlocks());
   const [blockForm, setBlockForm] = useState<{ name: string; note: string; keepClient: boolean } | null>(null);
   const [libTab, setLibTab] = useState<LibTab | null>(null);
+  const [partsTab, setPartsTab] = useState<'build' | 'outfits' | null>(null);
   const [picks, setPicks] = useState<Record<string, Asset>>({});
   const [colourPalette, setColourPalette] = useState<string>('kente-gold');
   const fitting = useRef<FittingRoomHandle>(null);
@@ -133,6 +136,57 @@ export function App() {
     setSelection({ kind: 'client' });
     setNotice({ kind: 'info', text: `${part.name} removed from the ensemble. Undo (Ctrl+Z) brings it back with its design.` });
   };
+  // garment parts: snap a part on, or put a whole outfit together (each one undoable step)
+  const withParts = (label: string, fn: (view: Project) => Project, wearWith: GarmentType[] = []) => {
+    const cur = cloneProject(history.entries[history.index].state);
+    const i = activeRef.current;
+    const before = partView(cur, i);
+    const switched = before.template.garment !== 'parts';
+    const view = fn(convertToParts(before));
+    view.trims = retargetTrims(view.trims, draftProject(view));
+    let next = writePartView(cur, i, view);
+    const added: string[] = [];
+    if (i === 0) {
+      for (const type of wearWith) {
+        if ((next.parts ?? []).some((x) => x.garmentType === type)) continue;
+        const r = addPart(next, type);
+        next = r.project;
+        added.push(next.parts![r.index - 1].name);
+      }
+    }
+    setHistory((h) => historyPush(h, next, label));
+    setDirty(true);
+    setSelection({ kind: 'block' });
+    if (switched || added.length)
+      setNotice({
+        kind: 'info',
+        text: `${switched ? `The ${garmentDef(before.template.garment).name.toLowerCase()} is now a garment from parts, with its lengths and ease. ` : ''}${added.length ? `${added.join(' and ')} added to the ensemble. ` : ''}Undo (Ctrl+Z) goes back.`,
+      });
+  };
+  const snapPart = (x: GarmentPart) => withParts(`Part: ${x.name}`, (v) => ((v.garment = withPart(v.garment, x)), v));
+  const snapParts = (ids: string[], label: string) =>
+    withParts(label, (v) => {
+      for (const id of ids) {
+        const x = partById(id);
+        if (x) v.garment = withPart(v.garment, x);
+      }
+      return v;
+    });
+  const useOutfit = (o: Outfit, mode: 'apply' | 'new') => {
+    setPartsTab(null);
+    if (mode === 'new') {
+      const cur = history.entries[history.index].state;
+      const p = newProjectFromOutfit(o, BUNDLED_ASSETS, cur.client.name);
+      p.client = structuredClone(cur.client);
+      replaceProject(p, `New from outfit ${o.name}`);
+      setPath(null);
+      setDirty(false);
+      setSelection({ kind: 'block' });
+      setNotice({ kind: 'info', text: `New ${o.name} for ${cur.client.name}, put together from parts. Change any part with the Parts button; every line stays editable.` });
+      return;
+    }
+    withParts(`Outfit: ${o.name}`, (v) => ((v.garment = outfitDesign(v.garment, o)), v), o.wearWith);
+  };
   const undo = () => canUndo(history) && (setHistory((h) => historyGo(h, h.index - 1)), setDirty(true));
   const redo = () => canRedo(history) && (setHistory((h) => historyGo(h, h.index + 1)), setDirty(true));
 
@@ -143,6 +197,12 @@ export function App() {
   const shapesAll = useMemo(() => visibleShapes(project.alterations), [project.alterations]);
   const basePattern = useMemo(() => garment.draft(project.client.measurements, design), [project.client.measurements, design, garment]);
   const pattern = useMemo(() => applyShapes(basePattern, shapesAll), [basePattern, shapesAll]);
+  // the parts library previews a design on this client, with this garment's alterations when it is already built from parts
+  const draftWith = useCallback(
+    (params: GarmentParams) => draftProject({ ...project, template: { ...project.template, garment: 'parts' }, garment: params, alterations: garment.id === 'parts' ? project.alterations : [] }),
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [project.client.measurements, project.alterations, garment.id],
+  );
   const nodes = useMemo(() => {
     const out: Record<string, ResolvedNode[][]> = {};
     for (const pc of basePattern.pieces) if (!isLeftTwin(pc.id)) out[basePieceId(pc.id)] = resolvePiece(pc, shapesAll[basePieceId(pc.id)]);
@@ -300,11 +360,24 @@ export function App() {
       setNotice({ kind: 'info', text: `New project from your block "${b.name}"${b.client ? `, on ${b.client.name}'s measurements` : ''}. Change the measurements to draft it for someone else. The block itself is never changed.` });
       return;
     }
+    if (templateId.startsWith('outfit:')) {
+      const o = OUTFITS.find((x) => `outfit:${x.id}` === templateId);
+      if (!o) return;
+      replaceProject(newProjectFromOutfit(o, BUNDLED_ASSETS, 'New client'), `New from outfit ${o.name}`);
+      setPath(null);
+      setDirty(false);
+      setSelection({ kind: 'block' });
+      setNotice({ kind: 'info', text: `New ${o.name}, put together from parts. Swap any part with the Parts button.` });
+      return;
+    }
     const t = BUNDLED_TEMPLATES.find((x) => x.id === templateId)!;
     replaceProject(newProjectFromTemplate(t, BUNDLED_ASSETS, 'New client'), `New from ${t.name}`);
     setPath(null);
     setDirty(false);
-    setNotice({ kind: 'info', text: `New project from "${t.name}". The template itself is never changed.` });
+    if (t.id === 'blank') {
+      setSelection({ kind: 'block' });
+      setNotice({ kind: 'info', text: 'Blank canvas: start with a top, a bodice, a skirt or a dress on the mat, or open Parts to add one part at a time.' });
+    } else setNotice({ kind: 'info', text: `New project from "${t.name}". The template itself is never changed.` });
   };
 
   const importFabric = async () => {
@@ -522,7 +595,7 @@ export function App() {
     const front = pattern.pieces.find((x) => basePieceId(x.id) === 'front' && !x.flatOnly);
     const neckPts = front?.edges.filter((e) => e.kind === 'neck').flatMap((e) => e.points) ?? [];
     const neck = neckPts.length ? { x: 0, y: Math.max(...neckPts.filter((q) => Math.abs(q.x) < 60).map((q) => q.y), ...(neckPts.some((q) => Math.abs(q.x) < 60) ? [] : neckPts.map((q) => q.y))) } : null;
-    const mark = front?.marks?.find((m) => m.kind === 'placement');
+    const mark = front?.marks?.find((m) => m.kind === 'placement' && /pocket/i.test(m.label ?? 'pocket'));
     const pocket = mark ? (() => {
       const xs = mark.pts.map((q) => q.x), ys = mark.pts.map((q) => q.y);
       return { x: (Math.min(...xs) + Math.max(...xs)) / 2, y: (Math.min(...ys) + Math.max(...ys)) / 2, w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) };
@@ -833,10 +906,34 @@ export function App() {
           <p className="sub">
             The base layer, from template "{project.template.name}". Alteration layers add to it; values with alterations are shown in brackets.
           </p>
+          {garment.params.some((i) => i.group === 'style') && (
+            <div className="part-picks" data-testid="part-picks">
+              <h3>Parts</h3>
+              {garment.params.filter((i) => i.group === 'style').map((info) => (
+                <label key={info.key} className="field">
+                  <span className="field-label">{info.label}</span>
+                  <select
+                    value={Math.round(project.garment[info.key] ?? 0)}
+                    onChange={(e) => update((p) => ((p.garment[info.key] = Number(e.target.value)), (p.trims = retargetTrims(p.trims, draftProject(p))), p), `${info.label}: ${info.choices![Number(e.target.value)]}`)}
+                    data-testid={`g-${info.key}`}
+                  >
+                    {info.choices!.map((c, k) => (
+                      <option key={k} value={k}>
+                        {c}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              ))}
+              <button className="wide" onClick={() => setPartsTab('build')}>
+                Open the parts library…
+              </button>
+            </div>
+          )}
           {(['design', 'ease', 'allowance'] as const).map((group) => (
             <div key={group}>
               <h3>{group === 'design' ? 'Design' : group === 'ease' ? 'Ease (added to the body)' : 'Seam allowances (outside sewing line)'}</h3>
-              {garment.params.filter((i) => i.group === group).map((info) => (
+              {garment.params.filter((i) => i.group === group && (!garment.paramShown || garment.paramShown(i.key, design))).map((info) => (
                 <NumField
                   key={info.key}
                   label={design[info.key] !== project.garment[info.key] ? `${info.label} [${f(design[info.key])}]` : info.label}
@@ -1119,7 +1216,7 @@ export function App() {
       const a = project.alterations.find((x) => x.id === s.id);
       if (!a) return <p className="sub">This alteration was removed.</p>;
       const keys = Object.keys(a.deltas);
-      const unused = garment.params.filter((i) => !keys.includes(i.key) && i.group !== 'allowance');
+      const unused = garment.params.filter((i) => !keys.includes(i.key) && i.group !== 'allowance' && i.group !== 'style' && (!garment.paramShown || garment.paramShown(i.key, design)));
       return (
         <>
           <h2>Alteration layer</h2>
@@ -1421,20 +1518,24 @@ export function App() {
   }
 
   function Dims() {
+    const D = pattern.dimensions;
+    // only the sizes this garment has (a skirt on its own has no chest)
+    const rows: [string, number | undefined, string?][] = [
+      ['Finished length', D.totalLength ?? D.length, 'dim-length'],
+      ['Finished chest', D.finishedChest, 'dim-chest'],
+      ['Neck opening', D.neckOpeningPerimeter],
+      ['Side slit', D.sideSlit],
+      ...(D.skirtLength ? ([['Skirt length', D.skirtLength], ['Skirt hem round', D.skirtHemWidth]] as [string, number][]) : []),
+    ];
+    const shown = rows.filter(([, val]) => Number.isFinite(val) && (val! > 0 || pattern.pieces.length > 0));
+    if (!pattern.pieces.length) return <p className="sub">No pieces yet: finished sizes appear when you add a part.</p>;
     return (
       <div className="dims">
-        <div>
-          Finished length <b data-testid="dim-length">{f(pattern.dimensions.length)}</b>
-        </div>
-        <div>
-          Finished chest <b data-testid="dim-chest">{f(pattern.dimensions.finishedChest)}</b>
-        </div>
-        <div>
-          Neck opening <b>{f(pattern.dimensions.neckOpeningPerimeter)}</b>
-        </div>
-        <div>
-          Side slit <b>{f(pattern.dimensions.sideSlit)}</b>
-        </div>
+        {shown.map(([label, val, id]) => (
+          <div key={label}>
+            {label} <b data-testid={id}>{f(val!)}</b>
+          </div>
+        ))}
       </div>
     );
   }
@@ -1477,6 +1578,13 @@ export function App() {
               </option>
             ))}
           </optgroup>
+          <optgroup label="Outfits from parts">
+            {OUTFITS.map((o) => (
+              <option key={o.id} value={`outfit:${o.id}`}>
+                {o.name}
+              </option>
+            ))}
+          </optgroup>
           {blocks.blocks.length > 0 && (
             <optgroup label="Workshop blocks">
               {blocks.blocks.map((b) => (
@@ -1487,6 +1595,9 @@ export function App() {
             </optgroup>
           )}
         </select>
+        <button onClick={() => setPartsTab('build')} data-testid="open-parts" title="Garment parts: necklines, collars, sleeves, skirts and more to snap on, and outfits made from them">
+          Parts
+        </button>
         <button onClick={() => setLibTab('material')} data-testid="open-library" title="Fabrics, prints, motifs and colour palettes">
           Library
         </button>
@@ -1564,6 +1675,36 @@ export function App() {
             shapeOpts={shapeOpts}
             onShapeOpts={setShapeOpts}
           />
+          {pattern.pieces.length === 0 && (
+            <div className="empty-mat" data-testid="empty-mat">
+              <h2>{garment.id === 'parts' ? 'Blank canvas' : 'Nothing to cut yet'}</h2>
+              <p>Start your design with one part. Each is drafted from {project.client.name}'s measurements; add a neckline, sleeves, a collar or a skirt next, then shape any line freehand.</p>
+              <div className="empty-starts">
+                <button onClick={() => snapParts(['body-drop', 'len-hip', 'sl-short', 'hem-closed'], 'Start: loose top')} data-testid="start-top">
+                  <b>Loose top</b>
+                  <small>drop shoulder, like a buba</small>
+                </button>
+                <button onClick={() => snapParts(['body-fitted', 'len-hip', 'sl-none', 'hem-closed'], 'Start: fitted bodice')} data-testid="start-bodice">
+                  <b>Fitted bodice</b>
+                  <small>shaped to chest, waist, hip</small>
+                </button>
+                <button onClick={() => snapParts(['body-fitted', 'sl-none', 'sk-aline'], 'Start: dress')} data-testid="start-dress">
+                  <b>Dress</b>
+                  <small>bodice with a skirt sewn on</small>
+                </button>
+                <button onClick={() => snapParts(['body-none', 'sk-aline'], 'Start: skirt')} data-testid="start-skirt">
+                  <b>Skirt</b>
+                  <small>on its own, elastic waist</small>
+                </button>
+              </div>
+              <div className="row">
+                <button className="primary" onClick={() => setPartsTab('build')}>
+                  Open the parts library
+                </button>
+                <button onClick={() => setPartsTab('outfits')}>Start from an outfit</button>
+              </div>
+            </div>
+          )}
           <CuttingMat
             pattern={pattern}
             ghost={ghost}
@@ -1681,7 +1822,9 @@ export function App() {
             )}
           </span>
           <span className="sim-status" data-testid="sim-status">
-            {simInfo ? (
+            {mesh.vertexCount === 0 ? (
+              'Nothing to drape yet'
+            ) : simInfo ? (
               <>
                 <b>{simInfo.s.phase === 'sewing' ? 'Sewing panels…' : simInfo.s.phase === 'settling' ? 'Cloth settling…' : 'Settled'}</b> · seam gap {simInfo.s.maxSeamGap.toFixed(1)} mm · body contact {simInfo.s.maxPenetration < 1 ? 'clear' : `${simInfo.s.maxPenetration.toFixed(1)} mm inside`} · stretch {(simInfo.s.meanStretch * 100).toFixed(1)}% · {simInfo.ms.toFixed(0)} ms/step
               </>
@@ -1706,6 +1849,21 @@ export function App() {
           canPlace={{ neck: !!embroideryPlaces.neck, pocket: !!embroideryPlaces.pocket }}
           onUsePalette={libUsePalette}
           onNotice={(text, kind) => setNotice({ kind: kind ?? 'info', text })}
+        />
+      )}
+      {partsTab && (
+        <PartsPanel
+          initialTab={partsTab}
+          isParts={garment.id === 'parts'}
+          garmentName={garment.name}
+          clientName={project.client.name}
+          design={project.garment}
+          pattern={pattern}
+          draft={draftWith}
+          canWearWith={active === 0}
+          onSnap={snapPart}
+          onOutfit={useOutfit}
+          onClose={() => setPartsTab(null)}
         />
       )}
       {tab === 'print' && <PrintDesk project={project} pattern={pattern} fitting={fitting} baked={baked} onNotice={(t, k) => setNotice({ kind: k ?? 'info', text: t })} />}

@@ -730,6 +730,27 @@ try {
   const ensUndo = await H(() => window.__scarcies.getProject().parts.map((x) => x.id));
   check('Ensemble: undo puts the buba back', ensUndo.join() === 'sokoto,buba,shirt', { ensUndo });
 
+  // --- garment parts: a dress designed from a blank canvas, then an outfit ---
+  await page.selectOption('select[aria-label="New from template"]', 'blank');
+  await page.waitForTimeout(400);
+  const blank = await H(() => ({ empty: !!document.querySelector('[data-testid=empty-mat]'), pieces: window.__scarcies.getPattern().pieces.length }));
+  check('Parts: the blank canvas opens with no pieces and offers starting parts', blank.empty && blank.pieces === 0, blank);
+  await page.click('[data-testid=start-dress]');
+  await page.click('[data-testid=open-parts]');
+  await page.click('[data-testid=part-neck-sweetheart]');
+  await page.click('[data-testid=part-sl-puff]');
+  await page.click('button[aria-label="Close parts"]');
+  const dress = await H(() => window.__waitFor(() => window.__scarcies.getPattern().pieces.map((p) => p.id), (x) => x.includes('sleeve#R')));
+  const dressSeams = await H(() => document.querySelector('[data-testid=seam-check]').textContent);
+  // the empty mat's simulation never settles (nothing to sew), so wait for the dress's own drape to settle
+  await page.waitForTimeout(1500);
+  const dressStats = await waitSettled();
+  check('Parts: bodice, skirt, sweetheart neck and puff sleeves snapped on from the blank canvas, seams match and it drapes', dress.includes('skirtFront') && dress.includes('front') && /seams match/.test(dressSeams) && dressStats.maxSeamGap < 6, { dress, dressSeams, stats: dressStats });
+  await page.screenshot({ path: `${OUT}/parts-dress.png` });
+  await page.selectOption('select[aria-label="New from template"]', 'outfit:senator');
+  const senator = await H(() => window.__waitFor(() => ({ pieces: window.__scarcies.getPattern().pieces.map((p) => p.id), parts: (window.__scarcies.getProject().parts ?? []).map((x) => x.id) }), (x) => x.pieces.includes('collar')));
+  check('Parts: the senator outfit starts with collar, placket, cuffs and pocket, worn with sokoto', ['collar', 'placket', 'cuff#R', 'pocket'].every((x) => senator.pieces.includes(x)) && senator.parts.includes('sokoto'), senator);
+
   check('no network requests outside the app (bundled assets only)', external.length === 0, { external });
   check('no page errors', errors.length === 0, { errors });
 } catch (e) {
