@@ -44,8 +44,10 @@ export type ShapeEdits = Record<string, PieceShape>;
 export interface ShapeOptions {
   /** an edit on one half is mirrored to the other half */
   mirror: boolean;
-  /** front and back shoulder, armhole, side, slit and hem points move together */
+  /** seams that sew together move together: a point on the front side seam moves the back side seam too */
   link: boolean;
+  /** seams set to move on their own even while `link` is on (edge ids, e.g. "sideR") */
+  unlinked?: string[];
 }
 
 export type NodeKind = 'corner' | 'curve' | 'added';
@@ -91,9 +93,34 @@ const MIRROR_EDGE: Record<string, string> = {
   openingR: 'openingL',
   openingL: 'openingR',
 };
-const mirrorEdgeId = (id: string) => MIRROR_EDGE[id] ?? id;
+export const mirrorEdgeId = (id: string) => MIRROR_EDGE[id] ?? id;
 
-const LINKED_EDGES = new Set(['shoulderR', 'shoulderL', 'armholeR', 'armholeL', 'sideR', 'sideL', 'slitR', 'slitL', 'hem']);
+/**
+ * Seam partners: other pieces sewn to this one along an edge of the same name
+ * (front and back side seams, trouser front and back inseams), with those
+ * edge names. A hem or slit that both pieces have goes with them, so the
+ * corner where the side seam meets the hem stays matched.
+ */
+export function seamPartners(pattern: Pattern, base: string): Map<string, Set<string>> {
+  const out = new Map<string, Set<string>>();
+  const piece = pattern.pieces.find((p) => pieceBase(p.id) === base);
+  if (!piece) return out;
+  for (const sm of pattern.seams) {
+    const a = pieceBase(sm.a.piece), b = pieceBase(sm.b.piece);
+    if (sm.a.edge !== sm.b.edge || a === b || (a !== base && b !== base)) continue;
+    const other = a === base ? b : a;
+    if (!out.has(other)) out.set(other, new Set());
+    out.get(other)!.add(sm.a.edge);
+  }
+  for (const [other, edges] of out) {
+    const op = pattern.pieces.find((p) => pieceBase(p.id) === other)!;
+    for (const e of piece.edges) if ((e.kind === 'hem' || /^slit[RL]$/.test(e.id)) && op.edges.some((x) => x.id === e.id)) edges.add(e.id);
+  }
+  return out;
+}
+
+/** Edges that move with their partner under these options. */
+const linkedHere = (edges: Set<string>, opts: ShapeOptions) => new Set([...edges].filter((e) => !(opts.unlinked ?? []).includes(e)));
 
 const CORNER_NAMES: Record<string, string> = {
   'neckline@0': 'left neck point',
@@ -318,16 +345,14 @@ export function mirrorKey(piece: PatternPiece, key: string): string | null {
   return `${me}~${id.endsWith('m') ? id.slice(0, -1) : `${id}m`}`;
 }
 
-function linkable(piece: PatternPiece, key: string) {
+function linkable(piece: PatternPiece, key: string, linked: Set<string>) {
   const edgeId = keyEdge(key);
-  if (LINKED_EDGES.has(edgeId)) return true;
+  if (linked.has(edgeId)) return true;
   if (!isCornerKey(key)) return false;
   const i = piece.edges.findIndex((e) => e.id === edgeId);
   const prev = piece.edges[(i - 1 + piece.edges.length) % piece.edges.length];
-  return LINKED_EDGES.has(prev.id);
+  return linked.has(prev.id);
 }
-
-const OTHER: Record<string, string> = { front: 'back', back: 'front' };
 
 interface Target {
   piece: string;
@@ -353,10 +378,11 @@ function targets(pattern: Pattern, base: string, key: string, change: Change, op
   }
   out.push({ piece: base, key, change: c });
   if (mk && mk !== key) out.push({ piece: base, key: mk, change: mirrorChange(c) });
-  const other = OTHER[base];
-  if (opts.link && other && linkable(piece, key)) {
-    out.push({ piece: other, key, change: c });
-    if (mk && mk !== key) out.push({ piece: other, key: mk, change: mirrorChange(c) });
+  if (!opts.link) return out;
+  for (const [other, edges] of seamPartners(pattern, base)) {
+    const linked = linkedHere(edges, opts);
+    if (linkable(piece, key, linked)) out.push({ piece: other, key, change: c });
+    if (mk && mk !== key && linkable(piece, mk, linked)) out.push({ piece: other, key: mk, change: mirrorChange(c) });
   }
   return out;
 }
@@ -431,7 +457,7 @@ export function insertNode(s: ShapeEdits | undefined, pattern: Pattern, base: st
     const ps = (out[pid] ??= emptyPiece());
     if (!ps.inserted.some((x) => x.id === ins.id && x.edgeId === ins.edgeId)) ps.inserted.push(ins);
   };
-  const pieces = [base, ...(opts.link && OTHER[base] && LINKED_EDGES.has(edgeId) ? [OTHER[base]] : [])];
+  const pieces = [base, ...(opts.link ? [...seamPartners(pattern, base)].filter(([, edges]) => linkedHere(edges, opts).has(edgeId)).map(([other]) => other) : [])];
   for (const pid of pieces) {
     add1(pid, { id, edgeId, t: tt });
     if (opts.mirror && !centred) add1(pid, { id: `${id}m`, edgeId: mirrorEdgeId(edgeId), t: symmetricEdge ? 1 - tt : 1 - tt });

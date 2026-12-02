@@ -8,7 +8,7 @@ import { garmentDef } from '../core/garments';
 import { printablePieces } from '../core/kaftan';
 import { diagnose } from '../core/pattern';
 import { Alteration, History, historyStart, historyPush, historyGo, canUndo, canRedo, newId, mergeIntoBlock, paramLabel, visibleShapes, hasShape } from '../core/layers';
-import { ShapeEdits, ShapeOptions, applyShapes, resolvePiece, trueSleeveToArmholes, moveNode, deleteNode, toggleSmooth, setEdgeLength, setEdgeAngle, edgeAngle, moveEdge, nodeName, selfIntersects, ResolvedNode } from '../core/shape';
+import { ShapeEdits, ShapeOptions, seamPartners, mirrorEdgeId, applyShapes, resolvePiece, trueSleeveToArmholes, moveNode, deleteNode, toggleSmooth, setEdgeLength, setEdgeAngle, edgeAngle, moveEdge, nodeName, selfIntersects, ResolvedNode } from '../core/shape';
 import { edgeLength } from '../core/pattern';
 import { v, bounds } from '../core/geometry';
 import { ToolId, TOOLS, toolByKey, basePieceId, EDGE_NAMES } from '../core/tools';
@@ -382,7 +382,7 @@ export function App() {
 
   // ---------- free-form edits: points, curves, exact lengths ----------
   const shapeTarget = useRef<{ dragId: string; layerId: string; snapshot: ShapeEdits | undefined; others: ShapeEdits } | null>(null);
-  const onShape = (dragId: string, label: string, fn: ShapeFn) => {
+  const onShape = (dragId: string, label: string, fn: ShapeFn, link = shapeOpts.link) => {
     const cur = projectRef.current;
     let t = shapeTarget.current;
     if (!t || t.dragId !== dragId) {
@@ -396,7 +396,7 @@ export function App() {
     const target = t;
     let next = fn(target.snapshot, target.others);
     // linked seams: the sleeve head follows the armhole, so the set-in seam still matches
-    if (shapeOpts.link) next = trueSleeveToArmholes(next, target.others, basePattern) ?? next;
+    if (link && !(shapeOpts.unlinked ?? []).some((e) => e.startsWith('armhole'))) next = trueSleeveToArmholes(next, target.others, basePattern) ?? next;
     update(
       (p) => {
         let layer = p.alterations.find((x) => x.id === target.layerId);
@@ -1213,7 +1213,7 @@ export function App() {
         <h2 style={{ textTransform: 'capitalize' }}>{name}</h2>
         <p className="sub">
           Point on the {pieceTitle(base)}. {shapeOpts.mirror ? 'Mirrored to the other half. ' : ''}
-          {shapeOpts.link && (base === 'front' || base === 'back') ? 'Seam points move on front and back together.' : ''}
+          {shapeOpts.link && seamPartners(basePattern, base).size ? `Seam points move with the matching seam on the ${[...seamPartners(basePattern, base).keys()].map((x) => pieceTitle(x)).join(' and ')} (Alt-drag: this piece only).` : ''}
         </p>
         <NumField key={`x-${base}-${key}`} label="Across from centre line" mm={n.p.x} unit={unit} testId="node-x" onChange={(mm) => shapeOnce(`Moved the ${name}`, (layer) => moveNode(layer, basePattern, base, key, v(mm - n.p.x, 0), shapeOpts))} />
         <NumField key={`y-${base}-${key}`} label="Down from shoulder line" mm={n.p.y} unit={unit} testId="node-y" onChange={(mm) => shapeOnce(`Moved the ${name}`, (layer) => moveNode(layer, basePattern, base, key, v(0, mm - n.p.y), shapeOpts))} />
@@ -1291,6 +1291,42 @@ export function App() {
             )}
           </>
         )}
+        {(() => {
+          // the matching seam on the other piece (front side seam <-> back side seam), and whether it follows
+          const partners = [...seamPartners(basePattern, base)].filter(([, edges]) => edges.has(edgeId)).map(([other]) => other);
+          const followsSleeve = edgeId.startsWith('armhole') && basePattern.pieces.some((x) => basePieceId(x.id) === 'sleeve');
+          if (!partners.length && !followsSleeve) return null;
+          const ids = shapeOpts.mirror && mirrorEdgeId(edgeId) !== edgeId ? [edgeId, mirrorEdgeId(edgeId)] : [edgeId];
+          const own = (shapeOpts.unlinked ?? []).includes(edgeId);
+          const together = shapeOpts.link && !own;
+          const what = partners.length ? `the ${partners.map((x) => pieceTitle(x)).join(' and ')} ${nm.toLowerCase()}` : 'the sleeve head';
+          return (
+            <>
+              <h3>Matching seam</h3>
+              <div className="seg link-seg" role="group" aria-label="How this seam moves">
+                <button
+                  className={together ? 'on' : ''}
+                  data-testid="seam-together"
+                  onClick={() => setShapeOpts({ ...shapeOpts, link: true, unlinked: (shapeOpts.unlinked ?? []).filter((x) => !ids.includes(x)) })}
+                  title={`Moving this seam moves ${what} the same way, so they still sew together`}
+                >
+                  🔗 With {partners.length ? partners.map((x) => pieceTitle(x)).join(' and ') : 'sleeve'}
+                </button>
+                <button
+                  className={together ? '' : 'on'}
+                  data-testid="seam-own"
+                  onClick={() => setShapeOpts({ ...shapeOpts, unlinked: [...new Set([...(shapeOpts.unlinked ?? []), ...ids])] })}
+                  title="Only this seam moves"
+                >
+                  On its own
+                </button>
+              </div>
+              <p className="sub">
+                {together ? `Edits here also move ${what}.` : `Edits here move only this ${nm.toLowerCase()}; ${what} stays.`} Hold Alt while dragging to do the other for one drag.
+              </p>
+            </>
+          );
+        })()}
         <p className="sub">Drag the line on the mat to move it parallel; hold Shift to move it freely. Use the Seam Pen to add points and curves.</p>
       </>
     );

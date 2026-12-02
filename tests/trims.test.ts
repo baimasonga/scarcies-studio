@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 import {
-  TRIMS, EMBROIDERY, PALETTES, renderTrim, renderEmbroidery, trimAsset, embroideryAsset, libraryColourway, findPalette, searchLibrary, libraryItems,
+  TRIMS, EMBROIDERY, PALETTES, renderTrim, renderEmbroidery, trimAsset, embroideryAsset, libraryColourway, findPalette, searchLibrary, libraryItems, EMPTY_USER_LIBRARY, serializeUserLibrary, mergeUserLibrary, TrimDesign, UserLibrary,
 } from '../src/library';
 import { BUNDLED_TEMPLATES, newProjectFromTemplate, draftProject, serializeProject, parseProject } from '../src/core/project';
 import { polylineLength } from '../src/core/geometry';
@@ -104,5 +104,27 @@ describe('trim and embroidery libraries', () => {
     expect(text).toContain('couched cord');
     const back = parseProject(serializeProject(p)).project;
     expect(embroideryNotes(back)).toEqual(notes);
+  });
+});
+
+describe('your own trim photos', () => {
+  const photo: TrimDesign = { id: 'user-x1', name: 'Market lace', family: 'My trims', region: 'Pan-African', seed: 0, defaultPalette: 'monochrome', widthMm: 30, tags: ['mine'], note: 'Your photo of a trim.', dataUrl: 'data:image/jpeg;base64,AAAA', widthPx: 400, heightPx: 60, user: true };
+  const lib: UserLibrary = { ...EMPTY_USER_LIBRARY, trims: [photo] };
+
+  it('shows in the Trims tab after the library trims and becomes a trim asset of the photo itself', () => {
+    const items = libraryItems(lib).trim;
+    expect(items[items.length - 1].item.id).toBe('user-x1');
+    const a = trimAsset(photo);
+    expect(a).toMatchObject({ id: 'lib:trim:user-x1', kind: 'trim', mime: 'image/jpeg', dataUrl: photo.dataUrl, recipe: { library: 'trim', designId: 'user-x1', widthMm: 30 } });
+    // a photo is not redrawn in another palette (the gradient-map recolour handles it)
+    expect(libraryColourway(a, PALETTES[0], lib)).toBeNull();
+  });
+
+  it('goes out with the exported library and comes back in once', () => {
+    const text = serializeUserLibrary(lib);
+    const { library, added } = mergeUserLibrary(EMPTY_USER_LIBRARY, text);
+    expect(added).toBe(1);
+    expect(library.trims[0].name).toBe('Market lace');
+    expect(mergeUserLibrary(library, text).added).toBe(0);
   });
 });
