@@ -12,6 +12,7 @@ import { BakedPiece } from '../render/texture';
 import { ToolId, Handle, handleDelta, warpDelta, edgeAt, insidePiece, EDGE_NAMES, basePieceId, WarpZone } from '../core/tools';
 import { ResolvedNode, ShapeEdits, ShapeOptions, moveNode, moveEdge, setHandles, insertNode, deleteNode, toggleSmooth, nearestOnEdge, newPointId, nodeName } from '../core/shape';
 import { edgeLength } from '../core/pattern';
+import { DRAG_KEY_PREFIX } from '../core/layers';
 
 export type Selection =
   | { kind: 'client' }
@@ -92,7 +93,8 @@ const pathD = (pts: Vec2[], closed = true) => pts.map((p, i) => `${i ? 'L' : 'M'
 const GAP = 90;
 
 let dragSeq = 0;
-const nextDragId = (p: string) => `${p}-${Date.now().toString(36)}-${++dragSeq}`;
+// one id per gesture; the history merges every step of it into one undo step (DRAG_KEY_PREFIX)
+const nextDragId = (p: string) => `${DRAG_KEY_PREFIX}${p}-${Date.now().toString(36)}-${++dragSeq}`;
 
 export function CuttingMat(props: Props) {
   const { pattern, ghost, design, garment, baked, bakedUrls, motifs, hiddenPieces, tool, unit, selection, fmt } = props;
