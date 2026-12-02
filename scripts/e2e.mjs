@@ -360,9 +360,12 @@ try {
       return { R: (e('sideR').darts ?? []).length, L: (e('sideL').darts ?? []).length, layer: window.__scarcies.getProject().alterations.flatMap((a) => a.shape?.front?.darts ?? []) };
     });
     const tD = await simTime();
+    // the tool options bar changes height with the tool, which moves the mat: follow the front piece
+    const before = await page.locator('[data-piece="front"]').boundingBox();
     await page.keyboard.press('d');
-    await page.waitForTimeout(150);
-    if (onSide) await page.mouse.click(onSide.x, onSide.y);
+    await page.waitForTimeout(250);
+    const after = await page.locator('[data-piece="front"]').boundingBox();
+    if (onSide) await page.mouse.click(onSide.x + after.x - before.x, onSide.y + after.y - before.y);
     await page.waitForTimeout(300);
     const d1 = await darts();
     check('Dart tool: clicking the side seam adds a dart there, mirrored on the other side seam', d1.R === 1 && d1.L === 1 && d1.layer.length === 2, d1);
