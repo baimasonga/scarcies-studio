@@ -33,6 +33,17 @@ export const FABRIC_PRESETS: FabricPhysics[] = [
   { id: 'bazin', name: 'Bazin riche (damask)', density: 0.2, stretchCompliance: 1e-7, bendCompliance: 6e-5, damping: 0.7, friction: 0.5, note: 'Heavy polished damask, stiff, holds its shape.' },
   { id: 'linen', name: 'Linen', density: 0.16, stretchCompliance: 1e-7, bendCompliance: 1.5e-4, damping: 0.6, friction: 0.6, note: 'Medium linen, between Ankara and Bazin in stiffness.' },
   { id: 'chiffon', name: 'Chiffon', density: 0.05, stretchCompliance: 3e-7, bendCompliance: 3e-2, damping: 1.2, friction: 0.4, note: 'Light sheer fabric, very drapey.' },
+  // Presets for the fabric library (src/library/materials.ts). Hand-tuned like the ones above; not calibrated against fabric tests.
+  { id: 'soft-cotton', name: 'Soft cotton (adire, gara, kitenge)', density: 0.11, stretchCompliance: 1.2e-7, bendCompliance: 9e-4, damping: 0.7, friction: 0.5, note: 'Light hand-dyed or printed cotton, softer than wax print.' },
+  { id: 'shweshwe', name: 'Shweshwe (starched cotton)', density: 0.14, stretchCompliance: 1e-7, bendCompliance: 2.2e-4, damping: 0.6, friction: 0.55, note: 'Crisp, starched printed cotton; softens after washing.' },
+  { id: 'handwoven-strip', name: 'Handwoven strip cloth (kente, aso-oke)', density: 0.26, stretchCompliance: 8e-8, bendCompliance: 4.5e-5, damping: 0.75, friction: 0.6, note: 'Thick handwoven strips, stiff, stands away from the body.' },
+  { id: 'mudcloth', name: 'Heavy handwoven cotton (bogolan, country cloth)', density: 0.3, stretchCompliance: 8e-8, bendCompliance: 9e-5, damping: 0.75, friction: 0.7, note: 'Coarse heavy cotton, firm with soft folds.' },
+  { id: 'brocade', name: 'Brocade / jacquard', density: 0.22, stretchCompliance: 1e-7, bendCompliance: 7e-5, damping: 0.7, friction: 0.45, note: 'Dense jacquard with metallic floats; crisp.' },
+  { id: 'guipure', name: 'Cord (guipure) lace', density: 0.2, stretchCompliance: 2e-7, bendCompliance: 3.5e-4, damping: 0.8, friction: 0.5, note: 'Heavy openwork lace; drapes under its own weight.' },
+  { id: 'voile-lace', name: 'Voile (Swiss) lace', density: 0.08, stretchCompliance: 2e-7, bendCompliance: 6e-3, damping: 1, friction: 0.4, note: 'Fine cotton voile with embroidery; light and soft.' },
+  { id: 'velvet', name: 'Velvet', density: 0.3, stretchCompliance: 1.5e-7, bendCompliance: 6e-4, damping: 0.9, friction: 0.75, note: 'Heavy pile fabric with deep, soft folds.' },
+  { id: 'gauze', name: 'Handwoven gauze (habesha cotton)', density: 0.07, stretchCompliance: 3e-7, bendCompliance: 1.2e-2, damping: 1.1, friction: 0.5, note: 'Light open-weave cotton, floats and drapes.' },
+  { id: 'raffia', name: 'Raffia cloth', density: 0.25, stretchCompliance: 6e-8, bendCompliance: 3e-5, damping: 0.8, friction: 0.7, note: 'Woven palm fibre; very stiff.' },
 ];
 
 export const presetById = (id: string) => FABRIC_PRESETS.find((f) => f.id === id) ?? FABRIC_PRESETS[0];

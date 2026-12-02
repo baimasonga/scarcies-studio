@@ -5,7 +5,7 @@ import { KaftanParams } from './kaftan';
 import { Pattern, PatternPiece, sewingLoop, edgeLength } from './pattern';
 import { Vec2, v, distToSegment, pointInPolygon } from './geometry';
 
-export type ToolId = 'reshape' | 'hand' | 'tape' | 'fill' | 'stamp' | 'pen' | 'warp';
+export type ToolId = 'reshape' | 'hand' | 'tape' | 'fill' | 'stamp' | 'pen' | 'warp' | 'colourway';
 
 export interface ToolInfo {
   id: ToolId;
@@ -23,6 +23,7 @@ export const TOOLS: ToolInfo[] = [
   { id: 'hand', key: 'H', name: 'Pan', like: 'Hand', workroom: 'Sliding the paper on the table', hint: 'Drag to slide the cutting mat. Scroll to zoom. Hold Space with any tool to pan.' },
   { id: 'tape', key: 'M', name: 'Tape measure', like: 'Ruler', workroom: 'Tape measure', hint: 'Drag between two points for a straight measurement. Click a seam line to read its sewing length.' },
   { id: 'fill', key: 'F', name: 'Fabric Fill', like: 'Paint bucket', workroom: 'Laying fabric on the piece', hint: 'Pick a fabric in the bar above, then click a piece to cut it from that fabric. Alt-click a piece to return it to the main fabric.' },
+  { id: 'colourway', key: 'C', name: 'Colourway', like: 'Gradient map / replace colour', workroom: 'Ordering the same print in another colourway', hint: 'Pick a palette in the bar above, then click a piece to recolour the fabric it is cut from. Alt-click a piece to go back to the original colours.' },
   { id: 'stamp', key: 'S', name: 'Motif Stamp', like: 'Stamp', workroom: 'Embroidery hoop placement', hint: 'Pick a motif in the bar above, then click on a piece to place it. Use Reshape to move it afterwards.' },
   { id: 'pen', key: 'P', name: 'Seam Pen', like: 'Pen', workroom: 'Tailor\'s chalk', hint: 'Click on a side seam to mark where the slit should end. Click on the centre line to set the neckline depth.' },
   { id: 'warp', key: 'W', name: 'Fit Warp', like: 'Liquify', workroom: 'Pinning in or letting out at a fitting', hint: 'Drag sideways inside a piece to let out (outwards) or take in (inwards). Upper body changes chest ease, lower body the hem flare, sleeve the cuff.' },

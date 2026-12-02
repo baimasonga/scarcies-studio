@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Project, Asset } from '../core/project';
+import type { Palette } from '../library/types';
 import { Alteration, History, describeDeltas, canUndo, canRedo } from '../core/layers';
 import { TOOLS, ToolId } from '../core/tools';
 import { Selection } from './Canvas';
@@ -14,9 +15,10 @@ const ICONS: Record<ToolId, string> = {
   stamp: 'M9.5 3.5h5v5.5l3.5 3H6l3.5-3zM5 15.5h14v3H5z',
   pen: 'M4 20l3.5-11L15 4.5 19.5 9 15 16.5zM4 20l6.5-6.5M11.5 11.5a1.5 1.5 0 102 2',
   warp: 'M12 4v16M3 12h6M15 12h6M6 9l-3 3 3 3M18 9l3 3-3 3',
+  colourway: 'M12 3a9 9 0 100 18c1.2 0 1.8-.8 1.8-1.7 0-1.3-1-1.6-1-2.6 0-.9.7-1.5 1.7-1.5H17a4 4 0 004-4c0-4.5-4-8.2-9-8.2zM7.5 11.5a1 1 0 100-.1M10 7.5a1 1 0 100-.1M14.5 7.5a1 1 0 100-.1',
 };
 
-const SHORT: Record<ToolId, string> = { reshape: 'Reshape', hand: 'Pan', tape: 'Tape', fill: 'Fill', stamp: 'Stamp', pen: 'Pen', warp: 'Warp' };
+const SHORT: Record<ToolId, string> = { reshape: 'Reshape', hand: 'Pan', tape: 'Tape', fill: 'Fill', stamp: 'Stamp', pen: 'Pen', warp: 'Warp', colourway: 'Colour' };
 
 export function ToolRail({ tool, onTool }: { tool: ToolId; onTool(t: ToolId): void }) {
   return (
@@ -299,6 +301,11 @@ interface OptionsProps {
   onStampAsset(id: string): void;
   onStampWidth(mm: number): void;
   onImportFabric(): void;
+  /** design library: palettes for the Colourway tool, and opening the library browser */
+  palettes?: Palette[];
+  colourPalette?: string;
+  onColourPalette?(id: string): void;
+  onOpenLibrary?(tab: 'material' | 'print' | 'motif' | 'palette'): void;
   showGhost: boolean;
   onShowGhost(on: boolean): void;
 }
@@ -319,6 +326,25 @@ export function ToolOptions(p: OptionsProps) {
             </button>
           ))}
           <button onClick={p.onImportFabric}>Import photo…</button>
+          {p.onOpenLibrary && (
+            <button onClick={() => p.onOpenLibrary!('material')} data-testid="open-library-fill">
+              Fabric library…
+            </button>
+          )}
+        </span>
+      )}
+      {p.tool === 'colourway' && p.palettes && (
+        <span className="swatches" role="radiogroup" aria-label="Colourway palette">
+          {p.palettes.map((pal) => (
+            <button key={pal.id} role="radio" aria-checked={p.colourPalette === pal.id} className={`sw pal ${p.colourPalette === pal.id ? 'on' : ''}`} onClick={() => p.onColourPalette?.(pal.id)} title={`${pal.name}: ${pal.note}`} data-testid={`cw-${pal.id}`}>
+              <span>
+                {pal.colors.slice(0, 5).map((c, i) => (
+                  <i key={i} style={{ background: c }} />
+                ))}
+              </span>
+            </button>
+          ))}
+          {p.onOpenLibrary && <button onClick={() => p.onOpenLibrary!('palette')}>More colours…</button>}
         </span>
       )}
       {p.tool === 'stamp' && (
@@ -331,13 +357,14 @@ export function ToolOptions(p: OptionsProps) {
           <label>
             Width{' '}
             <select value={p.stampWidth} onChange={(e) => p.onStampWidth(Number(e.target.value))}>
-              {[80, 100, 120, 140, 160, 200, 250].map((w) => (
+              {[...new Set([60, 80, 100, 120, 140, 160, 180, 200, 250, 300, p.stampWidth])].sort((a, b) => a - b).map((w) => (
                 <option key={w} value={w}>
                   {p.fmt(w)}
                 </option>
               ))}
             </select>
           </label>
+          {p.onOpenLibrary && <button onClick={() => p.onOpenLibrary!('motif')} data-testid="open-library-stamp">Motif library…</button>}
         </span>
       )}
       <span className="spacer" />

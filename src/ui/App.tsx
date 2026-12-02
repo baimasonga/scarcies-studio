@@ -16,6 +16,9 @@ import { NumField, fmtSigned } from './fields';
 import { FittingRoom, FittingRoomHandle } from './FittingRoom';
 import { PrintDesk } from './PrintDesk';
 import { openImageFile, openText, saveBytes, isDesktop } from '../platform';
+import { LibraryBrowser, LibTab } from './LibraryBrowser';
+import { MATERIALS, materialById, PALETTES, Palette, Material, UserLibrary, findPalette, allPalettes, libraryColourway, allPrints, allMotifs } from '../library';
+import { recolourAsset, loadUserLibrary, storeUserLibrary } from '../library/browser';
 
 const PROJECT_FILTER = { name: 'Scarcies Studio project', extensions: ['scarcies'] };
 
@@ -56,6 +59,11 @@ export function App() {
   const [paused, setPaused] = useState(false);
   const [simInfo, setSimInfo] = useState<{ s: SimStats; ms: number } | null>(null);
   const [seamsOpen, setSeamsOpen] = useState(false);
+  // design library: the user's own additions, the open browser tab, and designs picked this session
+  const [userLib, setUserLib] = useState<UserLibrary>(() => loadUserLibrary());
+  const [libTab, setLibTab] = useState<LibTab | null>(null);
+  const [picks, setPicks] = useState<Record<string, Asset>>({});
+  const [colourPalette, setColourPalette] = useState<string>('kente-gold');
   const fitting = useRef<FittingRoomHandle>(null);
   const unit = project.client.unit;
   const f = (mm: number) => fmt(mm, unit);
@@ -250,8 +258,134 @@ export function App() {
     }, 0);
   };
 
-  const fabricAssets = [...BUNDLED_ASSETS.filter((a) => a.kind === 'fabric'), ...Object.values(project.assets).filter((a) => a.kind === 'fabric' && !BUNDLED_ASSETS.some((b) => b.id === a.id))];
-  const motifAssets = BUNDLED_ASSETS.filter((a) => a.kind === 'motif');
+  const listOf = (kind: Asset['kind']) => {
+    const out = new Map<string, Asset>();
+    for (const a of [...BUNDLED_ASSETS, ...Object.values(project.assets), ...Object.values(picks)]) if (a.kind === kind && !out.has(a.id)) out.set(a.id, a);
+    return [...out.values()];
+  };
+  const fabricAssets = listOf('fabric');
+  const motifAssets = listOf('motif');
+  const findAsset = (id: string) => projectRef.current.assets[id] ?? picks[id] ?? BUNDLED_ASSETS.find((a) => a.id === id);
+  const keep = (...as: Asset[]) => setPicks((m) => ({ ...m, ...Object.fromEntries(as.map((a) => [a.id, a])) }));
+  const changeUserLib = (lib: UserLibrary) => {
+    setUserLib(lib);
+    const err = storeUserLibrary(lib);
+    if (err) setNotice({ kind: 'error', text: err });
+  };
+  const colourBar: Palette[] = (() => {
+    const all = allPalettes(userLib);
+    const sel = all.find((x) => x.id === colourPalette);
+    const list = [...(sel ? [sel] : []), ...userLib.palettes, ...PALETTES];
+    return [...new Map(list.map((x) => [x.id, x])).values()].slice(0, 14);
+  })();
+
+  // ---------- design library actions ----------
+  const libFillWith = (asset: Asset) => {
+    keep(asset);
+    setFillAsset(asset.id);
+    setTool('fill');
+    setLibTab(null);
+    setNotice({ kind: 'info', text: `Fabric Fill: click a piece to cut it from "${asset.name}". Alt-click returns it to the main fabric.` });
+  };
+  const libMainFabric = (asset: Asset, material?: Material) => {
+    keep(asset);
+    update((p) => {
+      p.assets[asset.id] = asset;
+      p.fabric.assetId = asset.id;
+      if (asset.recipe?.repeatMm) p.fabric.repeatWidthMm = asset.recipe.repeatMm;
+      if (material) {
+        p.fabric.materialId = material.id;
+        p.fabric.presetId = material.drapeId;
+      }
+      return p;
+    }, `Main fabric: ${material ? material.name : asset.name}`);
+    setLibTab(null);
+    setSelection({ kind: 'fabric' });
+  };
+  const libStampWith = (asset: Asset, widthMm: number) => {
+    keep(asset);
+    setStampAsset(asset.id);
+    setStampWidth(Math.round(widthMm));
+    setTool('stamp');
+    setLibTab(null);
+    setNotice({ kind: 'info', text: `Motif Stamp: click on a piece to place "${asset.name}".` });
+  };
+  const libUsePalette = (pal: Palette) => {
+    setColourPalette(pal.id);
+    setTool('colourway');
+    setLibTab(null);
+    setNotice({ kind: 'info', text: `Colourway: click a piece to recolour its fabric in "${pal.name}".` });
+  };
+
+  /** A colourway of an asset; reset = back to the original (photo) or the design's own colours. */
+  const colourwayOf = async (src: Asset, pal: Palette | null): Promise<Asset | null> => {
+    if (pal) return recolourAsset(src, pal, findAsset, userLib);
+    if (src.recipe?.sourceAssetId) return findAsset(src.recipe.sourceAssetId) ?? null;
+    const r = src.recipe;
+    const design = r?.library === 'print' ? allPrints(userLib).find((x) => x.id === r.designId) : r?.library === 'motif' ? allMotifs(userLib).find((x) => x.id === r.designId) : undefined;
+    const def = design && findPalette(design.defaultPalette, userLib);
+    return def ? libraryColourway(src, def, userLib) : null;
+  };
+
+  const onColourway = async (pieceId: string, reset: boolean) => {
+    const base = basePieceId(pieceId);
+    const cur = projectRef.current;
+    const fill = cur.pieceFabrics[base];
+    const src = cur.assets[fill?.assetId ?? cur.fabric.assetId];
+    const pal = reset ? null : findPalette(colourPalette, userLib) ?? null;
+    if (!src) return;
+    try {
+      const next = await colourwayOf(src, pal);
+      if (!next || next.id === src.id) {
+        if (reset) setNotice({ kind: 'info', text: `${PIECE_NAMES[base]} is already in its original colours.` });
+        return;
+      }
+      keep(src, next);
+      update((p) => {
+        p.assets[next.id] = next;
+        if (p.pieceFabrics[base]) p.pieceFabrics[base].assetId = next.id;
+        else p.fabric.assetId = next.id;
+        return p;
+      }, reset ? `Colourway: ${PIECE_NAMES[base]} back to original colours` : `Colourway: ${fill ? PIECE_NAMES[base] : 'main fabric'} in ${pal!.name}`);
+      setSelection(fill ? { kind: 'piece', id: base } : { kind: 'fabric' });
+      if (!fill && !reset) setNotice({ kind: 'info', text: `Recoloured the main fabric (every piece cut from it). To recolour one piece only, give it its own fabric with Fabric Fill first.` });
+    } catch (e) {
+      setNotice({ kind: 'error', text: `Colourway failed: ${(e as Error).message}` });
+    }
+  };
+
+  const recolourMain = async (palId: string) => {
+    const src = projectRef.current.assets[projectRef.current.fabric.assetId];
+    if (!src) return;
+    const next = await colourwayOf(src, palId ? findPalette(palId, userLib) ?? null : null);
+    if (!next || next.id === src.id) return;
+    keep(src, next);
+    update((p) => ((p.assets[next.id] = next), (p.fabric.assetId = next.id), p), `Main fabric colourway: ${next.recipe?.paletteName ?? 'original'}`);
+  };
+  const recolourMotif = async (motifId: string, palId: string) => {
+    const m = projectRef.current.motifs.find((x) => x.id === motifId);
+    const src = m && projectRef.current.assets[m.assetId];
+    if (!m || !src) return;
+    const next = await colourwayOf(src, palId ? findPalette(palId, userLib) ?? null : null);
+    if (!next || next.id === src.id) return;
+    keep(src, next);
+    update((p) => {
+      p.assets[next.id] = next;
+      const mm = p.motifs.find((x) => x.id === motifId);
+      if (mm) mm.assetId = next.id;
+      return p;
+    }, `Motif colourway: ${next.recipe?.paletteName ?? 'original'}`);
+  };
+  const paletteSelect = (value: string, onPick: (id: string) => void, testId?: string) => (
+    <select value={value} onChange={(e) => e.target.value !== value && onPick(e.target.value)} data-testid={testId}>
+      <option value="">Original colours</option>
+      {allPalettes(userLib).map((x) => (
+        <option key={x.id} value={x.id}>
+          {x.name}
+        </option>
+      ))}
+    </select>
+  );
 
   const onFill = (pieceId: string, reset: boolean) => {
     const base = basePieceId(pieceId);
@@ -336,7 +470,7 @@ export function App() {
         saveProject(e.shiftKey);
         return;
       }
-      if (typing || tab !== 'studio') return;
+      if (typing || tab !== 'studio' || libTab) return;
       if (mod && e.key.toLowerCase() === 'z') {
         e.preventDefault();
         e.shiftKey ? redo() : undo();
@@ -489,9 +623,41 @@ export function App() {
               ))}
             </select>
           </label>
-          <button className="wide" onClick={importFabric}>
-            Import fabric photo…
-          </button>
+          <div className="row">
+            <button onClick={() => setLibTab('material')} data-testid="open-library-main">Fabric library…</button>
+            <button onClick={importFabric}>Import fabric photo…</button>
+          </div>
+          <label className="field">
+            <span className="field-label">Colourway</span>
+            {paletteSelect(asset?.recipe?.paletteId ?? '', recolourMain, 'main-colourway')}
+          </label>
+          <label className="field">
+            <span className="field-label">Fabric type</span>
+            <select
+              value={project.fabric.materialId ?? ''}
+              data-testid="f-material"
+              onChange={(e) =>
+                update((p) => {
+                  const m = materialById(e.target.value);
+                  p.fabric.materialId = m?.id;
+                  if (m) p.fabric.presetId = m.drapeId;
+                  return p;
+                }, `Fabric type: ${materialById(e.target.value)?.name ?? 'not set'}`)
+              }
+            >
+              <option value="">Not set</option>
+              {MATERIALS.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.name}
+                </option>
+              ))}
+            </select>
+          </label>
+          {project.fabric.materialId && materialById(project.fabric.materialId) && (
+            <p className="sub">
+              {materialById(project.fabric.materialId)!.fibre}; usually {materialById(project.fabric.materialId)!.widthCm.join(' to ')} cm wide. {materialById(project.fabric.materialId)!.note}
+            </p>
+          )}
           <NumField label="Repeat width (real)" mm={project.fabric.repeatWidthMm} unit={unit} min={10} max={2000} help="Measure one full repeat of the print across the fabric. The photo is scaled so one image width equals this." testId="f-repeat" onChange={(mm) => update((p) => ((p.fabric.repeatWidthMm = mm), p), `Repeat width ${f(mm)}`)} />
           <p className="sub">Repeat height {f((project.fabric.repeatWidthMm * (asset?.heightPx ?? 1)) / (asset?.widthPx ?? 1))} (from photo proportions)</p>
           <div className="seg" role="group" aria-label="Print direction">
@@ -663,6 +829,10 @@ export function App() {
           <NumField label="Across from centre" mm={m.x} unit={unit} min={-600} max={600} testId={`motif-x-${m.id}`} onChange={(n) => setMotif(m.id, (x) => (x.x = n), 'Motif moved')} />
           <NumField label="Down from shoulder" mm={m.y} unit={unit} min={-100} max={1800} testId={`motif-y-${m.id}`} onChange={(n) => setMotif(m.id, (x) => (x.y = n), 'Motif moved')} />
           <NumField label="Width" mm={m.widthMm} unit={unit} min={10} max={800} onChange={(n) => setMotif(m.id, (x) => (x.widthMm = n), 'Motif resized')} />
+          <label className="field">
+            <span className="field-label">Colourway</span>
+            {paletteSelect(project.assets[m.assetId]?.recipe?.paletteId ?? '', (id) => recolourMotif(m.id, id), 'motif-colourway')}
+          </label>
           <NumField label="Rotation" mm={m.rotationDeg} unit={unit} raw="deg" min={-180} max={180} onChange={(n) => setMotif(m.id, (x) => (x.rotationDeg = n), 'Motif rotated')} />
           <button onClick={deleteSelected}>Delete motif</button>
         </>
@@ -738,6 +908,9 @@ export function App() {
             </option>
           ))}
         </select>
+        <button onClick={() => setLibTab('material')} data-testid="open-library" title="Fabrics, prints, motifs and colour palettes">
+          Library
+        </button>
         <button onClick={openProject}>Open…</button>
         <button onClick={() => saveProject(false)} data-testid="save" title="Save (Ctrl+S)">
           Save
@@ -779,6 +952,10 @@ export function App() {
             onStampAsset={setStampAsset}
             onStampWidth={setStampWidth}
             onImportFabric={importFabric}
+            palettes={colourBar}
+            colourPalette={colourPalette}
+            onColourPalette={setColourPalette}
+            onOpenLibrary={setLibTab}
             showGhost={showGhost}
             onShowGhost={setShowGhost}
           />
@@ -800,6 +977,7 @@ export function App() {
             onAlterEnd={onAlterEnd}
             onFill={onFill}
             onStamp={onStamp}
+            onColourway={onColourway}
           />
         </section>
         <aside className="dockcol">
@@ -898,6 +1076,20 @@ export function App() {
           </span>
         </footer>
       </main>
+      {libTab && (
+        <LibraryBrowser
+          initialTab={libTab}
+          user={userLib}
+          onUserChange={changeUserLib}
+          fmt={f}
+          onClose={() => setLibTab(null)}
+          onMainFabric={libMainFabric}
+          onFillWith={libFillWith}
+          onStampWith={libStampWith}
+          onUsePalette={libUsePalette}
+          onNotice={(text, kind) => setNotice({ kind: kind ?? 'info', text })}
+        />
+      )}
       {tab === 'print' && <PrintDesk project={project} pattern={pattern} fitting={fitting} baked={baked} onNotice={(t, k) => setNotice({ kind: k ?? 'info', text: t })} />}
     </div>
   );
