@@ -1,13 +1,15 @@
 // Non-destructive editing, borrowed from photo editors.
 //
-// The kaftan block (project.garment) is the base layer. Alterations are
+// The garment block (project.garment) is the base layer. Alterations are
 // adjustment layers on top of it: each one holds signed changes to block
 // parameters (for example "length +50 mm"). The pattern is always drafted from
 // block + every visible alteration, so a tailor can hide an alteration to
 // compare, delete it, or merge it into the block, and the client's
 // measurements are never touched by a design change.
 
-import { KAFTAN_PARAM_INFO, KaftanParams } from './kaftan';
+import { KAFTAN_PARAM_INFO } from './kaftan';
+import { GarmentDef, GarmentParams, ParamInfo } from './garment';
+import { KAFTAN } from './garments';
 import { ShapeEdits, combineShapes, isEmptyShape, shapeSummary } from './shape';
 
 export type AlterationTool = 'reshape' | 'warp' | 'pen' | 'manual' | 'freehand';
@@ -19,7 +21,7 @@ export interface Alteration {
   /** which tool made it; only used for the icon and the default name */
   tool: AlterationTool;
   /** signed changes in mm, added to the block */
-  deltas: Partial<Record<keyof KaftanParams, number>>;
+  deltas: Partial<Record<string, number>>;
   /** free-form point and curve edits (Direct Select and Pen tools) */
   shape?: ShapeEdits;
 }
@@ -37,7 +39,7 @@ export interface Fitting {
   name: string;
   at: string;
   measurements: import('./measurements').Measurements;
-  garment: KaftanParams;
+  garment: GarmentParams;
   alterations: Alteration[];
 }
 
@@ -47,56 +49,42 @@ export interface PieceFabric {
   repeatWidthMm: number;
 }
 
-const INFO = new Map(KAFTAN_PARAM_INFO.map((i) => [i.key, i]));
-
-export function clampParam(key: keyof KaftanParams, value: number): number {
-  const i = INFO.get(key);
+export function clampParam(key: string, value: number, params: ParamInfo[] = KAFTAN_PARAM_INFO): number {
+  const i = params.find((x) => x.key === key);
   if (!i) return value;
   return Math.min(i.max, Math.max(i.min, value));
 }
 
 /** Block plus every visible alteration, clamped to each parameter's range. */
-export function effectiveGarment(block: KaftanParams, alterations: Alteration[] | undefined): KaftanParams {
-  const out = { ...block };
+export function effectiveGarment<T extends GarmentParams>(block: T, alterations: Alteration[] | undefined, params: ParamInfo[] = KAFTAN_PARAM_INFO): T {
+  const out: GarmentParams = { ...block };
   for (const a of alterations ?? []) {
     if (!a.visible) continue;
-    for (const [k, d] of Object.entries(a.deltas) as [keyof KaftanParams, number][]) {
-      if (!Number.isFinite(d)) continue;
+    for (const [k, d] of Object.entries(a.deltas)) {
+      if (d === undefined || !Number.isFinite(d) || !(k in out)) continue;
       out[k] = out[k] + d;
     }
   }
-  for (const k of Object.keys(out) as (keyof KaftanParams)[]) out[k] = clampParam(k, out[k]);
-  return out;
+  for (const k of Object.keys(out)) out[k] = clampParam(k, out[k], params);
+  return out as T;
 }
 
 /** "Merge down": fold one alteration into the block and drop the layer. */
-export function mergeIntoBlock(block: KaftanParams, a: Alteration): KaftanParams {
-  const out = { ...block };
-  for (const [k, d] of Object.entries(a.deltas) as [keyof KaftanParams, number][]) out[k] = clampParam(k, out[k] + d);
-  return out;
+export function mergeIntoBlock<T extends GarmentParams>(block: T, a: Alteration, params: ParamInfo[] = KAFTAN_PARAM_INFO): T {
+  const out: GarmentParams = { ...block };
+  for (const [k, d] of Object.entries(a.deltas)) if (d !== undefined && k in out) out[k] = clampParam(k, out[k] + d, params);
+  return out as T;
 }
 
-export const PARAM_LABEL: Record<keyof KaftanParams, string> = Object.fromEntries(KAFTAN_PARAM_INFO.map((i) => [i.key, i.label])) as Record<keyof KaftanParams, string>;
+/** Short words for a parameter, e.g. "Length" in "Length +5.0 cm". */
+export function paramLabel(key: string, def: GarmentDef = KAFTAN): string {
+  return def.shortLabels[key] ?? def.params.find((i) => i.key === key)?.label ?? key;
+}
 
-/** Short words for a change, e.g. "Length +5.0 cm". */
-export const SHORT_LABEL: Partial<Record<keyof KaftanParams, string>> = {
-  length: 'Length',
-  chestEase: 'Chest ease',
-  hemFlare: 'Hem flare',
-  sleeveLength: 'Sleeve length',
-  cuffWidth: 'Cuff',
-  neckWidth: 'Neck width',
-  frontNeckDepth: 'Front neck',
-  backNeckDepth: 'Back neck',
-  sideSlit: 'Side slit',
-  shoulderSlope: 'Shoulder slope',
-  armholeDepth: 'Armhole',
-};
-
-export function describeDeltas(a: Alteration, fmtSigned: (mm: number) => string): string {
-  const parts = (Object.entries(a.deltas) as [keyof KaftanParams, number][])
-    .filter(([, d]) => Math.abs(d) >= 0.05)
-    .map(([k, d]) => `${SHORT_LABEL[k] ?? PARAM_LABEL[k] ?? k} ${fmtSigned(d)}`);
+export function describeDeltas(a: Alteration, fmtSigned: (mm: number) => string, def: GarmentDef = KAFTAN): string {
+  const parts = Object.entries(a.deltas)
+    .filter((e): e is [string, number] => e[1] !== undefined && Math.abs(e[1]) >= 0.05)
+    .map(([k, d]) => `${paramLabel(k, def)} ${fmtSigned(d)}`);
   if (hasShape(a)) parts.push(shapeSummary(a.shape));
   return parts.length ? parts.join(', ') : 'no change';
 }

@@ -5,11 +5,12 @@
 
 import { Measurements } from './measurements';
 import { Pattern, PatternPiece, PieceEdge, Seam } from './pattern';
+import { ParamInfo } from './garment';
 import { Vec2, v, ellipseArc, lerp, dist } from './geometry';
 
 export const KAFTAN_DRAFT_VERSION = 1;
 
-export interface KaftanParams {
+export type KaftanParams = {
   /** HPS to hem, finished */
   length: number;
   /** added to chest girth: finished chest = chest + chestEase */
@@ -33,7 +34,7 @@ export interface KaftanParams {
   seamAllowance: number;
   hemAllowance: number;
   neckAllowance: number;
-}
+};
 
 export const DEFAULT_KAFTAN: KaftanParams = {
   length: 1300,
@@ -52,15 +53,7 @@ export const DEFAULT_KAFTAN: KaftanParams = {
   neckAllowance: 10,
 };
 
-export interface KaftanParamInfo {
-  key: keyof KaftanParams;
-  label: string;
-  min: number;
-  max: number;
-  step: number;
-  group: 'design' | 'ease' | 'allowance';
-  note?: string;
-}
+export type KaftanParamInfo = ParamInfo;
 
 export const KAFTAN_PARAM_INFO: KaftanParamInfo[] = [
   { key: 'length', label: 'Garment length (HPS to hem)', min: 600, max: 1700, step: 5, group: 'design' },
@@ -237,12 +230,12 @@ export function printablePieces(p: Pattern): PatternPiece[] {
   return out;
 }
 
-export function pieceLabelLines(piece: PatternPiece): string[] {
+export function pieceLabelLines(piece: PatternPiece, garmentName = 'Kaftan'): string[] {
   const cut =
     piece.mirror === 'mirror-pair'
       ? `Cut ${piece.cutQuantity} (mirrored pair)`
       : `Cut ${piece.cutQuantity}`;
-  return [piece.name.toUpperCase(), 'Kaftan', cut];
+  return [piece.name.toUpperCase(), garmentName, cut];
 }
 
 export type { Vec2 };

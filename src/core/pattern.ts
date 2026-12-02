@@ -54,6 +54,8 @@ export interface Pattern {
   seams: Seam[];
   /** key finished dimensions for display and checks, mm */
   dimensions: Record<string, number>;
+  /** edges held in place in 3D instead of sewn (a wrapper tied at the waist) */
+  anchors?: { piece: string; edge: string; note: string }[];
 }
 
 export function sewingLoop(piece: PatternPiece): Vec2[] {

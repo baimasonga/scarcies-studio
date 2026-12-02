@@ -1,7 +1,7 @@
 // Geometry behind the canvas tools. Pure functions, so the mapping from a
 // drag or a click to a pattern change is unit tested, not hidden in the UI.
 
-import { KaftanParams } from './kaftan';
+import { GarmentParams, Handle, WarpZone } from './garment';
 import { Pattern, PatternPiece, sewingLoop, edgeLength } from './pattern';
 import { Vec2, v, distToSegment, pointInPolygon } from './geometry';
 
@@ -36,20 +36,11 @@ export const basePieceId = (id: string) => id.split('#')[0];
 
 // ---------- Reshape handles ----------
 
-export interface Handle {
-  id: string;
-  pieceId: string;
-  /** piece coordinates, mm */
-  at: Vec2;
-  axis: 'x' | 'y';
-  param: keyof KaftanParams;
-  /** parameter change per mm of drag along the axis */
-  factor: number;
-  label: string;
-}
+export type { Handle, WarpZone };
 
 /** Handles sit on the right half of each piece (the left half mirrors it). */
-export function reshapeHandles(pattern: Pattern, design: KaftanParams): Handle[] {
+/** Kaftan Reshape handles. Other garments define their own (GarmentDef.handles). */
+export function reshapeHandles(pattern: Pattern, design: GarmentParams): Handle[] {
   const D = pattern.dimensions;
   const hw = D.panelWidth / 2;
   const s = design.shoulderSlope;
@@ -81,14 +72,8 @@ export function handleDelta(h: Handle, drag: Vec2): number {
 
 // ---------- Fit Warp ----------
 
-export interface WarpZone {
-  param: keyof KaftanParams;
-  factor: number;
-  name: string;
-}
-
 /** Which part of the garment a warp stroke starting at `p` (piece coordinates) acts on. */
-export function warpZone(pieceId: string, p: Vec2, pattern: Pattern, design: KaftanParams): WarpZone | null {
+export function warpZone(pieceId: string, p: Vec2, pattern: Pattern, design: GarmentParams): WarpZone | null {
   const D = pattern.dimensions;
   if (basePieceId(pieceId) === 'sleeve') return { param: 'cuffWidth', factor: 2, name: 'sleeve width at the cuff' };
   const underarm = design.shoulderSlope + D.armholeDepth;
@@ -128,6 +113,9 @@ export const EDGE_NAMES: Record<string, string> = {
   slitR: 'Slit edge',
   slitL: 'Slit edge',
   hem: 'Hem',
+  waistline: 'Wrapper top (tied at the waist)',
+  endR: 'Wrapper end',
+  endL: 'Wrapper end',
   capFront: 'Sleeve head (front half)',
   capBack: 'Sleeve head (back half)',
   underarmBack: 'Underarm seam',

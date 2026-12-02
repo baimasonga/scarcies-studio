@@ -5,7 +5,10 @@
 // inputs; a snapshot of key dimensions is stored to detect drift.
 
 import { Measurements, DEFAULT_MEASUREMENTS, Unit } from './measurements';
-import { KaftanParams, DEFAULT_KAFTAN, draftKaftan, KAFTAN_DRAFT_VERSION } from './kaftan';
+import { DEFAULT_KAFTAN } from './kaftan';
+import { DEFAULT_IRO_BUBA } from './iroBuba';
+import { GarmentDef, GarmentParams, GarmentType } from './garment';
+import { garmentDef } from './garments';
 import { bounds, round } from './geometry';
 import { Pattern, sewingLoop } from './pattern';
 import { Alteration, Fitting, PieceFabric, effectiveGarment, visibleShapes } from './layers';
@@ -14,7 +17,8 @@ import { applyShapes } from './shape';
 export const PROJECT_FORMAT = 'scarcies-studio-project';
 // v2 (canvas UI): alteration layers, per-piece fabric fill, named fittings, hidden motifs.
 // v3: free-form point and curve edits on alteration layers.
-export const PROJECT_FORMAT_VERSION = 3;
+// v4: more than one garment (template.garment names the block: kaftan, iro-buba).
+export const PROJECT_FORMAT_VERSION = 4;
 export const APP_VERSION = '0.1.0';
 
 export interface Asset {
@@ -88,10 +92,10 @@ export interface Project {
   name: string;
   createdAt: string;
   savedAt: string;
-  template: { id: string; name: string; garment: 'kaftan'; draftVersion: number };
+  template: { id: string; name: string; garment: GarmentType; draftVersion: number };
   client: { name: string; unit: Unit; measurements: Measurements };
   /** the block (base layer); the pattern is drafted from block + visible alterations */
-  garment: KaftanParams;
+  garment: GarmentParams;
   alterations: Alteration[];
   fabric: FabricSettings;
   /** Fabric Fill: other fabrics on some pieces, keyed by piece ("front", "back", "sleeve") */
@@ -114,7 +118,8 @@ export interface Template {
   id: string;
   name: string;
   description: string;
-  garment: KaftanParams;
+  garmentType: GarmentType;
+  garment: GarmentParams;
   fabric: FabricSettings;
   motifs: Motif[];
   trims: Trim[];
@@ -125,6 +130,7 @@ export const BUNDLED_TEMPLATES: Template[] = [
     id: 'kaftan-classic',
     name: 'Classic kaftan',
     description: 'Ankle-length drop-shoulder kaftan with side slits and an embroidered medallion at the front neck.',
+    garmentType: 'kaftan',
     garment: { ...DEFAULT_KAFTAN },
     fabric: { assetId: 'fabric:sunburst-wax', repeatWidthMm: 300, rotationDeg: 0, offsetXMm: 0, offsetYMm: 0, direction: 'warp', presetId: 'ankara' },
     motifs: [{ id: 'm1', assetId: 'motif:medallion', pieceId: 'front', x: 0, y: 230, widthMm: 160, rotationDeg: 0 }],
@@ -137,10 +143,21 @@ export const BUNDLED_TEMPLATES: Template[] = [
     id: 'kaftan-short',
     name: 'Short kaftan top',
     description: 'Hip-length kaftan with short sleeves, no slits.',
+    garmentType: 'kaftan',
     garment: { ...DEFAULT_KAFTAN, length: 800, sleeveLength: 300, sideSlit: 120, cuffWidth: 420 },
     fabric: { assetId: 'fabric:indigo-resist', repeatWidthMm: 220, rotationDeg: 0, offsetXMm: 0, offsetYMm: 0, direction: 'warp', presetId: 'linen' },
     motifs: [],
     trims: [],
+  },
+  {
+    id: 'iro-buba',
+    name: 'Iro and buba',
+    description: 'Fitted hip-length blouse with set-in elbow sleeves, over an ankle-length wrapper tied at the waist.',
+    garmentType: 'iro-buba',
+    garment: { ...DEFAULT_IRO_BUBA },
+    fabric: { assetId: 'fabric:sunburst-wax', repeatWidthMm: 260, rotationDeg: 0, offsetXMm: 0, offsetYMm: 0, direction: 'warp', presetId: 'ankara' },
+    motifs: [],
+    trims: [{ id: 't1', assetId: 'trim:gold-braid', pieceId: 'front', edgeId: 'neckline', widthMm: 20 }],
   },
 ];
 
@@ -157,7 +174,7 @@ export function newProjectFromTemplate(t: Template, assets: Asset[], clientName 
     name: `${t.name}, ${clientName}`,
     createdAt: now,
     savedAt: now,
-    template: { id: t.id, name: t.name, garment: 'kaftan', draftVersion: KAFTAN_DRAFT_VERSION },
+    template: { id: t.id, name: t.name, garment: t.garmentType, draftVersion: garmentDef(t.garmentType).draftVersion },
     client: { name: clientName, unit: 'cm', measurements: { ...DEFAULT_MEASUREMENTS } },
     garment: structuredClone(t.garment),
     alterations: [],
@@ -171,13 +188,18 @@ export function newProjectFromTemplate(t: Template, assets: Asset[], clientName 
   };
 }
 
+/** The garment block this project drafts. */
+export function projectGarment(p: Project): GarmentDef {
+  return garmentDef(p.template?.garment);
+}
+
 /** The design actually drafted: block plus visible alteration layers. */
-export function designParams(p: Project): KaftanParams {
-  return effectiveGarment(p.garment, p.alterations);
+export function designParams(p: Project): GarmentParams {
+  return effectiveGarment(p.garment, p.alterations, projectGarment(p).params);
 }
 
 export function draftProject(p: Project): Pattern {
-  return applyShapes(draftKaftan(p.client.measurements, designParams(p)), visibleShapes(p.alterations));
+  return applyShapes(projectGarment(p).draft(p.client.measurements, designParams(p)), visibleShapes(p.alterations));
 }
 
 /** Fabric for one piece: the Fabric Fill choice for that piece, else the main fabric. */
@@ -256,7 +278,7 @@ export function parseProject(text: string): LoadResult {
   if (p.patternSnapshot) {
     const now = snapshot(draftProject(p));
     if (p.patternSnapshot.draftVersion !== now.draftVersion)
-      warnings.push(`Pattern was drafted with kaftan draft v${p.patternSnapshot.draftVersion}; this app uses v${now.draftVersion}. Check dimensions before cutting.`);
+      warnings.push(`Pattern was drafted with ${projectGarment(p).name.toLowerCase()} draft v${p.patternSnapshot.draftVersion}; this app uses v${now.draftVersion}. Check dimensions before cutting.`);
     for (const [k, val] of Object.entries(p.patternSnapshot.dimensions)) {
       const cur = now.dimensions[k];
       if (cur !== undefined && Math.abs(cur - val) > 0.05)
@@ -273,7 +295,9 @@ function migrate(raw: any): Project {
   p.pieceFabrics ??= {};
   p.fittings ??= [];
   p.formatVersion = PROJECT_FORMAT_VERSION;
-  p.garment = { ...DEFAULT_KAFTAN, ...p.garment };
+  p.template ??= { id: 'kaftan-classic', name: 'Classic kaftan', garment: 'kaftan', draftVersion: 1 };
+  p.template.garment ??= 'kaftan'; // v1 to v3 projects are all kaftans
+  p.garment = { ...garmentDef(p.template.garment).defaults, ...p.garment };
   p.client.measurements = { ...DEFAULT_MEASUREMENTS, ...p.client.measurements };
   p.motifs ??= [];
   p.trims ??= [];

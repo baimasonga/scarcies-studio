@@ -11,7 +11,7 @@
 // (warp/weft) stiffness, real material calibration.
 
 import { ClothMesh } from './clothMesh';
-import { BodyModel, collide } from './body';
+import { BodyModel, collide, stationAt } from './body';
 import { Pattern } from '../core/pattern';
 import { SelfCollider } from './selfCollision';
 
@@ -56,10 +56,15 @@ export function initialPlacement(pattern: Pattern, mesh: ClothMesh, body: BodyMo
   const out = new Float32Array(mesh.vertexCount * 3);
   const L = body.landmarks;
   const Y0 = L.hpsY + 15;
-  const zF = L.maxHalfDepth + 70;
+  // a garment over a wrapper starts further out, clear of the wrapper's layers
+  const zF = L.maxHalfDepth + 70 + ((pattern.dimensions.wrapperWidth ?? 0) > 0 ? 45 : 0);
   const Rw = 700;
   const AH = pattern.dimensions.armholeDepth;
-  const panelHalf = pattern.dimensions.panelWidth / 2;
+  // where the sleeve head meets the body: the panel edge for a drop shoulder,
+  // the shoulder point for a set-in sleeve
+  const panelHalf = pattern.dimensions.sleeveAttachHalf ?? pattern.dimensions.panelWidth / 2;
+  // half the sleeve's width at the top (a kaftan sleeve spans the armhole depth)
+  const topHalf = pattern.dimensions.sleeveHalfWidth ?? AH;
   const sleeveLen = pattern.dimensions.sleevePieceLength;
   const cuffHalf = pattern.dimensions.cuff / 2;
   // Front and back start on a smooth curved sheet: a bell curve with the same
@@ -89,6 +94,21 @@ export function initialPlacement(pattern: Pattern, mesh: ClothMesh, body: BodyMo
     const f = (a - arcX[lo]) / (arcX[hi] - arcX[lo] || 1);
     return Math.sign(s) * (lo + f) * STEP;
   };
+  // A wrapper starts as a loose spiral round the hips, top edge just above the
+  // waist, each turn 14 mm outside the one below it so the layers never start
+  // inside each other. Its top edge is then held there (mesh.pinned).
+  const wrapW = pattern.dimensions.wrapperWidth ?? 0;
+  let wrapR0 = 0;
+  for (const st of body.torso) if (st.y >= L.hipY - 60 && st.y <= L.waistY + 40) wrapR0 = Math.max(wrapR0, st.l + st.r);
+  wrapR0 += 30;
+  const wrapGap = 14;
+  const wrap = (s: number, y: number): [number, number, number] => {
+    let th = s / wrapR0;
+    for (let i = 0; i < 3; i++) th = s / (wrapR0 + (wrapGap * th) / (4 * Math.PI));
+    const R = wrapR0 + (wrapGap * th) / (2 * Math.PI);
+    const phi = th - 2.2; // starts at the front left, wraps round the back and across the front
+    return [R * Math.sin(phi), L.waistY + 20 - y, R * Math.cos(phi)];
+  };
   for (const pr of mesh.pieces) {
     for (let k = pr.start; k < pr.start + pr.count; k++) {
       const x = mesh.rest2D[2 * k];
@@ -99,6 +119,8 @@ export function initialPlacement(pattern: Pattern, mesh: ClothMesh, body: BodyMo
         X = unroll(x);
         Y = Y0 - y;
         Z = s * zAt(X);
+      } else if (pr.id === 'wrapper') {
+        [X, Y, Z] = wrap(x + wrapW / 2, y);
       } else {
         const right = pr.id.endsWith('#R');
         const J = right ? L.armJointR : L.armJointL;
@@ -108,7 +130,7 @@ export function initialPlacement(pattern: Pattern, mesh: ClothMesh, body: BodyMo
         const upv = [(right ? 1 : -1) * sinA, Math.abs(d[0]), 0];
         const t0 = (unroll(panelHalf) - Math.abs(J[0])) / Math.abs(d[0]);
         const along = t0 + y;
-        const hwv = AH + (cuffHalf - AH) * (y / sleeveLen);
+        const hwv = topHalf + (cuffHalf - topHalf) * (y / sleeveLen);
         const rho = Math.max(hwv / Math.PI, 20);
         const phi = (Math.PI * x) / Math.max(hwv, 1);
         const cx = J[0] + d[0] * along;
@@ -156,6 +178,9 @@ export class ClothSolver {
   self: SelfCollider | null;
   /** vertices pushed by the body in the last substep */
   onBody: Uint8Array;
+  /** anchored vertices move from where they start to where they are tied, during sewing */
+  pinStart: Float32Array | null = null;
+  pinTarget: Float32Array | null = null;
   private nrm = [0, 0, 0];
 
   constructor(
@@ -182,6 +207,9 @@ export class ClothSolver {
     }
     this.invMass = new Float32Array(this.n);
     for (let i = 0; i < this.n; i++) this.invMass[i] = mass[i] > 0 ? 1 / mass[i] : 0;
+    // anchored edges (a wrapper's tied top) are held, not simulated
+    for (const i of mesh.pinned ?? []) this.invMass[i] = 0;
+    this.tieTargets();
     const restLen = (i: number, j: number) => Math.hypot(r[2 * i] - r[2 * j], r[2 * i + 1] - r[2 * j + 1]);
     const e = mesh.edges;
     this.restEdge = new Float32Array(e.length / 2);
@@ -213,6 +241,36 @@ export class ClothSolver {
     for (let k = 0; k < s.length; k += 2) this.seamRest0[k / 2] = this.dist(s[k], s[k + 1]);
     this.self = new SelfCollider(mesh, this.x, 5);
     this.onBody = new Uint8Array(this.n);
+  }
+
+  /**
+   * A wrapper's top edge starts loose round the hips and is drawn in to the
+   * waist while the garment is sewn, as if tied: each point keeps its direction
+   * from the body's centre and moves to a ring just outside the waist (the
+   * avatar's waist section), keeping the gap between wrapped layers. The cloth
+   * at the top gathers, as a tied wrapper does.
+   */
+  private tieTargets() {
+    const pins = this.mesh.pinned;
+    if (!pins || !pins.length) return;
+    const L = this.body.landmarks;
+    const st = stationAt(this.body, L.waistY) ?? this.body.torso[0];
+    const a = st.l + st.r + 8;
+    const b = st.r + 8;
+    const start = new Float32Array(pins.length * 3);
+    const target = new Float32Array(pins.length * 3);
+    let rMin = Infinity;
+    for (const i of pins) rMin = Math.min(rMin, Math.hypot(this.x[3 * i], this.x[3 * i + 2]));
+    pins.forEach((i, j) => {
+      const X = this.x[3 * i], Z = this.x[3 * i + 2];
+      start.set([X, this.x[3 * i + 1], Z], 3 * j);
+      const phi = Math.atan2(X, Z);
+      const rho = 1 / Math.hypot(Math.sin(phi) / a, Math.cos(phi) / b);
+      const R = rho + (Math.hypot(X, Z) - rMin);
+      target.set([R * Math.sin(phi), L.waistY, R * Math.cos(phi)], 3 * j);
+    });
+    this.pinStart = start;
+    this.pinTarget = target;
   }
 
   private dist(i: number, j: number) {
@@ -281,7 +339,21 @@ export class ClothSolver {
       // once settled, damp harder so residual solver jitter dies out
       const settled = t > this.sewDuration + 4;
       const damp = Math.max(0, 1 - (sewing ? 12 : settled ? Math.max(f.damping, 6) : f.damping) * h);
+      if (this.pinStart && this.pinTarget) {
+        const k = Math.min(1, t / (this.sewDuration * 0.8));
+        const P = this.pinStart, T = this.pinTarget, pins = this.mesh.pinned!;
+        for (let j = 0; j < pins.length; j++)
+          for (let c = 0; c < 3; c++) x[3 * pins[j] + c] = P[3 * j + c] + (T[3 * j + c] - P[3 * j + c]) * k;
+      }
       for (let i = 0; i < n; i++) {
+        if (this.invMass[i] === 0) {
+          // held vertices (an anchored edge) stay where they are
+          vel[3 * i] = vel[3 * i + 1] = vel[3 * i + 2] = 0;
+          prev[3 * i] = x[3 * i];
+          prev[3 * i + 1] = x[3 * i + 1];
+          prev[3 * i + 2] = x[3 * i + 2];
+          continue;
+        }
         vel[3 * i + 1] += g * h;
         vel[3 * i] *= damp;
         vel[3 * i + 1] *= damp;

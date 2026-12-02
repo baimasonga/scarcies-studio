@@ -1,0 +1,35 @@
+// The garment blocks the studio can draft. Each project names one (its
+// template's garment); everything garment-specific goes through this table.
+
+import { GarmentDef, GarmentType } from './garment';
+import { DEFAULT_KAFTAN, KAFTAN_DRAFT_VERSION, KAFTAN_PARAM_INFO, draftKaftan } from './kaftan';
+import { IRO_BUBA } from './iroBuba';
+import { reshapeHandles, warpZone } from './tools';
+
+export const KAFTAN: GarmentDef = {
+  id: 'kaftan',
+  name: 'Kaftan',
+  draftVersion: KAFTAN_DRAFT_VERSION,
+  defaults: DEFAULT_KAFTAN,
+  params: KAFTAN_PARAM_INFO,
+  shortLabels: {
+    length: 'Length',
+    chestEase: 'Chest ease',
+    hemFlare: 'Hem flare',
+    sleeveLength: 'Sleeve length',
+    cuffWidth: 'Cuff',
+    neckWidth: 'Neck width',
+    frontNeckDepth: 'Front neck',
+    backNeckDepth: 'Back neck',
+    sideSlit: 'Side slit',
+    shoulderSlope: 'Shoulder slope',
+    armholeDepth: 'Armhole',
+  },
+  draft: (m, p) => draftKaftan(m, { ...DEFAULT_KAFTAN, ...p }),
+  handles: reshapeHandles,
+  warpZone,
+};
+
+export const GARMENTS: Record<GarmentType, GarmentDef> = { kaftan: KAFTAN, 'iro-buba': IRO_BUBA };
+
+export const garmentDef = (id: string | undefined): GarmentDef => GARMENTS[id as GarmentType] ?? KAFTAN;

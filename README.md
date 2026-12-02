@@ -30,6 +30,7 @@ The studio works like a photo editor, with dressmaking tools in place of photo t
 
 ## What works in this milestone
 
+- **Garments**: kaftan, and iro and buba (fitted blouse with set-in sleeves over a wrapper tied at the waist). Pick one from **New from template**.
 - **Design table**: kaftan block (front, back, two sleeves) drafted in millimetres from client measurements plus separate design ease and seam allowances. Editable length, sleeve, cuff, neckline, slits, flare, ease and allowances. Seam pairing and seam-length diagnostics.
 - **Client measurements** in cm or inches with plain-language "how to measure" help.
 - **Fabric**: bundled prints or an imported photo, calibrated by the real repeat width, with direction, rotation and offset. Motifs (draggable on the flat piece) and neckline trim.
