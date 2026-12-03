@@ -12,7 +12,8 @@ import { BakedPiece } from '../render/texture';
 import { ToolId, Handle, handleDelta, warpDelta, edgeAt, insidePiece, EDGE_NAMES, basePieceId, WarpZone } from '../core/tools';
 import { ResolvedNode, ShapeEdits, ShapeOptions, moveNode, moveEdge, setHandles, insertNode, deleteNode, toggleSmooth, nearestOnEdge, newPointId, nodeName, shapePiece, combineShapes, mirrorEdgeId } from '../core/shape';
 import { Dart, addDart, defaultDart, dartTowards, newDartId } from '../core/darts';
-import { edgeLength } from '../core/pattern';
+import { edgeLength, diagnose } from '../core/pattern';
+import { SeamLengthLabels, seamMatches } from './SeamLengths';
 import { DRAG_KEY_PREFIX } from '../core/layers';
 
 export type Selection =
@@ -64,6 +65,8 @@ interface Props {
   onStamp(pieceId: string, at: Vec2): void;
   /** Colourway tool: recolour the fabric of a piece; reset goes back to the original colours */
   onColourway?(pieceId: string, reset: boolean): void;
+  /** write every edge's length along it, seams green when they match their partner, red when not */
+  seamLengths?: boolean;
   /** drafted pattern before free-form edits (edits are offsets from it) */
   basePattern: Pattern;
   /** resolved points of each piece ("front", "back", "sleeve") with all visible edits */
@@ -248,6 +251,7 @@ export function CuttingMat(props: Props) {
   };
 
   const handles = useMemo(() => garment.handles(pattern, design), [pattern, design, garment]);
+  const matches = useMemo(() => (props.seamLengths ? seamMatches(diagnose(pattern), pattern) : null), [pattern, props.seamLengths]);
 
   // ---------- free-form hit tests (screen tolerance in px) ----------
   const offOf = (base: string) => layout.find((l) => basePieceId(l.piece.id) === base && !l.piece.id.endsWith('#L'))?.off;
@@ -788,6 +792,7 @@ export function CuttingMat(props: Props) {
                         />
                       </g>
                     ))}
+                {matches && <SeamLengthLabels piece={piece} matches={matches} fmt={fmt} px={px} />}
                 {tape && 'edge' in tape && tape.edge.pieceId === piece.id && (
                   <path d={pathD(piece.edges.find((x) => x.id === tape.edge.id)!.points, false)} fill="none" stroke="#f4c542" strokeWidth={px(5)} strokeLinecap="round" />
                 )}

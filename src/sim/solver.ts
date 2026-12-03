@@ -366,6 +366,8 @@ export class ClothSolver {
   /** anchored vertices move from where they start to where they are tied, during sewing */
   pinStart: Float32Array | null = null;
   pinTarget: Float32Array | null = null;
+  /** cloth held by the user's hand (drag the fabric in the mirror): a patch pulled towards `target` */
+  grab: { centre: number; verts: Uint32Array; w: Float32Array; target: Float32Array } | null = null;
   private nrm = [0, 0, 0];
 
   constructor(
@@ -493,6 +495,61 @@ export class ClothSolver {
     this.fabric = f;
   }
 
+  /**
+   * Take hold of the cloth at vertex `v` (the user pressed on the fabric in the
+   * mirror). The point under the hand follows `target`; the cloth around it,
+   * within `radius` mm on the same piece, follows less the further away it is,
+   * as a pinch of fabric between the fingers does.
+   */
+  startGrab(v: number, target: ArrayLike<number>, radius = 70) {
+    if (v < 0 || v >= this.n || this.invMass[v] === 0 || this.time < this.sewDuration) return;
+    const r = this.mesh.rest2D;
+    const piece = this.mesh.pieceOf[v];
+    const pr = this.mesh.pieces[piece];
+    const verts: number[] = [];
+    const w: number[] = [];
+    for (let i = pr.start; i < pr.start + pr.count; i++) {
+      if (this.invMass[i] === 0) continue;
+      const d = Math.hypot(r[2 * i] - r[2 * v], r[2 * i + 1] - r[2 * v + 1]);
+      if (d >= radius) continue;
+      const k = 1 - d / radius;
+      verts.push(i);
+      w.push(k * k * (3 - 2 * k));
+    }
+    this.grab = { centre: v, verts: new Uint32Array(verts), w: new Float32Array(w), target: new Float32Array([target[0], target[1], target[2]]) };
+    this.restartSettle();
+  }
+
+  moveGrab(target: ArrayLike<number>) {
+    if (!this.grab) return;
+    this.grab.target.set([target[0], target[1], target[2]]);
+    this.restartSettle();
+  }
+
+  /** let go: the cloth settles from where it was left (friction on the body keeps much of the new drape) */
+  release() {
+    if (!this.grab) return;
+    // let go gently: no fling from the last pull
+    for (const i of this.grab.verts) for (let c = 0; c < 3; c++) (this.vel[3 * i + c] = 0), (this.prev[3 * i + c] = this.x[3 * i + c]);
+    this.grab = null;
+    this.restartSettle();
+  }
+
+  private solveGrab() {
+    const g = this.grab;
+    if (!g) return;
+    const x = this.x;
+    const c = g.centre;
+    const dx = g.target[0] - x[3 * c], dy = g.target[1] - x[3 * c + 1], dz = g.target[2] - x[3 * c + 2];
+    for (let k = 0; k < g.verts.length; k++) {
+      const i = g.verts[k];
+      const w = g.w[k];
+      x[3 * i] += dx * w;
+      x[3 * i + 1] += dy * w;
+      x[3 * i + 2] += dz * w;
+    }
+  }
+
   get phase(): SimStats['phase'] {
     if (this.time < this.sewDuration) return 'sewing';
     return this.time < Math.max(this.sewDuration, this.settleFrom) + 4 ? 'settling' : 'settled';
@@ -536,6 +593,8 @@ export class ClothSolver {
     // compliance is in m/N; positions are mm, masses kg => scale to mm/N
     const aS = (f.stretchCompliance * 1000) / (h * h);
     const aB = (f.bendCompliance * 1000) / (h * h);
+    // held cloth keeps the drape awake
+    if (this.grab) this.settleFrom = this.time;
     for (let s = 0; s < this.substeps; s++) {
       const t = this.time;
       const sewing = t < this.sewDuration;
@@ -578,6 +637,8 @@ export class ClothSolver {
       for (let k = 0; k < b2.length; k += 2) this.solveDistance(b2[k], b2[k + 1], this.restBend2[k / 2], aB);
       // seams again so they stay closed against stretch corrections
       for (let k = 0; k < sp.length; k += 2) this.solveDistance(sp[k], sp[k + 1], this.seamRest0[k / 2] * sewF, 0);
+      // the hand, before contacts: cloth pulled into the body stops at its surface
+      if (this.grab) this.solveGrab();
       // cloth against cloth first; the body is solved last so it always wins
       // where the two disagree (front and back pressed together between the legs)
       if (this.self) this.self.solve(x, this.invMass, prev, this.onBody);
