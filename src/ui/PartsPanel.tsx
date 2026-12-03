@@ -217,7 +217,7 @@ export function PartsPanel(p: PartsPanelProps) {
           </aside>
         </div>
         <footer className="lib-foot">
-          <span className="sub">Parts are drafted from the client's measurements, so every combination grades to a new client and its seams match. Head ties (gele), caps (fila) and shawls (ipele) are noted with outfits but not drafted.</span>
+          <span className="sub">Parts are drafted from the client's measurements, so every combination grades to a new client and its seams match. Head ties (gele) and caps (fila) are drafted too and shown on the head in the fitting mirror; shawls (ipele) are noted with outfits but not drafted.</span>
         </footer>
       </div>
     </div>

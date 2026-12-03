@@ -5,7 +5,7 @@
 import { Pattern } from '../core/pattern';
 import { BodyModel } from './body';
 import { ClothMesh, buildClothMesh, mergeMeshes } from './clothMesh';
-import { initialPlacement } from './solver';
+import { addSleeveReach, emptyReach, initialPlacement } from './solver';
 
 export interface WornLayer {
   prefix: string;
@@ -13,9 +13,13 @@ export interface WornLayer {
 }
 
 export function dressLayers(layers: WornLayer[], body: BodyModel, spacing = 30): { mesh: ClothMesh; initial: Float32Array } {
+  // each garment's sleeves start outside the sleeves of every garment beneath
+  const reach = emptyReach();
   const built = layers.map((l, layer) => {
     const mesh = buildClothMesh(l.pattern, spacing);
-    return { prefix: l.prefix, mesh, initial: initialPlacement(l.pattern, mesh, body, layer) };
+    const initial = initialPlacement(l.pattern, mesh, body, layer, layer ? reach : null);
+    addSleeveReach(reach, mesh, initial, body);
+    return { prefix: l.prefix, mesh, initial };
   });
   if (built.length === 1 && !built[0].prefix) return { mesh: built[0].mesh, initial: built[0].initial };
   const mesh = mergeMeshes(built);
