@@ -46,11 +46,13 @@ const BLUE = '#1d3b6b';
 const OK = '#2e7d4f';
 const WARN = '#b3261e';
 
-export function worksheet({ project, pattern, grade, lessonsDone, student, date }: WorksheetInput): Sheet {
+/** The worksheet's pages: one A4 page, more when a long brief or many checks need it. */
+export function worksheet({ project, pattern, grade, lessonsDone, student, date }: WorksheetInput): Sheet[] {
   const W = 210;
   const H = 297;
   const M = 12;
-  const ops: Op[] = [];
+  let ops: Op[] = [];
+  const pages: Op[][] = [ops];
   const unit = project.client.unit;
   const def = projectGarment(project);
   const a = project.assignment;
@@ -59,6 +61,15 @@ export function worksheet({ project, pattern, grade, lessonsDone, student, date 
     text(M, y, s.toUpperCase(), 3, { bold: true, color: BLUE });
     ops.push({ t: 'path', pts: [v(M, y + 1.4), v(M + w, y + 1.4)], width: 0.2, stroke: BLUE });
     return y + 6;
+  };
+  let y = 0;
+  /** start a new page when the next `h` mm would run past the bottom margin */
+  const need = (h: number) => {
+    if (y + h <= H - M) return;
+    ops = [];
+    pages.push(ops);
+    text(M, M + 4, `${student.name || 'Student worksheet'} · ${a ? a.title : project.name} (continued)`, 2.8, { color: MUTED });
+    y = M + 12;
   };
 
   // ---------- header ----------
@@ -74,32 +85,36 @@ export function worksheet({ project, pattern, grade, lessonsDone, student, date 
   field(M, 'Student', student.name, 70);
   field(M + 76, 'Class or group', student.group, 50);
   field(M + 132, 'Date', date, 54);
-  let y = 54;
+  y = 54;
 
   // ---------- brief and checks ----------
   if (a) {
+    need(12);
     y = heading(y, 'The brief');
-    for (const line of wrapText(a.brief, W - 2 * M, 3.2)) (text(M, y, line), (y += 4.4));
+    for (const line of wrapText(a.brief, W - 2 * M, 3.2)) (need(4.4), text(M, y, line), (y += 4.4));
     y += 2;
   }
   if (grade && grade.total) {
+    need(16);
     y = heading(y, `Checks: ${grade.passed} of ${grade.total} met (${grade.percent}%)`);
     text(M, y, 'Asked for', 2.6, { color: MUTED });
     text(118, y, 'The work has', 2.6, { color: MUTED });
     text(W - M, y, 'Result', 2.6, { color: MUTED, anchor: 'end' });
     y += 4.5;
     for (const r of grade.results) {
+      need(r.ok ? 5 : 12);
       text(M, y, r.label, 3);
       text(118, y, r.value, 3);
       text(W - M, y, r.ok ? 'Met' : 'Not yet', 3, { bold: true, color: r.ok ? OK : WARN, anchor: 'end' });
       y += 4;
-      if (!r.ok) for (const line of wrapText(r.feedback, W - 2 * M - 6, 2.6)) (text(M + 4, y, line, 2.6, { color: MUTED }), (y += 3.4));
+      if (!r.ok) for (const line of wrapText(r.feedback, W - 2 * M - 6, 2.6)) (need(3.4), text(M + 4, y, line, 2.6, { color: MUTED }), (y += 3.4));
       y += 0.8;
     }
     y += 2;
   }
 
   // ---------- measurements, design lines and the flat ----------
+  need(96);
   const colTop = y;
   const leftW = 124;
   y = heading(y, `Client: ${project.client.name}`, leftW);
@@ -141,10 +156,12 @@ export function worksheet({ project, pattern, grade, lessonsDone, student, date 
   y = Math.max(y + 2, colTop + 84);
 
   // ---------- alterations and lessons ----------
+  need(14);
   y = heading(y, 'Alterations made');
   const alts = project.alterations.filter((x) => x.visible);
   if (!alts.length) (text(M, y, 'None: the block as drafted.', 2.9, { color: MUTED }), (y += 4));
   for (const x of alts.slice(0, 8)) {
+    need(4);
     const d = describeDeltas(x, (mm) => `${mm > 0 ? '+' : mm < 0 ? '-' : ''}${fmt(Math.abs(mm), unit)}`, def);
     text(M, y, `${x.name}${d && d !== x.name ? `: ${d}` : ''}`, 2.9);
     y += 4;
@@ -153,13 +170,16 @@ export function worksheet({ project, pattern, grade, lessonsDone, student, date 
   const fits = project.fittings.length;
   text(M, y, `${fits} fitting${fits === 1 ? '' : 's'} saved${fits ? `: ${project.fittings.map((f) => f.name).join(', ')}` : ''}`, 2.9, { color: MUTED });
   y += 7;
+  need(14);
   y = heading(y, `Lessons done in the app (${lessonsDone.length})`);
   const ls = lessonsDone.length ? lessonsDone.join(' · ') : 'None yet.';
-  for (const line of wrapText(ls, W - 2 * M, 2.9)) (text(M, y, line, 2.9), (y += 4));
+  for (const line of wrapText(ls, W - 2 * M, 2.9)) (need(4), text(M, y, line, 2.9), (y += 4));
   y += 3;
 
   // ---------- teacher's marking ----------
-  const boxTop = Math.min(Math.max(y, H - 62), H - 46);
+  // the teacher's box sits at the foot of the last page, below everything; on a page of its own if there is no room
+  need(50);
+  const boxTop = Math.max(y, H - 62);
   ops.push({ t: 'path', pts: rect(M, boxTop, W - 2 * M, H - M - boxTop), closed: true, width: 0.3, stroke: INK });
   text(M + 4, boxTop + 6, "Teacher's marking", 3.4, { bold: true });
   text(W - M - 52, boxTop + 6, 'Mark', 3.2);
@@ -167,5 +187,5 @@ export function worksheet({ project, pattern, grade, lessonsDone, student, date 
   for (let ly = boxTop + 16; ly < H - M - 8; ly += 7) ops.push({ t: 'path', pts: [v(M + 4, ly), v(W - M - 4, ly)], width: 0.15, stroke: '#9a9a9a', dash: [0.8, 0.8] });
   text(M + 4, H - M - 3, 'Signed', 2.8, { color: MUTED });
   text(W - M - 4, H - M - 3, project.assignment?.submittedAt ? `Handed in ${project.assignment.submittedAt.slice(0, 10)}` : '', 2.8, { color: MUTED, anchor: 'end' });
-  return { widthMm: W, heightMm: H, ops };
+  return pages.map((ops) => ({ widthMm: W, heightMm: H, ops }));
 }

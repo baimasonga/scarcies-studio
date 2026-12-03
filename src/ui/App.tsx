@@ -1800,6 +1800,14 @@ export function App() {
     setDirty(true);
   };
   const assignment = fullProject.assignment;
+  // an assignment is about the main (outer) garment: it is marked on that, not on the garment tab that is open
+  const mainView = useMemo(() => (active === 0 ? project : partView(fullProject, 0)), [active, project, fullProject]);
+  const mainPattern = useMemo(() => (active === 0 ? pattern : draftProject(mainView)), [active, pattern, mainView]);
+  const assignmentState = useMemo(() => {
+    if (!assignment || !learnOpen) return null;
+    const d = active === 0 ? diagnostics : diagnose(mainPattern);
+    return learnState(mainView, { stage, tool, selection: selection.kind, seams: d.seams.length, seamProblems: d.problems.length, events: learnEvents });
+  }, [assignment, learnOpen, active, diagnostics, mainPattern, mainView, stage, tool, selection.kind, learnEvents]);
   const studentNow = assignment?.student ?? progress.student ?? { name: '', group: '' };
   const startExercise = (ex: Exercise) => {
     replaceProject(exerciseProject(ex, BUNDLED_ASSETS, progress.student), `Exercise: ${ex.title}`);
@@ -1815,12 +1823,13 @@ export function App() {
   };
   const saveWorksheet = async () => {
     const lessonsDone = LESSONS.filter((l) => (progress.done[l.id]?.length ?? 0) >= l.steps.length).map((l) => l.title);
-    const g = assignment ? gradeAssignment(assignment, learnState(project, { stage, tool, selection: selection.kind, seams: diagnostics.seams.length, seamProblems: diagnostics.problems.length, events: learnEvents })) : undefined;
-    const sheet = worksheet({ project: { ...project, assignment }, pattern, grade: g, lessonsDone, student: studentNow, date: new Date().toISOString().slice(0, 10) });
+    // marked on the main garment, whichever garment tab is open
+    const g = assignmentState ? gradeAssignment(assignment!, assignmentState) : undefined;
+    const sheets = worksheet({ project: mainView, pattern: mainPattern, grade: g, lessonsDone, student: studentNow, date: new Date().toISOString().slice(0, 10) });
     const who = studentNow.name.replace(/[^\w\- ]+/g, '').trim();
     const name = `${(assignment?.title ?? project.name).replace(/[^\w\- ,]+/g, '').trim() || 'worksheet'}${who ? ` - ${who}` : ''} - worksheet.pdf`;
     try {
-      const written = await saveBytes(name, buildPdf([sheet], { title: `${assignment?.title ?? project.name}: student worksheet` }), { name: 'PDF', extensions: ['pdf'] }, 'application/pdf');
+      const written = await saveBytes(name, buildPdf(sheets, { title: `${assignment?.title ?? project.name}: student worksheet` }), { name: 'PDF', extensions: ['pdf'] }, 'application/pdf');
       if (written) setNotice({ kind: 'info', text: `Saved the worksheet ${written}` });
     } catch (e) {
       setNotice({ kind: 'error', text: `Worksheet failed: ${(e as Error).message}` });
@@ -2433,6 +2442,7 @@ export function App() {
           dirty={dirty}
           onClose={() => setLearnOpen(false)}
           assignment={assignment}
+          assignmentState={assignmentState ?? learnNow}
           onStartExercise={startExercise}
           onStudent={setStudent}
           onHandIn={handIn}

@@ -86,6 +86,8 @@ export interface LearnPanelProps {
   onClose(): void;
   /** the assignment or exercise in the open project */
   assignment?: Assignment;
+  /** the main garment's state, which an assignment is marked on */
+  assignmentState?: LearnState;
   onStartExercise(ex: Exercise): void;
   onStudent(student: { name: string; group: string }): void;
   onHandIn(): void;
@@ -435,7 +437,8 @@ function StudentCard({ progress, onStudent, assignment }: LearnPanelProps) {
 }
 
 function AssignmentCard(props: LearnPanelProps & { assignment: Assignment }) {
-  const { assignment: a, state, onHandIn, onWorksheet } = props;
+  const { assignment: a, onHandIn, onWorksheet } = props;
+  const state = props.assignmentState ?? props.state;
   const [checked, setChecked] = useState(!!a.submittedAt);
   useEffect(() => setChecked(!!a.submittedAt), [a.id, a.submittedAt]);
   const g = grade(a, state);

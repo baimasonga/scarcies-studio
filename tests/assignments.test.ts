@@ -122,8 +122,9 @@ describe('student worksheet', () => {
     const p = exerciseProject(EXERCISES.find((e) => e.id === 'ex-ease')!, BUNDLED_ASSETS, { name: 'Ama', group: 'Year 1' });
     p.alterations.push({ id: 'a', name: 'Length', visible: true, tool: 'reshape', deltas: { length: -100 } });
     const g = grade(p.assignment!, state(p));
-    const sheet = worksheet({ project: p, pattern: draftProject(p), grade: g, lessonsDone: ['The block and ease'], student: { name: 'Ama', group: 'Year 1' }, date: '2026-12-03' });
+    const [sheet, ...more] = worksheet({ project: p, pattern: draftProject(p), grade: g, lessonsDone: ['The block and ease'], student: { name: 'Ama', group: 'Year 1' }, date: '2026-12-03' });
     expect([sheet.widthMm, sheet.heightMm]).toEqual([210, 297]);
+    expect(more).toHaveLength(0);
     const texts = sheet.ops.filter((o) => o.t === 'text').map((o) => (o as { text: string }).text);
     expect(texts).toContain('Ama');
     expect(texts).toContain('Year 1');
@@ -138,5 +139,24 @@ describe('student worksheet', () => {
     const pdf = buildPdf([sheet], { title: 'worksheet' });
     expect(new TextDecoder().decode(pdf.subarray(0, 5))).toBe('%PDF-');
     expect(wrapText('one two three four five six', 20, 3.2).length).toBeGreaterThan(1);
+  });
+
+  it('runs onto a second page rather than drawing over the teacher\'s box', async () => {
+    const { worksheet } = await import('../src/export/worksheet');
+    const { LESSONS } = await import('../src/learn/lessons');
+    const p = exerciseProject(EXERCISES.find((e) => e.id === 'ex-short-kaftan')!, BUNDLED_ASSETS);
+    p.assignment!.brief = 'Make it with care. '.repeat(60);
+    for (let i = 0; i < 9; i++) p.alterations.push({ id: `a${i}`, name: `Change ${i}`, visible: true, tool: 'reshape', deltas: { length: -10 } });
+    const pages = worksheet({ project: p, pattern: draftProject(p), grade: grade(p.assignment!, state(p)), lessonsDone: LESSONS.map((l) => l.title), student: { name: 'Ama', group: '' }, date: '2026-12-03' });
+    expect(pages.length).toBeGreaterThan(1);
+    for (const pg of pages) for (const o of pg.ops) if (o.t === 'text') expect(o.y, o.text).toBeLessThanOrEqual(297 - 12 + 0.01);
+    const last = pages[pages.length - 1].ops.filter((o) => o.t === 'text') as { y: number; text: string }[];
+    const box = last.find((o) => o.text === "Teacher's marking")!;
+    expect(box).toBeDefined();
+    // nothing else on the page sits inside the box
+    const above = last.filter((o) => o.y < box.y - 6);
+    const inside = last.filter((o) => o.y >= box.y - 6 && !["Teacher's marking", 'Mark', 'Signed', ''].includes(o.text) && !o.text.startsWith('Handed in'));
+    expect(inside.map((o) => o.text)).toEqual([]);
+    expect(above.length + inside.length).toBeGreaterThanOrEqual(0);
   });
 });
