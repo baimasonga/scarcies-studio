@@ -586,7 +586,7 @@ export function resolveLook(a: AvatarLookSettings, figureId: string): { skin: st
  * centre, the scalp's radius - 3 mm + the style's thickness. Where the style has
  * no hair the shell would sit inside the skin, so those triangles are left out.
  */
-export function hairShell(data: MannequinData, fit: FittedMannequin, style: HairStyle): { positions: Float32Array; triangles: Uint32Array; shade: Float32Array } | null {
+export function hairShell(data: MannequinData, fit: FittedMannequin, style: HairStyle): { positions: Float32Array; triangles: Uint32Array; shade: Float32Array; alpha: Float32Array; soft: boolean } | null {
   const { nlat, nlon, thick, shade } = style;
   if (!nlat || !nlon || !thick || !shade) return null;
   const c = fit.headFrame.c;
@@ -630,35 +630,76 @@ export function hairShell(data: MannequinData, fit: FittedMannequin, style: Hair
     has.set(nh);
     if (!empty) break;
   }
-  for (let pass = 0; pass < 2; pass++) {
+  // the scalp's radius from scattered vertices is noisy cell to cell, and where the
+  // hair is thin that noise is the hairline's outline: smooth it over ~10 degrees
+  const rPasses = Math.max(2, Math.round(nlat / 10));
+  for (let pass = 0; pass < rPasses; pass++) {
     const src = R.slice();
     for (let a = 0; a < nlat; a++)
       for (let b = 0; b < nlon; b++)
         R[a * nlon + b] = (4 * src[a * nlon + b] + src[at(a + 1, b)] + src[at(a - 1, b)] + src[at(a, b + 1)] + src[at(a, b - 1)]) / 8;
   }
   const n = nlat * nlon;
+  // The hairline: a thickness that jumps from nothing to full at one grid cell
+  // stands up as a wall with a stepped outline (a helmet). Blurred, the hair
+  // thins to nothing over a few millimetres and the shell slides under the skin
+  // along a smooth line between the grid points, as a real hairline does.
+  // (a blurred map of where there is hair scales the thickness down at its
+  // edge only, so fine patterns inside it, such as cornrows, are kept)
+  const T0 = new Float32Array(n);
+  for (let i = 0; i < n; i++) T0[i] = thick[i] / 3;
+  let M = new Float32Array(n);
+  for (let i = 0; i < n; i++) M[i] = T0[i] > 1 ? 1 : 0;
+  for (let pass = 0; pass < Math.max(3, Math.round(nlat / 16)); pass++) {
+    const src = M;
+    M = new Float32Array(n);
+    for (let a = 0; a < nlat; a++)
+      for (let b = 0; b < nlon; b++) {
+        let sum = 0, w = 0;
+        for (let da = -1; da <= 1; da++)
+          for (let db = -1; db <= 1; db++) {
+            const k = da === 0 && db === 0 ? 4 : da === 0 || db === 0 ? 2 : 1;
+            sum += k * src[at(a + da, b + db)];
+            w += k;
+          }
+        M[a * nlon + b] = sum / w;
+      }
+  }
+  // close-cut hair (cornrows, a bun's pulled-back sides) fades out at its edge; thick
+  // hair (an afro, a puff) is a mass, and seen through it would look grey
+  let sumT = 0, hairN = 0;
+  for (let i = 0; i < n; i++) if (T0[i] > 1) (sumT += T0[i]), hairN++;
+  const fade = hairN > 0 && sumT / hairN < 15;
+  const TH = new Float32Array(n);
+  // at the very edge it is under 3 mm and the shell lies under the skin: the line where it comes out is smooth
+  for (let i = 0; i < n; i++) TH[i] = T0[i] * Math.min(1, Math.max(0, (M[i] - 0.3) / 0.55));
   const P = new Float32Array((n + 2) * 3);
   const S = new Float32Array(n + 2);
   const vis = new Uint8Array(n + 2);
+  const A = new Float32Array(n + 2);
   let topR = 0, topT = 0, botR = 0;
   for (let a = 0; a < nlat; a++) {
     const la = ((a + 0.5) / nlat) * Math.PI;
     for (let b = 0; b < nlon; b++) {
       const lo = ((b + 0.5) / nlon) * 2 * Math.PI - Math.PI;
       const id = a * nlon + b;
-      const t = thick[id] / 3;
+      const t = TH[id];
       const rr = R[id] - 3 + t;
       P[3 * id] = c[0] + rr * Math.sin(la) * Math.sin(lo);
       P[3 * id + 1] = c[1] + rr * Math.cos(la);
       P[3 * id + 2] = c[2] + rr * Math.sin(la) * Math.cos(lo);
       S[id] = shade[id] / 255;
-      vis[id] = t > 1 ? 1 : 0;
+      // the hair's edge is see-through: the shell fades onto the painted scalp
+      A[id] = fade ? Math.min(1, Math.max(0, (M[id] - 0.3) / 0.5)) : 1;
+      vis[id] = t > 0.4 ? 1 : 0;
       if (a === 0) (topR += R[id] / nlon), (topT += t / nlon);
       if (a === nlat - 1) botR += R[id] / nlon;
     }
   }
   P.set([c[0], c[1] + topR - 3 + topT, c[2]], 3 * n);
   P.set([c[0], c[1] - botR + 3, c[2]], 3 * (n + 1));
+  A[n] = 1;
+  A[n + 1] = 1;
   S[n] = S[0];
   S[n + 1] = S[n - 1];
   vis[n] = topT > 1 ? 1 : 0;
@@ -677,5 +718,5 @@ export function hairShell(data: MannequinData, fit: FittedMannequin, style: Hair
     const p = (nlat - 1) * nlon;
     tri(n + 1, p + ((b + 1) % nlon), p + b);
   }
-  return { positions: P, triangles: Uint32Array.from(T), shade: S };
+  return { positions: P, triangles: Uint32Array.from(T), shade: S, alpha: A, soft: fade };
 }

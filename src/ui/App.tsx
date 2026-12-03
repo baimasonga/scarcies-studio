@@ -814,6 +814,7 @@ export function App() {
         const v = fitting.current!.renderViews(w, h);
         return { front: v.front.toDataURL('image/png'), side: v.side.toDataURL('image/png'), back: v.back.toDataURL('image/png') };
       },
+      renderAt: (w: number, h: number, at: [number, number, number], from: [number, number, number]) => fitting.current!.renderAt(w, h, at, from).toDataURL('image/png'),
       history: () => ({ index: history.index, labels: history.entries.map((e) => e.label) }),
     };
   });

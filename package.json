@@ -14,7 +14,8 @@
     "test:rust": "cargo test --manifest-path src-tauri/safe-save/Cargo.toml",
     "desktop:dev": "tauri dev",
     "desktop:build": "tauri build",
-    "sim:check": "tsx scripts/simcheck.ts"
+    "sim:check": "tsx scripts/simcheck.ts",
+    "sim:layers": "tsx scripts/layercheck.ts"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.1.1",
