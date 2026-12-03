@@ -346,8 +346,6 @@ export class SelfCollider {
         else wa = wb = wc = 0;
       }
       if (wv + wa + wb + wc === 0) continue;
-      // side at the previous pass, when known
-      const lastSide = this.side(L, pv, A, B, C);
       // current geometry
       const e1x = x[B] - x[A],
         e1y = x[B + 1] - x[A + 1],
@@ -366,8 +364,11 @@ export class SelfCollider {
       const rx = x[pv] - x[A],
         ry = x[pv + 1] - x[A + 1],
         rz = x[pv + 2] - x[A + 2];
-      // signed distance on the side the vertex came from (or is on now)
       const dn = rx * nx + ry * ny + rz * nz;
+      // too far from the plane on either side to touch, or to have crossed in this pass
+      if (dn > 2 * h || dn < -2 * h) continue;
+      // signed distance on the side the vertex came from (or is on now)
+      const lastSide = this.side(L, pv, A, B, C);
       const side0 = lastSide !== 0 ? lastSide : dn >= 0 ? 1 : -1;
       const ds = dn * side0;
       if (ds >= h) continue;
@@ -470,6 +471,7 @@ export class SelfCollider {
     const inv = 1 / grid.cell;
     const R = this.thickness + this.margin + this.maxEdge;
     const R2 = R * R;
+    const near2 = (this.thickness + this.margin) * (this.thickness + this.margin);
     // same-piece pairs closer than this on the flat are mesh neighbours
     const ring2 = 1.4 * this.maxEdge * (1.4 * this.maxEdge);
     const rest = this.mesh.rest2D;
@@ -518,6 +520,16 @@ export class SelfCollider {
                 if (stamp[t] === v) continue;
                 stamp[t] = v;
                 const tr = this.mesh.triangles;
+                const A = 3 * tr[3 * t],
+                  B = 3 * tr[3 * t + 1],
+                  C = 3 * tr[3 * t + 2];
+                // only triangles whose box comes within reach: a vertex near one
+                // corner of a triangle can still be far from the triangle itself,
+                // and between layered garments those pairs are most of the candidates
+                const gx = Math.max(Math.min(L[A], L[B], L[C]) - px, 0, px - Math.max(L[A], L[B], L[C]));
+                const gy = Math.max(Math.min(L[A + 1], L[B + 1], L[C + 1]) - py, 0, py - Math.max(L[A + 1], L[B + 1], L[C + 1]));
+                const gz = Math.max(Math.min(L[A + 2], L[B + 2], L[C + 2]) - pz, 0, pz - Math.max(L[A + 2], L[B + 2], L[C + 2]));
+                if (gx * gx + gy * gy + gz * gz > near2) continue;
                 if (adjacent(this.topo, v, tr[3 * t], tr[3 * t + 1], tr[3 * t + 2])) continue;
                 if (2 * count + 2 > this.pairs.length) {
                   const grown = new Uint32Array(this.pairs.length * 2);

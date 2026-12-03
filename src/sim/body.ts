@@ -165,73 +165,84 @@ export function girthAt(body: BodyModel, y: number): number {
 /** depth of the rounded seat that closes the hips below the lowest station */
 const SEAT = 60;
 
+// collide() works on these instead of allocating a closure per call: it runs
+// for every cloth vertex in every substep, so it is the solver's hottest loop
+let cx = 0, cy = 0, cz = 0, cres = 0;
+let cnrm: number[] | undefined;
+function push(nx: number, ny: number, nz: number, depth: number) {
+  cx += nx * depth;
+  cy += ny * depth;
+  cz += nz * depth;
+  if (depth > cres) cres = depth;
+  if (cnrm) {
+    cnrm[0] = nx;
+    cnrm[1] = ny;
+    cnrm[2] = nz;
+  }
+}
+
 export function collide(body: BodyModel, p: Float32Array, o: number, thickness: number, nrm?: number[]): number {
-  let resolved = 0;
-  let x = p[o];
-  let y = p[o + 1];
-  let z = p[o + 2];
-  const push = (nx: number, ny: number, nz: number, depth: number) => {
-    x += nx * depth;
-    y += ny * depth;
-    z += nz * depth;
-    resolved = Math.max(resolved, depth);
-    if (nrm) {
-      nrm[0] = nx;
-      nrm[1] = ny;
-      nrm[2] = nz;
-    }
-  };
+  cres = 0;
+  cnrm = nrm;
+  cx = p[o];
+  cy = p[o + 1];
+  cz = p[o + 2];
   // torso below the shoulder bar: horizontal stadium cross-section
   const top = body.top;
   const t0 = body.torso[0];
-  if (y < t0.y && y > t0.y - SEAT) {
+  if (cy < t0.y && cy > t0.y - SEAT) {
     // the hips close in a rounded seat below the lowest station, so cloth
     // passing under them (a trouser crotch) is not caught on an open edge:
     // push out sideways or down, whichever is shorter
-    const qx = Math.max(-t0.l, Math.min(t0.l, x));
-    const dx = x - qx;
-    const d = Math.hypot(dx, z);
+    const qx = Math.max(-t0.l, Math.min(t0.l, cx));
+    const dx = cx - qx;
+    const d = Math.hypot(dx, cz);
     const R0 = t0.r + thickness;
     if (d < R0) {
       const ySurf = t0.y - SEAT * Math.sqrt(1 - (d / R0) ** 2);
-      const down = y - ySurf;
-      const side = R0 * Math.sqrt(Math.max(0, 1 - ((t0.y - y) / SEAT) ** 2)) - d;
+      const down = cy - ySurf;
+      const side = R0 * Math.sqrt(Math.max(0, 1 - ((t0.y - cy) / SEAT) ** 2)) - d;
       if (down > 0 && side > 0) {
         if (down < side) push(0, -1, 0, down);
-        else if (d > 1e-6) push(dx / d, 0, z / d, side);
+        else if (d > 1e-6) push(dx / d, 0, cz / d, side);
       }
     }
-  } else if (y <= top.y) {
-    const s = stationAt(body, y);
+  } else if (cy <= top.y) {
+    const s = stationAt(body, cy);
     if (s) {
-      const qx = Math.max(-s.l, Math.min(s.l, x));
-      const dx = x - qx;
-      const d = Math.hypot(dx, z);
+      const qx = Math.max(-s.l, Math.min(s.l, cx));
+      const dx = cx - qx;
+      const d = Math.hypot(dx, cz);
       const pen = s.r + thickness - d;
       if (pen > 0) {
-        if (d > 1e-6) push(dx / d, 0, z / d, pen);
+        if (d > 1e-6) push(dx / d, 0, cz / d, pen);
         else push(0, 0, 1, pen);
       }
     }
   } else {
     // shoulder bar: capsule along X
-    const qx = Math.max(-top.l, Math.min(top.l, x));
-    const dx = x - qx;
-    const dy = y - top.y;
-    const d = Math.hypot(dx, dy, z);
+    const qx = Math.max(-top.l, Math.min(top.l, cx));
+    const dx = cx - qx;
+    const dy = cy - top.y;
+    const d = Math.hypot(dx, dy, cz);
     const pen = top.r + thickness - d;
-    if (pen > 0 && d > 1e-6) push(dx / d, dy / d, z / d, pen);
+    if (pen > 0 && d > 1e-6) push(dx / d, dy / d, cz / d, pen);
   }
   for (const c of body.limbs) {
+    // most points are nowhere near a given limb: reject on its bounding box first
+    const rr = Math.max(c.ra, c.rb) + thickness;
+    if (cy > Math.max(c.a[1], c.b[1]) + rr || cy < Math.min(c.a[1], c.b[1]) - rr) continue;
+    if (cx > Math.max(c.a[0], c.b[0]) + rr || cx < Math.min(c.a[0], c.b[0]) - rr) continue;
+    if (cz > Math.max(c.a[2], c.b[2]) + rr || cz < Math.min(c.a[2], c.b[2]) - rr) continue;
     const abx = c.b[0] - c.a[0];
     const aby = c.b[1] - c.a[1];
     const abz = c.b[2] - c.a[2];
     const l2 = abx * abx + aby * aby + abz * abz;
-    let t = ((x - c.a[0]) * abx + (y - c.a[1]) * aby + (z - c.a[2]) * abz) / l2;
+    let t = ((cx - c.a[0]) * abx + (cy - c.a[1]) * aby + (cz - c.a[2]) * abz) / l2;
     t = t < 0 ? 0 : t > 1 ? 1 : t;
-    const dx = x - (c.a[0] + abx * t);
-    const dy = y - (c.a[1] + aby * t);
-    const dz = z - (c.a[2] + abz * t);
+    const dx = cx - (c.a[0] + abx * t);
+    const dy = cy - (c.a[1] + aby * t);
+    const dz = cz - (c.a[2] + abz * t);
     const r = c.ra + (c.rb - c.ra) * t + thickness;
     const d2 = dx * dx + dy * dy + dz * dz;
     if (d2 < r * r) {
@@ -241,17 +252,18 @@ export function collide(body: BodyModel, p: Float32Array, o: number, thickness: 
   }
   {
     const h = body.head;
-    const dx = x - h.c[0];
-    const dy = y - h.c[1];
-    const dz = z - h.c[2];
+    const dx = cx - h.c[0];
+    const dy = cy - h.c[1];
+    const dz = cz - h.c[2];
     const d = Math.hypot(dx, dy, dz);
     const r = h.r + thickness;
     if (d < r && d > 1e-6) push(dx / d, dy / d, dz / d, r - d);
   }
-  p[o] = x;
-  p[o + 1] = y;
-  p[o + 2] = z;
-  return resolved;
+  p[o] = cx;
+  p[o + 1] = cy;
+  p[o + 2] = cz;
+  cnrm = undefined;
+  return cres;
 }
 
 /** Penetration of a point into the body (positive = inside), ignoring thickness. */

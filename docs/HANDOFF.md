@@ -177,6 +177,18 @@ Template "Agbada ensemble": the agbada robe worn over a buba (a kaftan: 800 mm l
 - **Mat labels.** Tall narrow pieces (height over 1.8 x width, such as trouser legs and the placket strip) now carry their label along the grain and their size on three lines, so neighbours no longer overlap.
 - **Tested.** Unit tests: the parts are worn innermost first; editing the trousers changes only the trousers; save and reopen keeps the parts; the three-garment drape closes its seams, does not penetrate the body, and stays under 60 crossings. The browser e2e checks the tabs, switching to the trousers, and the 3D drape with prefixed pieces (51/51).
 
+## Faster draping for ensembles
+
+Draping four garments at once spent about three quarters of each frame on cloth-to-cloth contact. Two changes, neither of which changes what the solver does:
+
+- **Broad phase.** A vertex used to take every triangle round any nearby vertex as a contact candidate (about 1 million pairs with four garments). It now keeps only triangles whose box comes within the contact reach (thickness plus margin), about 160 thousand pairs.
+- **Narrow phase.** The side a vertex came from is only worked out for pairs within two thicknesses of the triangle's plane; the rest are skipped first.
+- **Body collisions** no longer allocate a function per vertex per substep, and skip limbs whose bounding box the point is outside.
+
+Headless, 300 frames (Node, this container): agbada, buba, shirt and sokoto went from 660 to about 260 ms per frame (2.5 times faster); the three-garment agbada ensemble from about 170 to 140 ms.
+
+Limit found while measuring: a shirt worn together with a buba tangles at the sleeves while sewing (a set-in sleeve inside a drop-shoulder sleeve: several hundred crossings, seam gaps 5 to 7 mm). That is a layering problem, not speed, so the browser check still drapes three garments.
+
 ## Workshop blocks
 
 A workshop's own starting points (`src/core/blocks.ts`).
