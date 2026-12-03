@@ -24,26 +24,64 @@ const ICONS: Record<ToolId, string> = {
 
 const SHORT: Record<ToolId, string> = { reshape: 'Reshape', point: 'Point', hand: 'Pan', tape: 'Tape', fill: 'Fill', stamp: 'Stamp', pen: 'Pen', dart: 'Dart', warp: 'Warp', colourway: 'Colour' };
 
-export function ToolRail({ tool, onTool }: { tool: ToolId; onTool(t: ToolId): void }) {
+/** The rail groups tools the way a tailor works: handle the paper, draft lines, then dress the cloth. */
+const TOOL_GROUPS: { name: string; tools: ToolId[] }[] = [
+  { name: 'Select and measure', tools: ['reshape', 'point', 'hand', 'tape'] },
+  { name: 'Draft', tools: ['pen', 'dart', 'warp'] },
+  { name: 'Cloth', tools: ['fill', 'colourway', 'stamp'] },
+];
+
+export const TOOL_ORDER: ToolId[] = TOOL_GROUPS.flatMap((g) => g.tools);
+
+export interface RailSwatches {
+  /** the main fabric and the Fabric Fill fabric, as image URLs */
+  main?: string;
+  fill?: string;
+  mainName?: string;
+  fillName?: string;
+  onMain(): void;
+  onFill(): void;
+}
+
+export function ToolRail({ tool, onTool, swatches }: { tool: ToolId; onTool(t: ToolId): void; swatches?: RailSwatches }) {
   return (
     <nav className="rail" aria-label="Tools">
-      {TOOLS.map((t) => (
-        <button
-          key={t.id}
-          className={tool === t.id ? 'on' : ''}
-          onClick={() => onTool(t.id)}
-          title={`${t.name} (${t.key})\nLike the ${t.like} tool in a photo editor; in the workroom: ${t.workroom}.\n\n${t.hint}`}
-          aria-label={`${t.name} (${t.key})`}
-          aria-pressed={tool === t.id}
-          data-testid={`tool-${t.id}`}
-        >
-          <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden>
-            <path d={ICONS[t.id]} fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
-          </svg>
-          <span>{SHORT[t.id]}</span>
-          <kbd>{t.key}</kbd>
-        </button>
+      {TOOL_GROUPS.map((g, gi) => (
+        <div className="rail-group" role="group" aria-label={g.name} key={g.name}>
+          {gi > 0 && <hr aria-hidden />}
+          {g.tools.map((id) => {
+            const t = TOOLS.find((x) => x.id === id)!;
+            return (
+              <button
+                key={t.id}
+                className={tool === t.id ? 'on' : ''}
+                onClick={() => onTool(t.id)}
+                title={`${t.name} (${t.key})\nLike the ${t.like} tool in a photo editor; in the workroom: ${t.workroom}.\n\n${t.hint}`}
+                aria-label={`${t.name} (${t.key})`}
+                aria-pressed={tool === t.id}
+                data-testid={`tool-${t.id}`}
+              >
+                <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden>
+                  <path d={ICONS[t.id]} fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+                <span>{SHORT[t.id]}</span>
+                <kbd>{t.key}</kbd>
+              </button>
+            );
+          })}
+        </div>
       ))}
+      {swatches && (
+        // like a photo editor's foreground and background colours: the main fabric, and the fabric Fill lays on a piece
+        <div className="rail-swatches" role="group" aria-label="Fabrics">
+          <button className="rs main" onClick={swatches.onMain} title={`Main fabric: ${swatches.mainName ?? ''}\nClick to change it in the library.`} aria-label={`Main fabric: ${swatches.mainName ?? ''}`} data-testid="rail-main-fabric">
+            <span style={{ backgroundImage: swatches.main ? `url("${swatches.main}")` : undefined }} />
+          </button>
+          <button className="rs fill" onClick={swatches.onFill} title={`Fill fabric: ${swatches.fillName ?? ''}\nClick to pick it up with the Fabric Fill tool.`} aria-label={`Fill fabric: ${swatches.fillName ?? ''}`} data-testid="rail-fill-fabric">
+            <span style={{ backgroundImage: swatches.fill ? `url("${swatches.fill}")` : undefined }} />
+          </button>
+        </div>
+      )}
     </nav>
   );
 }
