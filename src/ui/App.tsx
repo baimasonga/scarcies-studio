@@ -1699,6 +1699,10 @@ export function App() {
   ];
   const focusMeasurement = (key: string) => {
     goStage('measure');
+    // the field must be on screen to take the cursor
+    setFocusMode(false);
+    setPanels((x) => ({ ...x, inspector: true }));
+    if (inspCollapsed) setFlyout('inspector');
     setTimeout(() => {
       const el = document.querySelector(`[data-testid="m-${key}"]`);
       const input = (el?.tagName === 'INPUT' ? el : el?.querySelector('input')) as HTMLInputElement | null;
@@ -1806,7 +1810,7 @@ export function App() {
                 )}
               </span>
             </header>
-            <FittingRoom ref={fitting} mesh={mesh} initial={initial} body={body} fabric={fabricPhysics} baked={bakedAll} applied={applied} headwear={headwear} onStats={(st, ms) => setSimInfo({ s: st, ms })} />
+            <FittingRoom ref={fitting} mesh={mesh} initial={initial} body={body} fabric={fabricPhysics} baked={bakedAll} applied={applied} headwear={headwear} paused={paused} onStats={(st, ms) => setSimInfo({ s: st, ms })} />
             <details className="approx">
               <summary>What the avatar and cloth approximate</summary>
               <p>
