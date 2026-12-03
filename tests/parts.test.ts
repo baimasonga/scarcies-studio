@@ -120,6 +120,9 @@ describe('garment from parts', () => {
     expect(partsParamShown('length', { ...DEFAULT_PARTS, skirt: 1 })).toBe(false);
     expect(partsParamShown('collarHeight', { ...DEFAULT_PARTS, collar: 1 })).toBe(true);
     expect(partsParamShown('seamAllowance', DEFAULT_PARTS)).toBe(true);
+    expect(partsParamShown('length', { ...DEFAULT_PARTS, peplum: 1 })).toBe(false);
+    expect(partsParamShown('peplumLength', { ...DEFAULT_PARTS, peplum: 1 })).toBe(true);
+    expect(partsParamShown('geleLength', { ...DEFAULT_PARTS, headwear: 1 })).toBe(true);
   });
 });
 

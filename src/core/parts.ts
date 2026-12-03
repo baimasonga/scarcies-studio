@@ -1156,7 +1156,7 @@ export function partsParamShown(key: string, params: GarmentParams): boolean {
   const c = partChoices(params);
   const body = c.body > 0;
   const joined = c.skirt >= 1 && c.skirt <= 3;
-  const top = body && !joined;
+  const top = body && !joined && c.peplum === 0;
   const sleeve = body && c.sleeve > 0;
   const show: Record<string, boolean> = {
     length: top, hemCurveFront: top, hemCurveBack: top, sideSlit: top, hemFlare: top,
