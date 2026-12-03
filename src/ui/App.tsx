@@ -1875,12 +1875,19 @@ export function App() {
     if (g && g !== 'main') setOpenMeasure(g);
     // the field must be on screen to take the cursor
     revealPane('props');
-    setTimeout(() => {
+    // wait for the stage, the panel and (for an optional one) its group to render: a slow machine takes more than a frame
+    const t0 = performance.now();
+    const tryFocus = () => {
       const el = document.querySelector(`[data-testid="m-${key}"]`);
       const input = (el?.tagName === 'INPUT' ? el : el?.querySelector('input')) as HTMLInputElement | null;
-      input?.focus();
-      input?.select();
-    }, 30);
+      if (input && input.getClientRects().length) {
+        input.focus();
+        input.select();
+        if (document.activeElement === input) return;
+      }
+      if (performance.now() - t0 < 1500) setTimeout(tryFocus, 30);
+    };
+    setTimeout(tryFocus, 30);
   };
   // ---------- learning ----------
   const viewMirror = (vw: 'front' | 'side' | 'back') => {

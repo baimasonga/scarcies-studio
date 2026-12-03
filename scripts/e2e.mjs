@@ -805,7 +805,7 @@ try {
   await page.keyboard.press('Control+k');
   await page.fill('[data-testid=palette-input]', 'waist');
   await page.keyboard.press('Enter');
-  await page.waitForTimeout(200);
+  await page.waitForFunction(() => document.activeElement?.closest('[data-testid]')?.getAttribute('data-testid')?.startsWith('m-'), null, { timeout: 2000 }).catch(() => {});
   const focusM = await H(() => ({ stage: document.querySelector('.stage.on')?.getAttribute('data-testid'), focused: document.activeElement?.closest('[data-testid]')?.getAttribute('data-testid') }));
   check('Command palette: a measurement opens the Measure stage with its field ready to type', focusM.stage === 'stage-measure' && focusM.focused === 'm-waist', focusM);
   await page.locator('[data-testid=m-waist] input, input[data-testid=m-waist]').first().press('Escape');
@@ -813,7 +813,7 @@ try {
   await page.keyboard.press('Control+k');
   await page.fill('[data-testid=palette-input]', 'round sleeve');
   await page.keyboard.press('Enter');
-  await page.waitForTimeout(200);
+  await page.waitForFunction(() => document.activeElement?.getAttribute('data-testid') === 'm-bicep', null, { timeout: 2000 }).catch(() => {});
   const bic = page.locator('input[data-testid=m-bicep]');
   const bic0 = await H(() => { const el = document.querySelector('input[data-testid=m-bicep]'); return { focused: document.activeElement === el, value: el?.value, ph: el?.placeholder, open: !!el?.closest('details[open]') }; });
   await bic.fill('56');
