@@ -27,7 +27,7 @@ export function NewDialog({ blocks, onNew, onClose }: { blocks: BlockLibrary; on
   const cards: Record<Section, Card[]> = useMemo(
     () => ({
       templates: BUNDLED_TEMPLATES.map((t) => ({ value: t.id, name: t.name, note: t.description, make: () => newProjectFromTemplate(t, BUNDLED_ASSETS) })),
-      outfits: OUTFITS.map((o) => ({ value: `outfit:${o.id}`, name: o.name, note: o.note, tag: o.who === 'all' ? o.region : `${o.who} · ${o.region}`, make: () => newProjectFromOutfit(o, BUNDLED_ASSETS) })),
+      outfits: OUTFITS.map((o) => ({ value: `outfit:${o.id}`, name: o.name, note: o.note, tag: o.who === 'all' ? o.region : `${o.who === 'men' ? 'Men' : 'Women'} · ${o.region}`, make: () => newProjectFromOutfit(o, BUNDLED_ASSETS) })),
       blocks: blocks.blocks.map((b) => ({ value: `block:${b.id}`, name: b.name, note: b.note || 'Your own block.', tag: b.client ? b.client.name : undefined, make: () => projectFromBlock(b, BUNDLED_ASSETS) })),
     }),
     [blocks],
