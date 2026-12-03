@@ -17,15 +17,15 @@ import { ToolId, TOOLS, toolByKey, basePieceId, EDGE_NAMES } from '../core/tools
 import { SimStats } from '../sim/solver';
 import { CuttingMat, Selection, AlterDrag, ShapeFn } from './Canvas';
 import { ToolRail, LayersPanel, HistoryPanel, ToolOptions, TOOL_ORDER } from './Panels';
-import { MenuBar, StageBar, Stage, StageId, useHotkeys, Kbd } from './MenuBar';
+import { Stage, StageId, useHotkeys } from './MenuBar';
 import { CommandPalette, ShortcutSheet } from './CommandPalette';
 import { NewDialog } from './NewDialog';
 import { PopoutWindow } from './Popout';
-import { Command, Menu, pushRecent } from './commands';
+import { Command, pushRecent } from './commands';
 import { fmtSigned } from './fields';
-import { FittingRoom, FittingRoomHandle } from './FittingRoom';
+import { FittingRoomHandle } from './FittingRoom';
 import { PrintDesk } from './PrintDesk';
-import { LearnPanel, LearnTab, TermProvider, CAP_ICON } from './Learn';
+import { LearnPanel, LearnTab, TermProvider } from './Learn';
 import { LESSONS, LearnAction, LearnEvent, LearnProgress, parseProgress } from '../learn/lessons';
 import { learnState } from '../learn/state';
 import { termById } from '../learn/glossary';
@@ -39,6 +39,12 @@ import { PALETTES, Palette, Material, UserLibrary, findPalette, allPalettes, lib
 import { recolourAsset, loadUserLibrary, storeUserLibrary, loadBlocks, storeBlocks } from '../library/browser';
 import { BlockLibrary, projectFromBlock } from '../core/blocks';
 import { useDrape } from './app/useDrape';
+import { MirrorPanel } from './app/MirrorPanel';
+import { AppHeader } from './app/AppHeader';
+import { LIB_NAMES, MENUS } from './app/menus';
+import { StatusBar } from './app/StatusBar';
+import { PanelStrip, PaneId } from './app/PanelStrip';
+import { EmptyMat } from './app/EmptyMat';
 import { renderInspector, InspectorCtx } from './inspector';
 import { useBakedPieces } from './app/useBakedPieces';
 import { PROJECT_FILTER, storedNum, cloneProject, startValue, PIECE_NAMES, isLeftTwin, BEGINNER_HIDDEN, trimSpotsOf, embroideryPlacesOf } from './app/helpers';
@@ -967,7 +973,6 @@ export function App() {
     return () => (window.removeEventListener('mousedown', down), window.removeEventListener('keydown', esc));
   }, [flyout]);
   const top: 'props' | 'mirror' = mirrorAt === 'dock' && topTab === 'mirror' ? 'mirror' : 'props';
-  type PaneId = 'props' | 'mirror' | 'layers' | 'history';
   const paneOn = (k: PaneId) => dockShown && !focusMode && (k === 'props' || k === 'mirror' ? top === k : bottomTab === k);
   /** bring a panel into view: its tab in the dock, sliding the dock out when it is collapsed */
   const revealPane = (k: PaneId, toggle = false) => {
@@ -1028,14 +1033,6 @@ export function App() {
   const zoomKey = (key: string) => window.dispatchEvent(new KeyboardEvent('keydown', { key }));
   const mainAsset = project.assets[project.fabric.assetId] ?? BUNDLED_ASSETS.find((a) => a.id === project.fabric.assetId);
   const fillFabric = fabricAssets.find((a) => a.id === fillAsset);
-  const LIB_NAMES: [LibTab, string, string?][] = [
-    ['material', 'Fabrics and materials…', 'Ctrl+L'],
-    ['print', 'Prints…'],
-    ['motif', 'Motifs…'],
-    ['embroidery', 'Embroidery…'],
-    ['trim', 'Trims…'],
-    ['palette', 'Colour palettes…'],
-  ];
   const focusMeasurement = (key: string) => {
     goStage('measure');
     // the field must be on screen to take the cursor
@@ -1261,65 +1258,21 @@ export function App() {
     ...project.alterations.map((a) => ({ id: `layer.${a.id}`, group: 'Layers', label: `Select layer ${a.name}`, keywords: 'layer alteration', browse: false, run: () => (goStage('design'), setSelection({ kind: 'alteration', id: a.id })) })),
   ];
   const mirrorPanel = (
-          <section className={`dock mirror at-${mirrorAt}`} aria-label="Fitting mirror" data-testid="mirror">
-            <header onPointerDown={mirrorAt === 'float' ? startMirrorDrag : undefined}>
-              <h2>Fitting mirror</h2>
-              <span className="views">
-                <button onClick={() => { const next = !paused; setPaused(next); fitting.current?.pause(next); }} title="Pause or resume the cloth simulation">
-                  {paused ? '▶' : '❚❚'}
-                </button>
-                {(['front', 'side', 'back'] as const).map((v) => (
-                  <button key={v} onClick={() => viewMirror(v)}>
-                    {v[0].toUpperCase() + v.slice(1)}
-                  </button>
-                ))}
-                <span className="mh-sep" />
-                {mirrorAt !== 'window' && (
-                  <button className="mh-icon" onClick={() => setMirror(mirrorAt === 'float' ? 'dock' : 'float')} title={mirrorAt === 'float' ? 'Dock in the panel column' : 'Float over the cutting mat'} aria-label={mirrorAt === 'float' ? 'Dock the mirror' : 'Float the mirror'} data-testid="mirror-dock">
-                    {mirrorAt === 'float' ? '⇥' : '⧉'}
-                  </button>
-                )}
-                <button className="mh-icon" onClick={() => setMirror(mirrorAt === 'window' ? 'float' : 'window')} title={mirrorAt === 'window' ? 'Bring the mirror back into the app' : 'Open the mirror in its own window (put it on a second screen)'} aria-label={mirrorAt === 'window' ? 'Bring the mirror back' : 'Pop the mirror out to its own window'} data-testid="mirror-popout">
-                  {mirrorAt === 'window' ? '⤓' : '⤢'}
-                </button>
-                {mirrorAt === 'float' && (
-                  <button className="mh-icon" onClick={() => setMirrorHidden(true)} title="Hide the mirror (View > Fitting mirror brings it back)" aria-label="Hide the mirror">
-                    ×
-                  </button>
-                )}
-              </span>
-            </header>
-            <FittingRoom ref={fitting} mesh={mesh} initial={initial} body={body} mannequin={mannequinView} fabric={fabricPhysics} baked={bakedAll} applied={applied} headwear={headwear} paused={paused} onStats={(st, ms) => setSimInfo({ s: st, ms })} />
-            <details className="approx">
-              <summary>What the avatar and cloth approximate</summary>
-              {figured.fit ? (
-                <p>
-                  Mannequin: a {figured.fit.figure.sex === 'female' ? 'woman' : 'man'}, {figured.fit.figure.label.toLowerCase()} body type, from MakeHuman's open (CC0) human model with its African features. It is sized to the measurements: height, and a tape round the hip, waist and chest reads the entered girths; shoulder width, neck, arm length and head are matched too. The body type sets the shape (bust, seat, belly, posture); heights in between follow the body type's proportions. The cloth rests on this surface. Not modelled: asymmetry, soft tissue squashing under tight cloth. Arms are held out at {project.avatar.armAngleDeg}° so sleeves can settle.
-                </p>
-              ) : (
-                <p>
-                  Avatar is generated from height, chest, waist, hip, neck, shoulder width and arm length. Torso sections are rounded rectangles with the entered girths; depth is estimated. Body heights are fixed proportions of height. Not modelled: bust shape, posture, belly, seat, asymmetry. Arms are held out at {project.avatar.armAngleDeg}° so sleeves can settle.
-                </p>
-              )}
-              <p>Cloth: position-based solver with stretch, bending, sewing, gravity, body collisions, friction and cloth-to-cloth contact (point against surface, so very tight creases can still pinch through). An ensemble drapes all its garments together in the outer garment's fabric preset.</p>
-            </details>
-          </section>
+    <MirrorPanel
+      mirrorAt={mirrorAt}
+      paused={paused}
+      fitting={fitting}
+      room={{ mesh, initial, body, mannequin: mannequinView, fabric: fabricPhysics, baked: bakedAll, applied, headwear, paused, onStats: (st, ms) => setSimInfo({ s: st, ms }) }}
+      fit={figured.fit}
+      armAngleDeg={project.avatar.armAngleDeg}
+      onTogglePause={() => { const next = !paused; setPaused(next); fitting.current?.pause(next); }}
+      onView={viewMirror}
+      onSetMirror={setMirror}
+      onHide={() => setMirrorHidden(true)}
+      onHeaderPointerDown={startMirrorDrag}
+    />
   );
   const commandMap = new Map(commandList.map((c) => [c.id, c]));
-  const MENUS: Menu[] = [
-    { id: 'file', label: 'File', mnemonic: 'F', items: ['file.new', 'file.open', '-', 'file.save', 'file.saveAs', 'file.saveBlock', '-', 'file.importFabric', '-', 'stage.print', 'file.worksheet'] },
-    { id: 'edit', label: 'Edit', mnemonic: 'E', items: ['edit.undo', 'edit.redo', '-', 'edit.delete', '-', 'edit.newAlteration', 'edit.newFreehand', '-', 'app.palette'] },
-    { id: 'garment', label: 'Garment', mnemonic: 'G', items: ['garment.client', 'garment.block', 'garment.fabric', '-', 'garment.parts', 'garment.outfits', { label: 'Wear with', items: PART_CHOICES.map((c) => `wear.${c.type}`) }, '-', 'garment.seams'] },
-    { id: 'library', label: 'Library', mnemonic: 'L', items: LIB_NAMES.map(([t]) => `lib.${t}`) },
-    { id: 'tools', label: 'Tools', mnemonic: 'T', items: TOOL_ORDER.flatMap((id, i) => (i === 4 || i === 7 ? ['-', `tool.${id}`] : [`tool.${id}`])) },
-    {
-      id: 'view',
-      label: 'View',
-      mnemonic: 'V',
-      items: ['stage.measure', 'stage.design', 'stage.fit', 'stage.print', '-', 'view.zoomIn', 'view.zoomOut', 'view.fit', '-', { label: 'Fitting mirror', items: ['mirror.window', 'mirror.float', 'mirror.dock', '-', 'mirror.front', 'mirror.side', 'mirror.back', '-', 'sim.pause'] }, 'view.ghost', '-', 'panel.inspector', 'panel.mirror', 'panel.layers', 'panel.history', '-', 'panel.dock', 'panel.collapse', 'view.focus'],
-    },
-    { id: 'help', label: 'Help', mnemonic: 'H', items: ['help.learn', 'help.practice', 'help.glossary', 'help.beginner', '-', 'help.shortcuts', 'app.palette', '-', 'help.about'] },
-  ];
   const overlayOpen = paletteOpen || newOpen || sheetOpen || !!libTab || !!partsTab;
   useHotkeys(commandList, overlayOpen, pushRecent);
   const initials = project.client.name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('') || '?';
@@ -1327,85 +1280,32 @@ export function App() {
   return (
     <TermProvider value={termLinks}>
     <div className={`app ${beginner ? 'mode-beginner' : ''}`}>
-      <header className="chrome">
-        <div className="titlebar">
-          <div className="brand">
-            <span className="logo" aria-hidden>
-              ◆
-            </span>
-            Scarcies Studio
-          </div>
-          <MenuBar menus={MENUS} commands={commandMap} onRan={pushRecent} />
-          <div className="doc-title">
-            <input className="project-name" value={project.name} onChange={(e) => update((p) => ({ ...p, name: e.target.value }), 'Project name', 'project-name')} aria-label="Project name" />
-            {dirty ? (
-              <span className="dirty" title="Unsaved changes (Ctrl+S saves)">
-                unsaved
-              </span>
-            ) : (
-              path && <span className="saved">saved</span>
-            )}
-          </div>
-          <button className="cmdk" onClick={() => setPaletteOpen(true)} data-testid="open-palette" title="Search every command, garment, part and measurement">
-            <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden>
-              <path d="M10.5 4a6.5 6.5 0 110 13 6.5 6.5 0 010-13M15.5 15.5L20 20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
-            </svg>
-            <span>Search commands, garments, parts…</span>
-            <Kbd keys="Ctrl+K" />
-          </button>
-        </div>
-        <div className="appbar">
-          <div className="ab-group">
-            <button className="icon" onClick={() => setNewOpen(true)} title="New (Ctrl+N)" aria-label="New" data-testid="new-garment">
-              <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden>
-                <path d="M6 3h8l4 4v14H6zM14 3v4h4M12 10v7M8.5 13.5h7" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" strokeLinecap="round" />
-              </svg>
-            </button>
-            <button className="icon" onClick={openProject} title="Open (Ctrl+O)" aria-label="Open">
-              <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden>
-                <path d="M3 7V5h6l2 2h9v3M3 7v12h15l3-9H6l-3 9" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" />
-              </svg>
-            </button>
-            <button className="icon" onClick={() => saveProject(false)} data-testid="save" title="Save (Ctrl+S)" aria-label="Save">
-              <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden>
-                <path d="M5 4h11l3 3v13H5zM8 4v5h7V4M8 20v-6h8v6" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" />
-              </svg>
-            </button>
-            <span className="ab-sep" />
-            <button className="icon" onClick={undo} disabled={!canUndo(history)} title={canUndo(history) ? `Undo ${history.entries[history.index].label} (Ctrl+Z)` : 'Undo (Ctrl+Z)'} aria-label="Undo">
-              <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden>
-                <path d="M9 7L4 12l5 5M4 12h11a5 5 0 010 10h-3" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
-            </button>
-            <button className="icon" onClick={redo} disabled={!canRedo(history)} title={canRedo(history) ? `Redo ${history.entries[history.index + 1].label} (Ctrl+Y)` : 'Redo (Ctrl+Y)'} aria-label="Redo">
-              <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden>
-                <path d="M15 7l5 5-5 5M20 12H9a5 5 0 000 10h3" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
-            </button>
-          </div>
-          <StageBar stages={stages} stage={stage} onStage={goStage} />
-          <div className="ab-group right">
-            <button className="client-chip" onClick={() => goStage('measure')} title={`${project.client.name}: open the measurements (Ctrl+1)`} data-testid="client-chip">
-              <span className="avatar" aria-hidden>
-                {initials}
-              </span>
-              <span className="cc-text">
-                <b>{project.client.name}</b>
-                <small>
-                  {garment.name}
-                  {worn.length > 1 ? ` + ${worn.length - 1} worn with it` : ''}
-                </small>
-              </span>
-            </button>
-            <button onClick={() => setPartsTab('build')} data-testid="open-parts" title="Garment parts: necklines, collars, sleeves, skirts and more to snap on, and outfits made from them (Ctrl+B)">
-              Parts
-            </button>
-            <button onClick={() => setLibTab('material')} data-testid="open-library" title="Fabrics, prints, motifs and colour palettes (Ctrl+L)">
-              Library
-            </button>
-          </div>
-        </div>
-      </header>
+      <AppHeader
+        menus={MENUS}
+        commands={commandMap}
+        onRan={pushRecent}
+        projectName={project.name}
+        onRename={(name) => update((p) => ({ ...p, name }), 'Project name', 'project-name')}
+        dirty={dirty}
+        path={path}
+        undoLabel={canUndo(history) ? history.entries[history.index].label : null}
+        redoLabel={canRedo(history) ? history.entries[history.index + 1].label : null}
+        stages={stages}
+        stage={stage}
+        onStage={goStage}
+        initials={initials}
+        clientName={project.client.name}
+        garmentName={garment.name}
+        wornCount={worn.length}
+        onPalette={() => setPaletteOpen(true)}
+        onNew={() => setNewOpen(true)}
+        onOpen={openProject}
+        onSave={() => saveProject(false)}
+        onUndo={undo}
+        onRedo={redo}
+        onParts={() => setPartsTab('build')}
+        onLibrary={() => setLibTab('material')}
+      />
       {notice && (
         <div className={`notice ${notice.kind}`} role="status">
           <span>{notice.text}</span>
@@ -1483,36 +1383,7 @@ export function App() {
             </select>
           </nav>
           </div>
-          {pattern.pieces.length === 0 && (
-            <div className="empty-mat" data-testid="empty-mat">
-              <h2>{garment.id === 'parts' ? 'Blank canvas' : 'Nothing to cut yet'}</h2>
-              <p>Start your design with one part. Each is drafted from {project.client.name}'s measurements; add a neckline, sleeves, a collar or a skirt next, then shape any line freehand.</p>
-              <div className="empty-starts">
-                <button onClick={() => snapParts(['body-drop', 'len-hip', 'sl-short', 'hem-closed'], 'Start: loose top')} data-testid="start-top">
-                  <b>Loose top</b>
-                  <small>drop shoulder, like a buba</small>
-                </button>
-                <button onClick={() => snapParts(['body-fitted', 'len-hip', 'sl-none', 'hem-closed'], 'Start: fitted bodice')} data-testid="start-bodice">
-                  <b>Fitted bodice</b>
-                  <small>shaped to chest, waist, hip</small>
-                </button>
-                <button onClick={() => snapParts(['body-fitted', 'sl-none', 'sk-aline'], 'Start: dress')} data-testid="start-dress">
-                  <b>Dress</b>
-                  <small>bodice with a skirt sewn on</small>
-                </button>
-                <button onClick={() => snapParts(['body-none', 'sk-aline'], 'Start: skirt')} data-testid="start-skirt">
-                  <b>Skirt</b>
-                  <small>on its own, elastic waist</small>
-                </button>
-              </div>
-              <div className="row">
-                <button className="primary" onClick={() => setPartsTab('build')}>
-                  Open the parts library
-                </button>
-                <button onClick={() => setPartsTab('outfits')}>Start from an outfit</button>
-              </div>
-            </div>
-          )}
+{pattern.pieces.length === 0 && <EmptyMat blankCanvas={garment.id === 'parts'} clientName={project.client.name} snapParts={snapParts} onOpenParts={setPartsTab} />}
           <CuttingMat
             pattern={pattern}
             ghost={ghost}
@@ -1617,86 +1488,20 @@ export function App() {
             </div>
           </section>
         </aside>
-        <nav className="panel-strip" aria-label="Panels">
-          <button className="ps-collapse" onClick={() => (setFocusMode(false), setDockShown(true), setDockCollapsed((c) => !c), setFlyout(false))} title={dockCollapsed ? 'Expand the panels' : 'Collapse the panels to icons'} aria-label={dockCollapsed ? 'Expand panels' : 'Collapse panels to icons'} data-testid="panels-collapse">
-            {dockCollapsed ? '«' : '»'}
-          </button>
-          {(
-            [
-              ['props', 'Properties', 'M5 4h14v16H5zM8 8h8M8 12h8M8 16h5'],
-              ['mirror', 'Fitting mirror', 'M12 3.5a2 2 0 110 4 2 2 0 110-4M7 9.5h10l-1.5 5h-2l.5 6h-4l.5-6h-2z'],
-              ['layers', 'Layers', 'M12 4l9 4.5-9 4.5-9-4.5zM3 12.5l9 4.5 9-4.5M3 16.5l9 4.5 9-4.5'],
-              ['history', 'History', 'M4 12a8 8 0 108-8 8 8 0 00-6 2.7M4 4v4h4M12 8v4l3 2'],
-            ] as const
-          ).map(([k, label, d]) => {
-            const shown = k === 'mirror' && mirrorAt !== 'dock' ? mirrorAt === 'window' || (!mirrorHidden && !focusMode) : paneOn(k) && (!dockCollapsed || flyout);
-            return (
-              <button
-                key={k}
-                className={`${shown ? 'shown' : ''} ${shown && dockCollapsed && flyout && k !== 'mirror' ? 'on' : ''}`}
-                onClick={() => revealPane(k, true)}
-                title={`${label}${k === 'mirror' && mirrorAt === 'window' ? ' (in its own window)' : ''}`}
-                aria-label={label}
-                aria-pressed={shown}
-                data-testid={`strip-${k === 'props' ? 'inspector' : k}`}
-              >
-                <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden>
-                  <path d={d} fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
-                </svg>
-              </button>
-            );
-          })}
-          <button
-            className={`ps-learn ${learnOpen ? 'on' : ''} ${!progress.seen ? 'new' : ''}`}
-            onClick={() => (learnOpen ? setLearnOpen(false) : openLearn())}
-            title={`Learn: guided lessons and a glossary of tailoring terms (Ctrl+Shift+L)${!progress.seen ? '\nNew: for students and anyone learning to cut and sew.' : ''}`}
-            aria-label="Learn"
-            aria-pressed={learnOpen}
-            data-testid="strip-learn"
-          >
-            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden>
-              <path d={CAP_ICON} fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
-            </svg>
-          </button>
-        </nav>
-        <footer className="statusbar">
-          <span className="hint" data-testid="tool-hint">
-            <b>{toolInfo.name}:</b> {beginner && <i className="workroom">Like the {toolInfo.workroom.toLowerCase()} in a workroom. </i>}
-            {toolInfo.hint}
-          </span>
-          <span className="seamcheck">
-            <button className={diagnostics.problems.length ? 'bad' : 'good'} onClick={() => setSeamsOpen((o) => !o)} data-testid="seam-check">
-              {diagnostics.problems.length === 0 ? `✓ ${diagnostics.seams.length} seams match` : `⚠ ${diagnostics.problems.length} seam problem${diagnostics.problems.length > 1 ? 's' : ''}`}
-            </button>
-            {seamsOpen && (
-              <div className="popover" role="dialog" aria-label="Seam check">
-                {diagnostics.problems.map((x) => (
-                  <p className="warn" key={x}>
-                    {x}
-                  </p>
-                ))}
-                <ul className="seams">
-                  {diagnostics.seams.map((x) => (
-                    <li key={x.seamId} className={x.ok ? '' : 'bad'}>
-                      {x.name}: {f(x.lengthA)} / {f(x.lengthB)}
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
-          </span>
-          <span className="sim-status" data-testid="sim-status">
-            {mesh.vertexCount === 0 ? (
-              'Nothing to drape yet'
-            ) : simInfo ? (
-              <>
-                <b>{simInfo.s.phase === 'sewing' ? 'Sewing panels…' : simInfo.s.phase === 'settling' ? 'Cloth settling…' : 'Settled'}</b> · seam gap {simInfo.s.maxSeamGap.toFixed(1)} mm · body contact {simInfo.s.maxPenetration < 1 ? 'clear' : `${simInfo.s.maxPenetration.toFixed(1)} mm inside`} · stretch {(simInfo.s.meanStretch * 100).toFixed(1)}% · {simInfo.ms.toFixed(0)} ms/step
-              </>
-            ) : (
-              'Starting simulation…'
-            )}
-          </span>
-        </footer>
+<PanelStrip
+          dockCollapsed={dockCollapsed}
+          flyout={flyout}
+          focusMode={focusMode}
+          mirrorAt={mirrorAt}
+          mirrorHidden={mirrorHidden}
+          paneOn={paneOn}
+          learnOpen={learnOpen}
+          learnSeen={!!progress.seen}
+          onCollapse={() => (setFocusMode(false), setDockShown(true), setDockCollapsed((c) => !c), setFlyout(false))}
+          onReveal={(k) => revealPane(k, true)}
+          onLearn={() => (learnOpen ? setLearnOpen(false) : openLearn())}
+        />
+<StatusBar toolInfo={toolInfo} beginner={beginner} diagnostics={diagnostics} seamsOpen={seamsOpen} setSeamsOpen={setSeamsOpen} f={f} draping={mesh.vertexCount > 0} simInfo={simInfo} />
       </main>
       {libTab && (
         <LibraryBrowser
