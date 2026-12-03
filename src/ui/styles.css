@@ -562,3 +562,4 @@ button.primary { background: var(--accent); color: var(--accent-ink); border-col
 .teach .field.col { flex-direction: column; align-items: stretch; }
 .teach textarea { font: inherit; border: 1px solid var(--line); border-radius: 6px; padding: 4px 6px; resize: vertical; }
 .teach .check { align-items: flex-start; font-size: 12px; }
+.teach .field.col input, .teach .field.col textarea { width: 100%; max-width: none; }
