@@ -105,7 +105,7 @@ export function gradeCriterion(c: Criterion, s: LearnState): CriterionResult {
       return res(false, mmTxt(have, u), `Finished chest = body chest + chest ease. The ease you need is ${mmTxt(c.target - s.measurements.chest, u)}; you have ${mmTxt(ease, u)}. Do not change the body measurement to get there.`);
     }
     case 'measurement': {
-      const have = s.measurements[c.key];
+      const have = s.measurements[c.key] ?? 0;
       const d = have - c.target;
       if (Math.abs(d) <= c.tol) return res(true, mmTxt(have, u), 'Good.');
       return res(false, mmTxt(have, u), `Not what the brief gives: ${diffTxt(d, u, 'too big', 'too small')}. Check the unit (cm or inches) you typed in.`);
@@ -166,6 +166,24 @@ export const EXERCISES: Exercise[] = [
       { kind: 'measurement', key: 'waist', target: 32 * IN, tol: 3 },
       { kind: 'measurement', key: 'hip', target: 42 * IN, tol: 3 },
       { kind: 'measurement', key: 'neck', target: 14 * IN, tol: 3 },
+    ],
+  },
+  {
+    id: 'ex-measurement-book',
+    title: 'Copy a measurement book',
+    level: 'Beginner',
+    minutes: 10,
+    brief: 'Mrs Conteh wants a fitted buba. Her page in the measurement book reads: bust 96, shoulder to waist 40, waist to hip 21, round sleeve 31, shoulder to bust point 26, nipple to nipple 19, under bust 82 (all cm). Enter every one. The extra ones are under Body lengths, Rounds and Bust (women) on the Measure stage.',
+    setBy: 'Scarcies Studio',
+    start: { template: 'iro-buba', client: { name: 'Mrs Conteh', unit: 'cm', measurements: {} } },
+    criteria: [
+      { kind: 'measurement', key: 'chest', target: 960, tol: 3 },
+      { kind: 'measurement', key: 'shoulderToWaist', target: 400, tol: 3 },
+      { kind: 'measurement', key: 'waistToHip', target: 210, tol: 3 },
+      { kind: 'measurement', key: 'bicep', target: 310, tol: 3 },
+      { kind: 'measurement', key: 'bustPoint', target: 260, tol: 3 },
+      { kind: 'measurement', key: 'bustSpan', target: 190, tol: 3 },
+      { kind: 'measurement', key: 'underBust', target: 820, tol: 3 },
     ],
   },
   {

@@ -6,7 +6,7 @@
 // from the waist; x = 0 at centre front (front piece) or centre back (back
 // piece), the outseam toward +x.
 
-import { Measurements } from './measurements';
+import { Measurements, bodyValue } from './measurements';
 import { Pattern, PatternPiece, Seam } from './pattern';
 import { v } from './geometry';
 import { GarmentDef, GarmentParams, Handle, ParamInfo, WarpZone } from './garment';
@@ -49,10 +49,10 @@ export const SOKOTO_PARAM_INFO: ParamInfo[] = [
   { key: 'hemAllowance', label: 'Hem allowance', min: 0, max: 60, step: 1, group: 'allowance' },
 ];
 
-/** Waist to crotch on the body: the avatar has the waist at 0.62 H and the crotch at 0.47 H. */
-export const bodyRise = (m: Measurements) => (0.62 - 0.47) * m.height;
-/** Waist to just above the ankle bone. */
-export const autoSokotoLength = (m: Measurements) => (0.62 - 0.06) * m.height;
+/** Waist to crotch on the body: the crotch depth measurement (estimated as 0.15 H, as on the avatar). */
+export const bodyRise = (m: Measurements) => bodyValue(m, 'rise');
+/** Waist to the ankle bone: the trouser length measurement (estimated as 0.56 H). */
+export const autoSokotoLength = (m: Measurements) => bodyValue(m, 'trouserLength');
 
 export function draftSokoto(m: Measurements, params: GarmentParams): Pattern {
   const p = { ...DEFAULT_SOKOTO, ...params } as SokotoParams;

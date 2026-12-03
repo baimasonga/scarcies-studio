@@ -5,7 +5,7 @@
 import { Pattern, sewingLoop } from '../core/pattern';
 import { Project, designParams, projectGarment } from '../core/project';
 import { Vec2, v, bounds } from '../core/geometry';
-import { MEASUREMENT_INFO, fmt } from '../core/measurements';
+import { MEASUREMENT_INFO, isTaken, fmt } from '../core/measurements';
 import { presetById } from '../sim/solver';
 import { materialById } from '../library/materials';
 import { Op, Sheet, rect } from './drawing';
@@ -134,9 +134,12 @@ export function techSheet({ project, pattern, swatchJpeg, date }: TechSheetInput
   let y = 118;
   ops.push({ t: 'text', x: sx, y, size: 3.4, bold: true, text: 'Measurements (body)' });
   y += 4.5;
-  for (const info of MEASUREMENT_INFO) {
-    ops.push({ t: 'text', x: sx, y, size: 2.6, text: `${info.label}: ${fmt(project.client.measurements[info.key], unit)}` });
-    y += 3.6;
+  // the main measurements and every other one taken (estimates are not printed: a tailor reads this as measured)
+  const taken = MEASUREMENT_INFO.filter((i) => i.group === 'main' || isTaken(project.client.measurements, i.key));
+  const step = taken.length > 12 ? 3.3 : 3.6;
+  for (const info of taken) {
+    ops.push({ t: 'text', x: sx, y, size: taken.length > 12 ? 2.4 : 2.6, text: `${info.label}: ${fmt(project.client.measurements[info.key]!, unit)}` });
+    y += step;
   }
   y += 1.5;
   ops.push({ t: 'text', x: sx, y, size: 2.6, text: D.trousers ? `Hip ease ${fmt(P.hipEase, unit)} -> finished ${fmt(D.finishedHip, unit)}` : P.chestEase !== undefined ? `Chest ease ${fmt(P.chestEase, unit)} -> finished ${fmt(D.finishedChest, unit)}` : `Finished width round ${fmt(D.finishedChest, unit)}` });

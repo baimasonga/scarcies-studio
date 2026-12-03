@@ -24,6 +24,9 @@ const SOLVE: Record<string, (p: Project) => void> = {
     p.client.unit = 'in';
     Object.assign(p.client.measurements, { chest: 38 * IN, waist: 32 * IN, hip: 42 * IN, neck: 14 * IN });
   },
+  'ex-measurement-book': (p) => {
+    Object.assign(p.client.measurements, { chest: 960, shoulderToWaist: 400, waistToHip: 210, bicep: 310, bustPoint: 260, bustSpan: 190, underBust: 820 });
+  },
   'ex-ease': (p) => {
     p.garment.chestEase = 240;
     p.garment.length = 1200;
