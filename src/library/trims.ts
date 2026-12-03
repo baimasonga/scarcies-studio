@@ -32,7 +32,7 @@ const soutache: TrimGenerator = (cs) => {
     for (let x = 0; x <= W; x += 3) pts.push([x, 40 + 24 * Math.sin((2 * Math.PI * x) / W + ph)]);
     return pts;
   };
-  let b = line(wave(0), c[0], 11) + line(wave(0), c[2], 3) + line(wave(Math.PI), c[1], 11) + line(wave(Math.PI), c[3], 3);
+  const b = line(wave(0), c[0], 11) + line(wave(0), c[2], 3) + line(wave(Math.PI), c[1], 11) + line(wave(Math.PI), c[3], 3);
   return strip(W, b);
 };
 

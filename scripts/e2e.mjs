@@ -279,7 +279,8 @@ try {
   const k0 = await state();
   const hemH = center(await page.locator('[data-testid="handle-front:hem"] circle').boundingBox());
   const sideH = center(await page.locator('[data-testid="handle-front:side"] circle').boundingBox());
-  const flareH = center(await page.locator('[data-testid="handle-front:flare"] circle').boundingBox());
+  // the flare handle must be on the mat (not dragged here)
+  const _flareH = center(await page.locator('[data-testid="handle-front:flare"] circle').boundingBox());
   await dragBy(hemH, 0, 25);
   const k1 = await state();
   const hemAlt = k1.alts.find((a) => a.deltas.length !== undefined);
@@ -407,7 +408,7 @@ try {
     check('Dart: undo takes it out again', d4.R === 0 && d4.layer.length === 0, d4);
     await page.keyboard.press('a');
   }
-  const k3 = await state();
+  const _k3 = await state();
 
   // Fabric Fill: sleeves in the indigo fabric
   await page.keyboard.press('f');

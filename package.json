@@ -8,6 +8,7 @@
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
     "test": "vitest run",
+    "lint": "eslint .",
     "e2e": "node scripts/e2e.mjs",
     "tauri": "tauri",
     "test:rust": "cargo test --manifest-path src-tauri/safe-save/Cargo.toml",
@@ -25,15 +26,20 @@
     "three": "^0.170.0"
   },
   "devDependencies": {
+    "@eslint/js": "^9.39.5",
     "@tauri-apps/cli": "^2.1.0",
     "@types/delaunator": "^5.0.3",
     "@types/react": "^18.3.12",
     "@types/react-dom": "^18.3.1",
     "@types/three": "^0.170.0",
     "@vitejs/plugin-react": "^4.3.4",
+    "eslint": "^9.39.5",
+    "eslint-plugin-react-hooks": "^5.2.0",
+    "globals": "^17.15.0",
     "playwright": "^1.63.0",
     "tsx": "^4.19.2",
     "typescript": "^5.6.3",
+    "typescript-eslint": "^8.74.0",
     "vite": "^5.4.11",
     "vitest": "^2.1.8"
   }
