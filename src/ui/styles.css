@@ -635,3 +635,9 @@ body.resizing, body.resizing * { cursor: col-resize !important; user-select: non
 .float-mirror { width: min(340px, 30%); height: min(420px, 60%); }
 .dock.mirror.at-float > header h2 { display: none; }
 .dock.mirror.at-float > header .views { margin-left: 0; width: 100%; }
+/* mannequin picker */
+.mannequin-panel { margin-top: 14px; border-top: 1px solid var(--line, #ddd); padding-top: 10px; }
+.mannequin-panel h3 { margin: 0 0 4px; }
+.tone-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 4px; }
+.tone { width: 24px; height: 24px; border-radius: 50%; border: 2px solid transparent; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.25); padding: 0; cursor: pointer; }
+.tone.on { border-color: var(--accent, #c0662b); box-shadow: 0 0 0 2px var(--accent, #c0662b); }

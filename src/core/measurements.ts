@@ -29,13 +29,13 @@ export interface MeasurementInfo {
 
 export const MEASUREMENT_INFO: MeasurementInfo[] = [
   { key: 'height', label: 'Height', how: 'Stand barefoot against a wall, feet together. Measure from the floor to the top of the head.', min: 1400, max: 2100, avatarUse: 'Scales all body heights (neck, shoulder, chest, waist, hip, knee).' },
-  { key: 'chest', label: 'Chest / bust', how: 'Tape around the fullest part of the chest or bust, under the arms, level all round. One finger under the tape, breathe normally.', min: 700, max: 1600, avatarUse: 'Sets chest cross-section girth (depth is estimated as 25% of girth).' },
+  { key: 'chest', label: 'Chest / bust', how: 'Tape around the fullest part of the chest or bust, under the arms, level all round. One finger under the tape, breathe normally.', min: 700, max: 1600, avatarUse: 'A tape round the mannequin\'s chest reads this girth (the simple avatar estimates depth as 25% of girth).' },
   { key: 'waist', label: 'Waist', how: 'Tape around the natural waist, the narrowest part above the navel. Do not pull in.', min: 550, max: 1500, avatarUse: 'Sets waist cross-section girth.' },
   { key: 'hip', label: 'Hip', how: 'Tape around the fullest part of the seat, feet together, level all round.', min: 750, max: 1700, avatarUse: 'Sets hip cross-section girth and thigh size.' },
   { key: 'neck', label: 'Neck', how: 'Tape around the base of the neck where a collar would sit.', min: 300, max: 550, avatarUse: 'Sets neck radius.' },
   { key: 'shoulderWidth', label: 'Shoulder width', how: 'Across the back, from the tip of one shoulder bone to the other, following the curve.', min: 320, max: 560, avatarUse: 'Sets shoulder width and where the arms join.' },
   { key: 'armLength', label: 'Arm length', how: 'From the shoulder tip, over a slightly bent elbow, to the wrist bone.', min: 450, max: 800, avatarUse: 'Sets arm length to the wrist.' },
-  { key: 'head', label: 'Head', how: 'Tape round the head across the forehead, just above the ears, where a cap sits.', min: 460, max: 660, avatarUse: 'Not used by the avatar (its head is a fixed proportion of height); sizes the fila cap.' },
+  { key: 'head', label: 'Head', how: 'Tape round the head across the forehead, just above the ears, where a cap sits.', min: 460, max: 660, avatarUse: 'Sizes the mannequin\'s head (the simple avatar\'s head is a fixed proportion of height) and the fila cap.' },
 ];
 
 export const DEFAULT_MEASUREMENTS: Measurements = {

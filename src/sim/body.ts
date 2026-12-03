@@ -11,6 +11,7 @@
 //  - Not modelled: bust shape, posture, back curve, belly, asymmetry.
 
 import { Measurements } from '../core/measurements';
+import { Sdf, buildSdf, sampleSdf } from './sdf';
 
 export type V3 = [number, number, number];
 
@@ -47,6 +48,14 @@ export interface BodyModel {
     armDirL: V3;
     maxHalfDepth: number;
   };
+  /**
+   * A realistic mannequin's surface (src/sim/mannequin.ts). When present the
+   * cloth collides with it instead of the shapes above, which then only place
+   * garments before sewing. Built from `surface` where the cloth is simulated
+   * (ensureSdf), so the UI thread only sends the mesh.
+   */
+  sdf?: Sdf;
+  surface?: { key: string; positions: Float32Array; triangles: Uint16Array };
 }
 
 const stadium = (girth: number, depth: number) => {
@@ -181,7 +190,27 @@ function push(nx: number, ny: number, nz: number, depth: number) {
   }
 }
 
+const grad = [0, 0, 0];
+function collideSdf(sdf: Sdf, p: Float32Array, o: number, thickness: number, nrm?: number[]): number {
+  const d = sampleSdf(sdf, p[o], p[o + 1], p[o + 2], grad);
+  if (d >= thickness) return 0;
+  const gl = Math.hypot(grad[0], grad[1], grad[2]);
+  if (gl < 1e-6) return 0;
+  const nx = grad[0] / gl, ny = grad[1] / gl, nz = grad[2] / gl;
+  const pen = thickness - d;
+  p[o] += nx * pen;
+  p[o + 1] += ny * pen;
+  p[o + 2] += nz * pen;
+  if (nrm) {
+    nrm[0] = nx;
+    nrm[1] = ny;
+    nrm[2] = nz;
+  }
+  return pen;
+}
+
 export function collide(body: BodyModel, p: Float32Array, o: number, thickness: number, nrm?: number[]): number {
+  if (body.sdf) return collideSdf(body.sdf, p, o, thickness, nrm);
   cres = 0;
   cnrm = nrm;
   cx = p[o];
@@ -270,4 +299,13 @@ export function collide(body: BodyModel, p: Float32Array, o: number, thickness: 
 export function penetration(body: BodyModel, x: number, y: number, z: number): number {
   const tmp = new Float32Array([x, y, z]);
   return collide(body, tmp, 0, 0);
+}
+
+let sdfCache: { key: string; sdf: Sdf } | null = null;
+/** Builds the collision field of a realistic mannequin (once per body: the last one is kept). */
+export function ensureSdf(body: BodyModel): BodyModel {
+  if (!body.surface || body.sdf) return body;
+  if (sdfCache?.key !== body.surface.key) sdfCache = { key: body.surface.key, sdf: buildSdf(body.surface.positions, body.surface.triangles) };
+  body.sdf = sdfCache.sdf;
+  return body;
 }
