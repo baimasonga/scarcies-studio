@@ -60,6 +60,15 @@ describe('realistic mannequins', () => {
     expect(sampleSdf(sdf, p[0], p[1], p[2])).toBeGreaterThan(3);
   });
 
+  it('caps sit on the crown: the head sphere reaches the top of the fitted head', () => {
+    for (const id of ['m-average', 'f-curvy']) {
+      const { fit, body } = fitted(id, DEFAULT_MEASUREMENTS);
+      let top = -Infinity;
+      for (let i = 0; i < data.vertexCount; i++) if (data.segIndex[2 * i] === 1) top = Math.max(top, fit.positions[3 * i + 1]);
+      expect(Math.abs(body.head.c[1] + body.head.r - top)).toBeLessThan(3);
+    }
+  });
+
   it('picks a woman for women\'s garments when set to automatic', () => {
     expect(resolveFigure({}, 'iro-buba')).toBe('f-average');
     expect(resolveFigure({}, 'agbada')).toBe('m-average');

@@ -240,7 +240,7 @@ export interface FittedMannequin {
   armJoints: [V3, V3];
   hpsY: number;
   /** where the hair frame maps to on this head */
-  headFrame: { c: V3; half: V3 };
+  headFrame: { c: V3; half: V3; top: number };
   eyes: { c: V3; r: number }[];
 }
 
@@ -463,7 +463,7 @@ export function armWeights(data: MannequinData): Float32Array {
 }
 
 /** centre and half size of the top of the head (above the eyes), as the hair was built on */
-export function frameOfHead(data: MannequinData, pos: Float32Array): { c: V3; half: V3 } {
+export function frameOfHead(data: MannequinData, pos: Float32Array): { c: V3; half: V3; top: number } {
   const ys: number[] = [];
   const idx: number[] = [];
   for (let i = 0; i < data.vertexCount; i++) {
@@ -485,7 +485,8 @@ export function frameOfHead(data: MannequinData, pos: Float32Array): { c: V3; ha
       hi[k] = Math.max(hi[k], pos[3 * i + k]);
     }
   }
-  return { c: [0, eye, (lo[2] + hi[2]) / 2], half: [(hi[0] - lo[0]) / 2, (hi[1] - lo[1]) / 2, (hi[2] - lo[2]) / 2] };
+  // c sits at eye level, so c + half is not the crown: keep the top itself
+  return { c: [0, eye, (lo[2] + hi[2]) / 2], half: [(hi[0] - lo[0]) / 2, (hi[1] - lo[1]) / 2, (hi[2] - lo[2]) / 2], top: hi[1] };
 }
 
 /** Tape round the fitted body at height y, as a tailor measures it (arms left out). */
@@ -530,7 +531,7 @@ export function mannequinBody(body: BodyModel, fit: FittedMannequin, data: Manne
     if (y > body.torso[0].y && y < L.shoulderY && data.segIndex[2 * i] === 0) maxZ = Math.max(maxZ, Math.abs(fit.positions[3 * i + 2]));
   }
   const r = m.head / (2 * Math.PI);
-  const top = fit.headFrame.c[1] + fit.headFrame.half[1];
+  const top = fit.headFrame.top;
   return {
     ...body,
     head: { c: [0, top - r * 1.05, fit.headFrame.c[2]], r: r * 1.05 },
