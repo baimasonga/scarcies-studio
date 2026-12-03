@@ -117,7 +117,10 @@ export function LearnPanel(props: LearnPanelProps) {
       const status = document.querySelector('.statusbar')?.getBoundingClientRect();
       const onScreen = (r?: DOMRect) => !!r && r.width > 0 && r.left >= 0 && r.right <= window.innerWidth + 1;
       const top = Math.max(chrome?.bottom ?? 0, notice?.bottom ?? 0);
-      const right = onScreen(strip) ? window.innerWidth - strip!.left : 0;
+      // beside the panel dock when it is open, so Properties stays usable during a lesson
+      const dock = document.querySelector('.dockcol')?.getBoundingClientRect();
+      const edge = onScreen(dock) && dock!.left < (strip?.left ?? window.innerWidth) - 1 ? dock!.left : onScreen(strip) ? strip!.left : window.innerWidth;
+      const right = window.innerWidth - edge;
       const bottom = onScreen(status) ? Math.max(0, window.innerHeight - status!.top) : 0;
       setBox((b) => (b.top === top && b.right === right && b.bottom === bottom ? b : { top, right, bottom }));
     };
@@ -128,7 +131,9 @@ export function LearnPanel(props: LearnPanelProps) {
     const app = document.querySelector('.app');
     if (app) mo.observe(app, { childList: true, subtree: false, attributes: true, attributeFilter: ['class'] });
     const studio = document.querySelector('.studio');
-    if (studio) mo.observe(studio, { attributes: true, attributeFilter: ['class'] });
+    if (studio) mo.observe(studio, { attributes: true, attributeFilter: ['class', 'style'] });
+    const dockEl = document.querySelector('.dockcol');
+    if (dockEl) ro.observe(dockEl);
     window.addEventListener('resize', place);
     return () => (ro.disconnect(), mo.disconnect(), window.removeEventListener('resize', place));
   }, []);

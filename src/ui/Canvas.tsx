@@ -727,7 +727,8 @@ export function CuttingMat(props: Props) {
                   {piece.id.endsWith('#R') ? `${piece.name.replace(/ \(.*\)$/, '').toUpperCase()} ×${pattern.pieces.filter((x) => basePieceId(x.id) === basePieceId(piece.id)).reduce((n, x) => n + x.cutQuantity, 0)}` : piece.name.toUpperCase()}
                 </text>
                 <text x={bb.minX + w / 2} y={bb.maxY + px(22)} textAnchor="middle" className="piece-dim" style={{ fontSize: px(12) }}>
-                  {h > 1.8 * w ? (
+                  {/* stacked when tall, or when one line would run into the next piece at this zoom */}
+                  {h > 1.8 * w || `${fmt(w)} × ${fmt(h)} cut size`.length * 6.6 > w * view.s + 12 ? (
                     <>
                       <tspan x={bb.minX + w / 2}>{fmt(w)} ×</tspan>
                       <tspan x={bb.minX + w / 2} dy="1.2em">{fmt(h)}</tspan>
