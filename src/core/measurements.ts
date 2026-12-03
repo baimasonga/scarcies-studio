@@ -11,6 +11,8 @@ export interface Measurements {
   neck: number;
   shoulderWidth: number;
   armLength: number;
+  /** round the head, for caps and head ties */
+  head: number;
 }
 
 export type MeasurementKey = keyof Measurements;
@@ -33,6 +35,7 @@ export const MEASUREMENT_INFO: MeasurementInfo[] = [
   { key: 'neck', label: 'Neck', how: 'Tape around the base of the neck where a collar would sit.', min: 300, max: 550, avatarUse: 'Sets neck radius.' },
   { key: 'shoulderWidth', label: 'Shoulder width', how: 'Across the back, from the tip of one shoulder bone to the other, following the curve.', min: 320, max: 560, avatarUse: 'Sets shoulder width and where the arms join.' },
   { key: 'armLength', label: 'Arm length', how: 'From the shoulder tip, over a slightly bent elbow, to the wrist bone.', min: 450, max: 800, avatarUse: 'Sets arm length to the wrist.' },
+  { key: 'head', label: 'Head', how: 'Tape round the head across the forehead, just above the ears, where a cap sits.', min: 460, max: 660, avatarUse: 'Not used by the avatar (its head is a fixed proportion of height); sizes the fila cap.' },
 ];
 
 export const DEFAULT_MEASUREMENTS: Measurements = {
@@ -43,6 +46,7 @@ export const DEFAULT_MEASUREMENTS: Measurements = {
   neck: 400,
   shoulderWidth: 460,
   armLength: 620,
+  head: 570,
 };
 
 export const toDisplay = (mm: number, unit: Unit) => (unit === 'cm' ? mm / 10 : mm / 25.4);

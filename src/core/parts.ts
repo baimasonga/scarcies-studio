@@ -13,8 +13,10 @@
 // freehand drafting, darts, trims and seam checks work on it unchanged. A
 // skirt joined at the waist adds skirtFront and skirtBack, drafted in the
 // same frame as the bodice (y from the high point of shoulder), so they hang
-// below it on the avatar. The applied yoke and pockets are sewn flat onto the
-// front: they are cut and printed but not draped.
+// below it on the avatar; a peplum (peplumFront, peplumBack) and a hem ruffle
+// (ruffleFront, ruffleBack) are drafted the same way. The applied yoke and
+// pockets are sewn flat onto the front: they are cut and printed but not
+// draped. Headwear (gele, fila) is cut and printed, not draped.
 //
 // All values in millimetres, y down, y = 0 at the high point of shoulder,
 // x = 0 at centre front or back.
@@ -39,6 +41,9 @@ export const SKIRTS = ['None', 'Straight or A-line skirt', 'Gathered skirt', 'Me
 export const YOKES = ['None', 'Applied front yoke'];
 export const PANELS = ['None', 'Neck embroidery panel', 'Front bib panel', 'Hem band'];
 export const POCKETS = ['None', 'Chest pocket', 'Two hip pockets', 'Chest and hip pockets'];
+export const PEPLUMS = ['None', 'Flared peplum', 'Gathered peplum'];
+export const RUFFLES = ['None', 'Hem ruffle', 'Sleeve ruffles', 'Hem and sleeve ruffles'];
+export const HEADWEAR = ['None', 'Gele (head tie)', 'Fila: round cap (kufi)', 'Fila: gobi (tall, folded)'];
 
 export type PartsParams = {
   body: number;
@@ -51,6 +56,9 @@ export type PartsParams = {
   yoke: number;
   panel: number;
   pockets: number;
+  peplum: number;
+  ruffle: number;
+  headwear: number;
   /** top, HPS to hem at the side seam, finished (not used when a skirt is joined at the waist) */
   length: number;
   chestEase: number;
@@ -96,6 +104,23 @@ export type PartsParams = {
   yokeDepth: number;
   pocketWidth: number;
   pocketDepth: number;
+  /** peplum, waist to hem */
+  peplumLength: number;
+  /** extra width at the peplum hem, each side (a flared peplum is cut as part of a ring) */
+  peplumFlare: number;
+  /** extra width at the top of a gathered peplum, all round */
+  peplumGather: number;
+  /** hem ruffle depth */
+  ruffleDepth: number;
+  sleeveRuffleDepth: number;
+  /** ruffle fullness: how much longer the ruffle is than the edge it is gathered onto, % */
+  ruffleFullness: number;
+  /** fila: band height (round cap) or finished height (gobi) */
+  filaHeight: number;
+  /** fila: ease over the head measurement */
+  filaEase: number;
+  geleLength: number;
+  geleWidth: number;
   seamAllowance: number;
   hemAllowance: number;
   neckAllowance: number;
@@ -145,6 +170,19 @@ export const DEFAULT_PARTS: PartsParams = {
   yokeDepth: 200,
   pocketWidth: 150,
   pocketDepth: 170,
+  peplum: 0,
+  ruffle: 0,
+  headwear: 0,
+  peplumLength: 200,
+  peplumFlare: 160,
+  peplumGather: 300,
+  ruffleDepth: 150,
+  sleeveRuffleDepth: 80,
+  ruffleFullness: 80,
+  filaHeight: 100,
+  filaEase: 15,
+  geleLength: 1900,
+  geleWidth: 460,
   seamAllowance: 15,
   hemAllowance: 25,
   neckAllowance: 10,
@@ -163,6 +201,9 @@ export const PARTS_PARAM_INFO: ParamInfo[] = [
   style('yoke', 'Yoke', YOKES),
   style('panel', 'Embroidery panel', PANELS),
   style('pockets', 'Pockets', POCKETS),
+  style('peplum', 'Peplum', PEPLUMS),
+  style('ruffle', 'Ruffles', RUFFLES),
+  style('headwear', 'Headwear', HEADWEAR),
   { key: 'length', label: 'Top length (HPS to hem at the side)', min: 380, max: 1700, step: 5, group: 'design', note: 'Not used when a skirt is sewn on at the waist' },
   { key: 'hemCurveFront', label: 'Hem drop at centre front', min: 0, max: 300, step: 5, group: 'design', note: '0 for a straight hem; more for a curved (shirt-tail) hem' },
   { key: 'hemCurveBack', label: 'Hem drop at centre back', min: 0, max: 400, step: 5, group: 'design', note: 'More than the front for a high-low hem' },
@@ -192,6 +233,16 @@ export const PARTS_PARAM_INFO: ParamInfo[] = [
   { key: 'yokeDepth', label: 'Yoke depth (below HPS)', min: 100, max: 400, step: 5, group: 'design' },
   { key: 'pocketWidth', label: 'Pocket width', min: 80, max: 300, step: 5, group: 'design' },
   { key: 'pocketDepth', label: 'Pocket depth', min: 80, max: 320, step: 5, group: 'design' },
+  { key: 'peplumLength', label: 'Peplum length (waist to hem)', min: 80, max: 450, step: 5, group: 'design' },
+  { key: 'peplumFlare', label: 'Peplum flare (each side)', min: 0, max: 600, step: 5, group: 'design', note: 'A flared peplum is cut as part of a ring; at most a full circle' },
+  { key: 'peplumGather', label: 'Peplum gathers at the waist (all round)', min: 0, max: 1200, step: 10, group: 'design' },
+  { key: 'ruffleDepth', label: 'Hem ruffle depth', min: 40, max: 450, step: 5, group: 'design' },
+  { key: 'sleeveRuffleDepth', label: 'Sleeve ruffle depth', min: 30, max: 250, step: 5, group: 'design' },
+  { key: 'ruffleFullness', label: 'Ruffle fullness (% longer than the edge)', min: 20, max: 200, step: 5, group: 'design', note: '50 for a soft ruffle, 100 for a full one' },
+  { key: 'filaHeight', label: 'Cap height', min: 60, max: 350, step: 5, group: 'design', note: 'Round cap: the band. Gobi: the whole cap, before it is folded over' },
+  { key: 'filaEase', label: 'Cap ease (over the head round)', min: 0, max: 40, step: 1, group: 'ease' },
+  { key: 'geleLength', label: 'Gele length', min: 1200, max: 2700, step: 10, group: 'design' },
+  { key: 'geleWidth', label: 'Gele width', min: 300, max: 700, step: 5, group: 'design' },
   { key: 'chestEase', label: 'Chest ease (added to body chest)', min: 0, max: 1200, step: 5, group: 'ease', note: 'Very large for a boubou or grand boubou' },
   { key: 'waistEase', label: 'Waist ease (added to body waist)', min: 0, max: 400, step: 5, group: 'ease' },
   { key: 'hipEase', label: 'Hip ease (added to body hip)', min: 0, max: 400, step: 5, group: 'ease' },
@@ -217,6 +268,9 @@ export function partChoices(params: GarmentParams) {
     yoke: pick(p.yoke, YOKES.length),
     panel: pick(p.panel, PANELS.length),
     pockets: pick(p.pockets, POCKETS.length),
+    peplum: pick(p.peplum, PEPLUMS.length),
+    ruffle: pick(p.ruffle, RUFFLES.length),
+    headwear: pick(p.headwear, HEADWEAR.length),
   };
 }
 
@@ -287,6 +341,11 @@ export function draftParts(m: Measurements, params: GarmentParams): Pattern {
   const hasBody = c.body > 0;
   const drop = c.body === 1;
   const joined = c.skirt >= 1 && c.skirt <= 3;
+  // a peplum is sewn to a top that stops at the waist (a skirt sewn on takes its place)
+  const peplumOn = hasBody && c.peplum > 0 && !joined;
+  const atWaist = joined || peplumOn;
+  const hemRuffle = c.ruffle === 1 || c.ruffle === 3;
+  const sleeveRuffle = hasBody && c.sleeve > 0 && c.cuff === 0 && (c.ruffle === 2 || c.ruffle === 3);
   const s = p.shoulderSlope;
   const chestQ = (m.chest + p.chestEase) / 4;
   const AH = p.armholeDepth > 0 ? p.armholeDepth : autoPartsArmhole(m, p);
@@ -298,17 +357,18 @@ export function draftParts(m: Measurements, params: GarmentParams): Pattern {
   const yH = Math.max(yW + 60, D.hip);
   const ww = drop ? cw : (m.waist + p.waistEase) / 4;
   const hipQ = (m.hip + p.hipEase) / 4;
-  const yE = joined ? yW : Math.max(p.length, yU + 80);
+  const yE = atWaist ? yW : Math.max(p.length, yU + 80);
   const fd = p.frontNeckDepth;
   const frontMarks: PieceMark[] = [];
   let lowerMarks: PieceMark[] | null = null; // hip pockets and hem band on the skirt, when there is one
+  let peplumHem: { y: number; half: number; band: Vec2[] } | null = null;
 
   // ---------- body (front and back) ----------
   let front: PatternPiece | undefined;
   let back: PatternPiece | undefined;
   let hemHalf = 0;
   if (hasBody) {
-    const flare = joined ? 0 : p.hemFlare;
+    const flare = atWaist ? 0 : p.hemFlare;
     let side: Vec2[];
     if (drop) side = [v(cw, yU), v(cw + flare, yE)];
     else {
@@ -319,7 +379,7 @@ export function draftParts(m: Measurements, params: GarmentParams): Pattern {
       knots.push(v(hemW + flare, yE));
       side = smoothThrough(knots);
     }
-    const slit = joined ? 0 : Math.min(Math.max(p.sideSlit, 0), yE - yU - 60);
+    const slit = atWaist || hemRuffle ? 0 : Math.min(Math.max(p.sideSlit, 0), yE - yU - 60);
     const [sideR, slitR] = slit > 5 ? splitAtY(side, yE - slit) : [side, null];
     const HR = side[side.length - 1];
     hemHalf = HR.x;
@@ -346,7 +406,7 @@ export function draftParts(m: Measurements, params: GarmentParams): Pattern {
         { id: 'armholeR', kind: armKind, points: armR, allowance: SA },
         { id: 'sideR', kind: 'seam', points: sideR, allowance: SA },
         ...(slitR ? [{ id: 'slitR', kind: 'open' as const, points: slitR, allowance: SA }] : []),
-        joined ? { id: 'waist', kind: 'seam', points: [v(ww, yW), v(-ww, yW)], allowance: SA } : { id: 'hem', kind: 'hem', points: hemPts, allowance: p.hemAllowance },
+        atWaist ? { id: 'waist', kind: 'seam', points: [v(ww, yW), v(-ww, yW)], allowance: SA } : { id: 'hem', kind: 'hem', points: hemPts, allowance: p.hemAllowance },
         ...(slitR ? [{ id: 'slitL', kind: 'open' as const, points: mirrorX(slitR), allowance: SA }] : []),
         { id: 'sideL', kind: 'seam', points: mirrorX(sideR), allowance: SA },
         { id: 'armholeL', kind: armKind, points: mirrorX(armR), allowance: SA },
@@ -368,7 +428,7 @@ export function draftParts(m: Measurements, params: GarmentParams): Pattern {
             : []),
           { edgeId: 'sideR', t: sideT, count: 1 },
           { edgeId: 'sideL', t: 1 - sideT, count: 1 },
-          ...(joined ? [{ edgeId: 'waist', t: 0.5, count: 1 as const }] : []),
+          ...(atWaist ? [{ edgeId: 'waist', t: 0.5, count: 1 as const }] : []),
         ],
         cutQuantity: 1,
         mirror: 'single',
@@ -385,8 +445,8 @@ export function draftParts(m: Measurements, params: GarmentParams): Pattern {
     Object.assign(dims, {
       length: yE,
       finishedChest: 4 * cw,
-      finishedWaist: joined || yE > yW ? 4 * ww : 0,
-      finishedHip: !joined && yE > yH ? 4 * (drop ? cw : hipQ) : 0,
+      finishedWaist: atWaist || yE > yW ? 4 * ww : 0,
+      finishedHip: !atWaist && yE > yH ? 4 * (drop ? cw : hipQ) : 0,
       panelWidth: 2 * cw,
       hemWidthPerPanel: 2 * hemHalf,
       armholeDepth: AH,
@@ -424,7 +484,7 @@ export function draftParts(m: Measurements, params: GarmentParams): Pattern {
             { id: 'capFront', kind: 'seam', points: [v(-T, 0), v(0, 0)], allowance: SA },
             { id: 'capBack', kind: 'seam', points: [v(0, 0), v(T, 0)], allowance: SA },
             { id: 'underarmBack', kind: 'seam', points: [v(T, 0), v(half, SL)], allowance: SA },
-            { id: 'cuff', kind: band ? 'seam' : 'hem', points: [v(half, SL), v(-half, SL)], allowance: band ? SA : p.hemAllowance },
+            { id: 'cuff', kind: band || sleeveRuffle ? 'seam' : 'hem', points: [v(half, SL), v(-half, SL)], allowance: band || sleeveRuffle ? SA : p.hemAllowance },
             { id: 'underarmFront', kind: 'seam', points: [v(-half, SL), v(-T, 0)], allowance: SA },
           ],
           grainline: [v(0, SL * 0.25), v(0, SL * 0.8)],
@@ -468,7 +528,7 @@ export function draftParts(m: Measurements, params: GarmentParams): Pattern {
             { id: 'capFront', kind: 'seam', points: capHalf(wF, -1), allowance: SA },
             { id: 'capBack', kind: 'seam', points: capHalf(wB, 1), allowance: SA },
             { id: 'underarmBack', kind: 'seam', points: [v(wB, CH), v(mid + half, SL)], allowance: SA },
-            { id: 'cuff', kind: band ? 'seam' : 'hem', points: [v(mid + half, SL), v(mid - half, SL)], allowance: band ? SA : p.hemAllowance },
+            { id: 'cuff', kind: band || sleeveRuffle ? 'seam' : 'hem', points: [v(mid + half, SL), v(mid - half, SL)], allowance: band || sleeveRuffle ? SA : p.hemAllowance },
             { id: 'underarmFront', kind: 'seam', points: [v(mid - half, SL), v(-wF, CH)], allowance: SA },
           ],
           grainline: [v(0, CH + 10), v(0, SL * 0.85)],
@@ -522,6 +582,34 @@ export function draftParts(m: Measurements, params: GarmentParams): Pattern {
         add('cuffCloseL', 'Left cuff buttoned', ['cuff#L', 'endR', false], ['cuff#L', 'endL', true]);
         dims.cuffBand = C;
         dims.cuffDepth = CD;
+      }
+      if (sleeveRuffle) {
+        const Lc = 2 * half;
+        const RW = Lc * (1 + p.ruffleFullness / 100);
+        const RD = p.sleeveRuffleDepth;
+        const ruffle: PatternPiece = {
+          id: 'sleeveRuffle',
+          name: 'Sleeve ruffle',
+          edges: [
+            { id: 'top', kind: 'seam', points: [v(-RW / 2, 0), v(RW / 2, 0)], allowance: SA },
+            { id: 'endR', kind: 'seam', points: [v(RW / 2, 0), v(RW / 2, RD)], allowance: SA },
+            { id: 'bottom', kind: 'hem', points: [v(RW / 2, RD), v(-RW / 2, RD)], allowance: Math.min(p.hemAllowance, 10) },
+            { id: 'endL', kind: 'seam', points: [v(-RW / 2, RD), v(-RW / 2, 0)], allowance: SA },
+          ],
+          grainline: [v(-RW * 0.3, RD * 0.2), v(-RW * 0.3, RD * 0.8)],
+          notches: [{ edgeId: 'top', t: 0.5, count: 1 }],
+          cutQuantity: 1,
+          mirror: 'single',
+          labelAt: v(0, RD * 0.5),
+          marks: [{ kind: 'slash', pts: [v(-RW / 2 + 10, 12), v(RW / 2 - 10, 12)], label: 'Gathering stitches' }],
+        };
+        pieces.push({ ...ruffle, id: 'sleeveRuffle#R', name: 'Sleeve ruffle (right)' }, { ...ruffle, id: 'sleeveRuffle#L', name: 'Sleeve ruffle (left)' });
+        add('sleeveRuffleR', 'Right sleeve ruffle', ['sleeve#R', 'cuff', false], ['sleeveRuffle#R', 'top', true], RW - Lc);
+        add('sleeveRuffleL', 'Left sleeve ruffle', ['sleeve#L', 'cuff', false], ['sleeveRuffle#L', 'top', true], RW - Lc);
+        add('sleeveRuffleCloseR', 'Right sleeve ruffle closed', ['sleeveRuffle#R', 'endR', false], ['sleeveRuffle#R', 'endL', true]);
+        add('sleeveRuffleCloseL', 'Left sleeve ruffle closed', ['sleeveRuffle#L', 'endR', false], ['sleeveRuffle#L', 'endL', true]);
+        dims.sleeveRuffle = RW;
+        dims.sleeveRuffleDepth = RD;
       }
     } else {
       dims.sleevePieceLength = 0;
@@ -672,7 +760,7 @@ export function draftParts(m: Measurements, params: GarmentParams): Pattern {
       knots = [v(tw, yS), v(hipX, yH), v(hipX - 20, yK), v(hipX + p.skirtFlare, yHem)];
     } else knots = yH < yHem - 40 ? [v(tw, yS), v(hipX, yH), v(hipX + p.skirtFlare, yHem)] : [v(tw, yS), v(tw + p.skirtFlare, yHem)];
     const side = knots.length > 2 ? smoothThrough(knots) : knots;
-    const slit = c.skirt === 1 ? Math.min(Math.max(p.skirtSlit, 0), p.skirtLength - (yH - yS) - 60) : 0;
+    const slit = c.skirt === 1 && !hemRuffle ? Math.min(Math.max(p.skirtSlit, 0), p.skirtLength - (yH - yS) - 60) : 0;
     const [sideR, slitR] = slit > 5 ? splitAtY(side, yHem - slit) : [side, null];
     const HR = side[side.length - 1];
     skirtHem = HR.x;
@@ -725,6 +813,70 @@ export function draftParts(m: Measurements, params: GarmentParams): Pattern {
     if (!hasBody) Object.assign(dims, { length: yHem, panelWidth: 2 * tw, armholeDepth: 0, sleevePieceLength: 0, cuff: 0, hemWidthPerPanel: 2 * HR.x });
   }
 
+  // ---------- peplum: a short skirt sewn on at the waist of a top ----------
+  if (peplumOn) {
+    const gathered = c.peplum === 2;
+    const PL = p.peplumLength;
+    const tw = ww + (gathered ? p.peplumGather / 4 : 0);
+    const yS = yW;
+    let waistPts: Vec2[];
+    let sideR: Vec2[];
+    let hemPts: Vec2[];
+    // the hem embroidery band: 40 to 120 mm above the hem (less on a short peplum)
+    const b0 = Math.min(40, PL * 0.2), b1 = Math.min(120, PL * 0.6);
+    let band: Vec2[];
+    // a flared peplum is cut as part of a ring, so it flares without gathers:
+    // the waist is an arc as long as the bodice waist, the hem a longer arc
+    const theta = gathered ? 0 : Math.min(p.peplumFlare / PL, Math.PI / 2);
+    if (theta > 0.01) {
+      const r1 = tw / theta;
+      const r2 = r1 + PL;
+      const apexY = yS - r1;
+      const arc = (r: number, from: number, to: number, n = 24) => Array.from({ length: n + 1 }, (_, i) => {
+        const a = from + ((to - from) * i) / n;
+        return v(r * Math.sin(a), apexY + r * Math.cos(a));
+      });
+      waistPts = arc(r1, -theta, theta);
+      sideR = [v(r1 * Math.sin(theta), apexY + r1 * Math.cos(theta)), v(r2 * Math.sin(theta), apexY + r2 * Math.cos(theta))];
+      hemPts = arc(r2, theta, -theta, 36);
+      const inner = arc(r2 - b1, -theta * 0.95, theta * 0.95, 24);
+      const outer = arc(r2 - b0, theta * 0.95, -theta * 0.95, 24);
+      band = [...inner, ...outer, inner[0]];
+    } else {
+      const hw = tw + (gathered ? p.peplumFlare : 0);
+      waistPts = [v(-tw, yS), v(tw, yS)];
+      sideR = [v(tw, yS), v(hw, yS + PL)];
+      hemPts = [v(hw, yS + PL), v(-hw, yS + PL)];
+      band = rect(-(hw - 25), yS + PL - b1, hw - 25, yS + PL - b0);
+    }
+    const peplumPiece = (id: 'peplumFront' | 'peplumBack'): PatternPiece => ({
+      id,
+      name: id === 'peplumFront' ? 'Peplum front' : 'Peplum back',
+      edges: [
+        { id: 'waist', kind: 'seam', points: waistPts, allowance: SA },
+        { id: 'sideR', kind: 'seam', points: sideR, allowance: SA },
+        { id: 'hem', kind: 'hem', points: hemPts, allowance: p.hemAllowance },
+        { id: 'sideL', kind: 'seam', points: mirrorX(sideR), allowance: SA },
+      ],
+      grainline: [v(0, yS + PL * 0.15), v(0, yS + PL * 0.85)],
+      notches: [{ edgeId: 'waist', t: 0.5, count: id === 'peplumFront' ? 1 : 2 }],
+      cutQuantity: 1,
+      mirror: 'single',
+      labelAt: v(-tw * 0.4, yS + PL * 0.5),
+      ...(gathered ? { marks: [{ kind: 'slash' as const, pts: [v(-tw + 10, yS + 12), v(tw - 10, yS + 12)], label: 'Gathering stitches' }] } : {}),
+    });
+    pieces.push(peplumPiece('peplumFront'), peplumPiece('peplumBack'));
+    add('peplumSideR', 'Right peplum side seam', ['peplumFront', 'sideR', false], ['peplumBack', 'sideR', false]);
+    add('peplumSideL', 'Left peplum side seam', ['peplumFront', 'sideL', false], ['peplumBack', 'sideL', false]);
+    const gathers = gathered ? p.peplumGather / 2 : 0;
+    add('waistF', 'Front waist seam', ['front', 'waist', false], ['peplumFront', 'waist', true], gathers);
+    add('waistB', 'Back waist seam', ['back', 'waist', false], ['peplumBack', 'waist', true], gathers);
+    if (c.body === 2) (back!.marks ??= []).push({ kind: 'slash', pts: [v(0, p.backNeckDepth + 40), v(0, yW)], label: 'Invisible zip (centre back)' });
+    const hemHalfW = hemPts[0].x;
+    Object.assign(dims, { peplumLength: PL, peplumHemWidth: 2 * polylineLength(hemPts), totalLength: yS + PL, waistDepth: yW, finishedWaist: 4 * ww });
+    peplumHem = { y: Math.max(...hemPts.map((q) => q.y)), half: hemHalfW, band };
+  }
+
   // ---------- hip pockets and hem band, on the skirt when there is one ----------
   const lowY = joined ? yW + p.skirtLength : yE;
   const lowHalf = joined ? skirtHem : hemHalf;
@@ -736,7 +888,10 @@ export function draftParts(m: Measurements, params: GarmentParams): Pattern {
     target.push({ kind: 'placement', pts: rect(xc - W / 2, y0, xc + W / 2, y0 + p.pocketDepth), label: 'Hip pocket' }, { kind: 'placement', pts: rect(-xc - W / 2, y0, -xc + W / 2, y0 + p.pocketDepth), label: 'Hip pocket' });
     pieces.push(patchPiece('hipPocket', 'Hip pocket', W, p.pocketDepth, 2, SA, p.hemAllowance));
   }
-  if (c.panel === 3 && (hasBody || joined)) {
+  if (c.panel === 3 && peplumHem) {
+    const mark: PieceMark = { kind: 'placement', pts: peplumHem.band, label: 'Hem embroidery band' };
+    for (const pc of pieces) if (pc.id === 'peplumFront' || pc.id === 'peplumBack') (pc.marks ??= []).push(mark);
+  } else if (c.panel === 3 && (hasBody || joined)) {
     const mark: PieceMark = { kind: 'placement', pts: rect(-(lowHalf - 25), lowY - 120, lowHalf - 25, lowY - 40), label: 'Hem embroidery band' };
     if (joined) for (const pc of pieces) if (pc.id === 'skirtFront' || pc.id === 'skirtBack') (pc.marks ??= []).push(mark);
     if (!joined) {
@@ -745,6 +900,46 @@ export function draftParts(m: Measurements, params: GarmentParams): Pattern {
     }
   }
   if (front && frontMarks.length) front.marks = [...(front.marks ?? []), ...frontMarks];
+
+  // ---------- ruffles: a gathered strip sewn to the lowest hem, or to the sleeve ends ----------
+  const fullness = 1 + p.ruffleFullness / 100;
+  if (hemRuffle) {
+    const pair: [string, string] | null = joined ? ['skirtFront', 'skirtBack'] : peplumOn ? ['peplumFront', 'peplumBack'] : hasBody ? ['front', 'back'] : null;
+    if (pair) {
+      const RD = p.ruffleDepth;
+      pair.forEach((pid, k) => {
+        const pc = pieces.find((x) => x.id === pid)!;
+        const hem = pc.edges.find((e) => e.id === 'hem')!;
+        hem.kind = 'seam';
+        hem.allowance = SA;
+        const Lh = polylineLength(hem.points);
+        const W = (Lh * fullness) / 2;
+        const y0 = hem.points[0].y;
+        const rid = k === 0 ? 'ruffleFront' : 'ruffleBack';
+        pieces.push({
+          id: rid,
+          name: k === 0 ? 'Hem ruffle front' : 'Hem ruffle back',
+          edges: [
+            { id: 'top', kind: 'seam', points: [v(-W, y0), v(W, y0)], allowance: SA },
+            { id: 'sideR', kind: 'seam', points: [v(W, y0), v(W, y0 + RD)], allowance: SA },
+            { id: 'hem', kind: 'hem', points: [v(W, y0 + RD), v(-W, y0 + RD)], allowance: Math.min(p.hemAllowance, 10) },
+            { id: 'sideL', kind: 'seam', points: [v(-W, y0 + RD), v(-W, y0)], allowance: SA },
+          ],
+          grainline: [v(-W * 0.5, y0 + RD * 0.2), v(-W * 0.5, y0 + RD * 0.8)],
+          notches: [{ edgeId: 'top', t: 0.5, count: k === 0 ? 1 : 2 }],
+          cutQuantity: 1,
+          mirror: 'single',
+          labelAt: v(0, y0 + RD * 0.5),
+          marks: [{ kind: 'slash', pts: [v(-W + 10, y0 + 12), v(W - 10, y0 + 12)], label: 'Gathering stitches' }],
+        });
+        add(k === 0 ? 'ruffleF' : 'ruffleB', k === 0 ? 'Front hem ruffle' : 'Back hem ruffle', [pid, 'hem', false], [rid, 'top', true], 2 * W - Lh);
+      });
+      add('ruffleSideR', 'Right ruffle side seam', ['ruffleFront', 'sideR', false], ['ruffleBack', 'sideR', false]);
+      add('ruffleSideL', 'Left ruffle side seam', ['ruffleFront', 'sideL', false], ['ruffleBack', 'sideL', false]);
+      dims.ruffleDepth = RD;
+      dims.totalLength = (dims.totalLength || dims.length || 0) + RD;
+    }
+  }
 
   // ---------- wrapper ----------
   if (c.skirt === 4) {
@@ -771,7 +966,102 @@ export function draftParts(m: Measurements, params: GarmentParams): Pattern {
     if (!hasBody) Object.assign(dims, { length: WL, panelWidth: 0, armholeDepth: 0, sleevePieceLength: 0, cuff: 0, hemWidthPerPanel: 0 });
   }
 
-  if (!pieces.length) Object.assign(dims, { length: 0, panelWidth: 0, armholeDepth: 0, sleevePieceLength: 0, cuff: 0, hemWidthPerPanel: 0 });
+  // ---------- headwear: cut and printed, tied or worn on the head, not draped ----------
+  if (c.headwear === 1) {
+    const GL = p.geleLength, GW = p.geleWidth;
+    pieces.push({
+      id: 'gele',
+      name: 'Gele (head tie)',
+      edges: [
+        { id: 'top', kind: 'hem', points: [v(-GL / 2, 0), v(GL / 2, 0)], allowance: 10 },
+        { id: 'endR', kind: 'hem', points: [v(GL / 2, 0), v(GL / 2, GW)], allowance: 10 },
+        { id: 'bottom', kind: 'hem', points: [v(GL / 2, GW), v(-GL / 2, GW)], allowance: 10 },
+        { id: 'endL', kind: 'hem', points: [v(-GL / 2, GW), v(-GL / 2, 0)], allowance: 10 },
+      ],
+      grainline: [v(-GL * 0.3, GW / 2), v(GL * 0.3, GW / 2)],
+      notches: [{ edgeId: 'top', t: 0.5, count: 1 }, { edgeId: 'bottom', t: 0.5, count: 1 }],
+      cutQuantity: 1,
+      mirror: 'single',
+      labelAt: v(-GL * 0.2, GW * 0.45),
+      flatOnly: true,
+      marks: [{ kind: 'slash', pts: [v(0, 0), v(0, GW)], label: 'Centre: on the forehead, then tied at the back' }],
+    });
+    Object.assign(dims, { geleLength: GL, geleWidth: GW });
+  } else if (c.headwear === 2) {
+    // a round cap: a band sewn into a ring, closed by a round crown
+    const C = m.head + p.filaEase;
+    const H = p.filaHeight;
+    const rc = C / (2 * Math.PI);
+    const half = (from: number) => Array.from({ length: 25 }, (_, i) => {
+      const a = from + (Math.PI * i) / 24;
+      return v(rc * Math.cos(a), rc * Math.sin(a));
+    });
+    pieces.push(
+      {
+        id: 'filaBand',
+        name: 'Fila band',
+        edges: [
+          { id: 'topL', kind: 'seam', points: [v(-C / 2, 0), v(0, 0)], allowance: SA },
+          { id: 'topR', kind: 'seam', points: [v(0, 0), v(C / 2, 0)], allowance: SA },
+          { id: 'endR', kind: 'seam', points: [v(C / 2, 0), v(C / 2, H)], allowance: SA },
+          { id: 'bottom', kind: 'hem', points: [v(C / 2, H), v(-C / 2, H)], allowance: p.hemAllowance },
+          { id: 'endL', kind: 'seam', points: [v(-C / 2, H), v(-C / 2, 0)], allowance: SA },
+        ],
+        grainline: [v(-C * 0.3, H * 0.5), v(C * 0.3, H * 0.5)],
+        notches: [{ edgeId: 'topR', t: 0, count: 1 }],
+        cutQuantity: 2,
+        mirror: 'single',
+        labelAt: v(-C * 0.2, H * 0.45),
+        flatOnly: true,
+        marks: [{ kind: 'placement', pts: [v(-C / 2, H * 0.5), v(C / 2, H * 0.5)], label: 'Cut one in cloth, one in lining; interface the cloth' }],
+      },
+      {
+        id: 'filaCrown',
+        name: 'Fila crown',
+        edges: [
+          { id: 'halfL', kind: 'seam', points: half(Math.PI), allowance: SA },
+          { id: 'halfR', kind: 'seam', points: half(0), allowance: SA },
+        ],
+        grainline: [v(0, -rc * 0.6), v(0, rc * 0.6)],
+        notches: [{ edgeId: 'halfL', t: 0, count: 1 }, { edgeId: 'halfR', t: 0, count: 1 }],
+        cutQuantity: 2,
+        mirror: 'single',
+        labelAt: v(0, 0),
+        flatOnly: true,
+      },
+    );
+    add('filaCrownL', 'Crown to band (left)', ['filaBand', 'topL', false], ['filaCrown', 'halfL', false]);
+    add('filaCrownR', 'Crown to band (right)', ['filaBand', 'topR', false], ['filaCrown', 'halfR', false]);
+    add('filaBack', 'Band closed at the back', ['filaBand', 'endR', false], ['filaBand', 'endL', true]);
+    Object.assign(dims, { headRound: C, filaHeight: H, filaCrownDiameter: 2 * rc });
+  } else if (c.headwear === 3) {
+    // a gobi: a tall tube closed flat across the top, worn folded over to one side
+    const C = m.head + p.filaEase;
+    const H = p.filaHeight;
+    const gobi = (id: 'gobiFront' | 'gobiBack'): PatternPiece => ({
+      id,
+      name: id === 'gobiFront' ? 'Gobi front' : 'Gobi back',
+      edges: [
+        { id: 'top', kind: 'seam', points: [v(-C / 4, 0), v(C / 4, 0)], allowance: SA },
+        { id: 'sideR', kind: 'seam', points: [v(C / 4, 0), v(C / 4, H)], allowance: SA },
+        { id: 'bottom', kind: 'hem', points: [v(C / 4, H), v(-C / 4, H)], allowance: p.hemAllowance },
+        { id: 'sideL', kind: 'seam', points: [v(-C / 4, H), v(-C / 4, 0)], allowance: SA },
+      ],
+      grainline: [v(0, H * 0.2), v(0, H * 0.8)],
+      notches: [],
+      cutQuantity: 1,
+      mirror: 'single',
+      labelAt: v(0, H * 0.45),
+      flatOnly: true,
+    });
+    pieces.push(gobi('gobiFront'), gobi('gobiBack'));
+    add('gobiTop', 'Gobi top', ['gobiFront', 'top', false], ['gobiBack', 'top', false]);
+    add('gobiSideR', 'Gobi right side', ['gobiFront', 'sideR', false], ['gobiBack', 'sideR', false]);
+    add('gobiSideL', 'Gobi left side', ['gobiFront', 'sideL', false], ['gobiBack', 'sideL', false]);
+    Object.assign(dims, { headRound: C, filaHeight: H });
+  }
+
+  if (!hasBody && !joined && c.skirt !== 4) Object.assign(dims, { length: 0, panelWidth: 0, armholeDepth: 0, sleevePieceLength: 0, cuff: 0, hemWidthPerPanel: 0 });
 
   return {
     garment: 'parts',
@@ -817,6 +1107,16 @@ function partsHandles(pattern: Pattern, p: GarmentParams): Handle[] {
       { id: 'sleeve:cuff', pieceId: 'sleeve#R', at: v(D.cuff / 2, D.sleevePieceLength), axis: 'x', param: 'cuffWidth', factor: 2, label: 'Sleeve hem: drag out for a wider (bell) sleeve' },
     );
   }
+  for (const id of ['peplumFront', 'peplumBack']) {
+    const pc = piece(id);
+    const hem = pc?.edges.find((e) => e.id === 'hem');
+    if (!pc || !hem) continue;
+    const mid = hem.points[Math.floor(hem.points.length / 2)];
+    out.push(
+      { id: `${id}:hem`, pieceId: id, at: mid, axis: 'y', param: 'peplumLength', factor: 1, label: 'Peplum hem: drag down to lengthen' },
+      { id: `${id}:flare`, pieceId: id, at: hem.points[0], axis: 'x', param: 'peplumFlare', factor: 1, label: 'Peplum hem corner: drag out to flare' },
+    );
+  }
   for (const id of ['skirtFront', 'skirtBack']) {
     const pc = piece(id);
     const hem = pc?.edges.find((e) => e.id === 'hem');
@@ -841,6 +1141,7 @@ function partsWarp(pieceId: string, at: Vec2, pattern: Pattern, p: GarmentParams
   if (base === 'sleeve') return { param: 'cuffWidth', factor: 2, name: 'sleeve width at the hem' };
   if (base === 'wrapper') return { param: 'wrapperWidth', factor: 2, name: 'wrapper width' };
   if (base === 'skirtFront' || base === 'skirtBack') return { param: 'skirtFlare', factor: 1, name: 'skirt flare' };
+  if (base === 'peplumFront' || base === 'peplumBack') return { param: 'peplumFlare', factor: 1, name: 'peplum flare' };
   if (base !== 'front' && base !== 'back') return null;
   const q = { ...DEFAULT_PARTS, ...p };
   const underarm = q.shoulderSlope + D.armholeDepth;
@@ -869,6 +1170,12 @@ export function partsParamShown(key: string, params: GarmentParams): boolean {
     wrapperWidth: c.skirt === 4, wrapperLength: c.skirt === 4,
     yokeDepth: body && c.yoke === 1,
     pocketWidth: body && c.pockets > 0, pocketDepth: body && c.pockets > 0,
+    peplumLength: body && !joined && c.peplum > 0, peplumFlare: body && !joined && c.peplum > 0, peplumGather: body && !joined && c.peplum === 2,
+    ruffleDepth: (c.ruffle === 1 || c.ruffle === 3) && (body || joined),
+    sleeveRuffleDepth: sleeve && c.cuff === 0 && (c.ruffle === 2 || c.ruffle === 3),
+    ruffleFullness: c.ruffle > 0,
+    filaHeight: c.headwear >= 2, filaEase: c.headwear >= 2,
+    geleLength: c.headwear === 1, geleWidth: c.headwear === 1,
   };
   return show[key] ?? true;
 }
@@ -900,6 +1207,11 @@ export const PARTS: GarmentDef = {
     skirtGather: 'Skirt gathers',
     wrapperWidth: 'Wrapper width',
     wrapperLength: 'Wrapper length',
+    peplumLength: 'Peplum length',
+    peplumFlare: 'Peplum flare',
+    ruffleDepth: 'Ruffle depth',
+    filaHeight: 'Cap height',
+    geleLength: 'Gele length',
   },
   draft: draftParts,
   handles: partsHandles,

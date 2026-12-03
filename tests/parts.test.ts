@@ -14,11 +14,16 @@ import { ClothSolver, initialPlacement, presetById } from '../src/sim/solver';
 
 const m = DEFAULT_MEASUREMENTS;
 const styles = PARTS_PARAM_INFO.filter((x) => x.group === 'style');
+// peplum, ruffles and headwear are walked against the parts they touch (every combination of all of them passes too, but takes minutes)
+const LATER = ['peplum', 'ruffle', 'headwear'];
+const firstStyles = styles.filter((x) => !LATER.includes(x.key));
+const laterStyles = styles.filter((x) => ['body', 'sleeve', 'cuff', 'skirt', 'panel', 'pockets', ...LATER].includes(x.key));
 const ids = (p: ReturnType<typeof draftParts>) => p.pieces.map((x) => x.id);
 
 describe('garment from parts', () => {
   it('every combination of parts drafts with matching seams and no unpaired seam edge', () => {
     let n = 0;
+    let styles = firstStyles;
     const walk = (i: number, cur: Record<string, number>) => {
       if (i === styles.length) {
         const pat = draftParts(m, { ...DEFAULT_PARTS, ...cur });
@@ -32,6 +37,18 @@ describe('garment from parts', () => {
     };
     walk(0, {});
     expect(n).toBe(3 * 5 * 2 * 2 * 3 * 2 * 5 * 2 * 4 * 4);
+    n = 0;
+    styles = laterStyles;
+    walk(0, {});
+    expect(n).toBe(3 * 3 * 2 * 5 * 4 * 4 * 3 * 4 * 4);
+    // with slits and a curved hem the ruffle still closes the sides
+    styles = laterStyles.filter((x) => x.key !== 'panel' && x.key !== 'pockets');
+    const keep = { ...DEFAULT_PARTS, sideSlit: 200, hemCurveFront: 60, hemCurveBack: 120, skirtSlit: 250 };
+    const walkSlits = (i: number, cur: Record<string, number>) => {
+      if (i === styles.length) return void expect(diagnose(draftParts(m, { ...keep, ...cur })).problems, JSON.stringify(cur)).toEqual([]);
+      for (let k = 0; k < styles[i].choices!.length; k++) walkSlits(i + 1, { ...cur, [styles[i].key]: k });
+    };
+    walkSlits(0, {});
   });
 
   it('grades: a bigger client gets a bigger garment and the seams still match', () => {
@@ -106,6 +123,89 @@ describe('garment from parts', () => {
   });
 });
 
+describe('peplum, ruffles and headwear', () => {
+  const fitted = { ...DEFAULT_PARTS, body: 2, chestEase: 70, waistEase: 50, hipEase: 80 };
+
+  it('a flared peplum is cut as part of a ring: its waist is the bodice waist, its hem longer by the flare', () => {
+    const pat = draftParts(m, { ...fitted, peplum: 1, peplumLength: 200, peplumFlare: 160 });
+    expect(ids(pat)).toEqual(expect.arrayContaining(['front', 'back', 'peplumFront', 'peplumBack']));
+    expect(diagnose(pat).problems).toEqual([]);
+    const w = pat.seams.find((s) => s.id === 'waistF')!;
+    expect(edgeLength(edgeOf(pat, w.b))).toBeCloseTo(edgeLength(edgeOf(pat, w.a)), 0);
+    const hem = edgeOf(pat, { piece: 'peplumFront', edge: 'hem', reversed: false });
+    expect(edgeLength(hem) - edgeLength(edgeOf(pat, w.b))).toBeCloseTo(2 * 160, 0);
+    // the bodice stops at the waist; a fitted peplum top zips at the back
+    expect(pat.pieces.find((x) => x.id === 'front')!.edges.some((e) => e.id === 'waist')).toBe(true);
+    expect(pat.pieces.find((x) => x.id === 'back')!.marks?.some((k) => /zip/i.test(k.label ?? ''))).toBe(true);
+    // a full circle at most
+    const circle = draftParts(m, { ...fitted, peplum: 1, peplumLength: 100, peplumFlare: 600 });
+    expect(edgeLength(edgeOf(circle, { piece: 'peplumFront', edge: 'hem', reversed: false }))).toBeCloseTo(edgeLength(edgeOf(circle, { piece: 'peplumFront', edge: 'waist', reversed: false })) + 100 * Math.PI, 0);
+  });
+
+  it('a gathered peplum takes its gathers up in the waist seam; a sewn-on skirt replaces a peplum', () => {
+    const pat = draftParts(m, { ...fitted, peplum: 2, peplumGather: 300 });
+    expect(pat.seams.find((s) => s.id === 'waistF')!.ease).toBe(150);
+    expect(diagnose(pat).problems).toEqual([]);
+    expect(ids(draftParts(m, { ...fitted, peplum: 1, skirt: 1 }))).not.toContain('peplumFront');
+    expect(withPart({ ...fitted, skirt: 1 }, partById('pep-flared')!).skirt).toBe(0);
+    expect(withPart({ ...fitted, skirt: 4 }, partById('pep-flared')!).skirt).toBe(4);
+    expect(withPart({ ...fitted, peplum: 1 }, partById('sk-slit')!).peplum).toBe(0);
+  });
+
+  it('a hem ruffle is gathered onto the lowest hem, and sleeve ruffles onto the sleeve ends', () => {
+    const top = draftParts(m, { ...DEFAULT_PARTS, ruffle: 1, ruffleFullness: 80 });
+    const r = top.seams.find((s) => s.id === 'ruffleF')!;
+    expect(r.a.piece).toBe('front');
+    const hem = edgeLength(edgeOf(top, r.a));
+    expect(edgeLength(edgeOf(top, r.b))).toBeCloseTo(hem * 1.8, 3);
+    expect(r.ease).toBeCloseTo(hem * 0.8, 3);
+    expect(top.pieces.find((x) => x.id === 'front')!.edges.find((e) => e.id === 'hem')!.kind).toBe('seam');
+    expect(draftParts(m, { ...fitted, skirt: 3, ruffle: 1 }).seams.find((s) => s.id === 'ruffleF')!.a.piece).toBe('skirtFront');
+    expect(draftParts(m, { ...fitted, peplum: 1, ruffle: 1 }).seams.find((s) => s.id === 'ruffleF')!.a.piece).toBe('peplumFront');
+    const sl = draftParts(m, { ...DEFAULT_PARTS, ruffle: 2, ruffleFullness: 100 });
+    expect(ids(sl)).toEqual(expect.arrayContaining(['sleeveRuffle#R', 'sleeveRuffle#L']));
+    expect(sl.dimensions.sleeveRuffle).toBeCloseTo(2 * sl.dimensions.cuff, 3);
+    // a cuff band replaces sleeve ruffles
+    expect(ids(draftParts(m, { ...DEFAULT_PARTS, ruffle: 2, cuff: 1 }))).not.toContain('sleeveRuffle#R');
+    expect(withPart({ ...DEFAULT_PARTS, ruffle: 3 }, partById('cuff-band')!).ruffle).toBe(1);
+  });
+
+  it('the fila is drafted from the head measurement; the gele is a hemmed length; neither is draped', () => {
+    const head = { ...m, head: 580 };
+    const fila = draftParts(head, { ...DEFAULT_PARTS, headwear: 2, filaEase: 15 });
+    expect(diagnose(fila).problems).toEqual([]);
+    expect(fila.dimensions.headRound).toBe(595);
+    const crown = ['halfL', 'halfR'].reduce((a, e) => a + edgeLength(edgeOf(fila, { piece: 'filaCrown', edge: e, reversed: false })), 0);
+    expect(crown).toBeCloseTo(595, 0);
+    expect(diagnose(draftParts(head, { ...DEFAULT_PARTS, headwear: 3 })).problems).toEqual([]);
+    const gele = draftParts(m, { ...DEFAULT_PARTS, body: 0, headwear: 1, geleLength: 2000, geleWidth: 500 });
+    expect(ids(gele)).toEqual(['gele']);
+    expect(gele.dimensions.geleLength).toBe(2000);
+    for (const pat of [fila, gele]) for (const pc of pat.pieces) if (/fila|gele|gobi/.test(pc.id)) expect(pc.flatOnly, pc.id).toBe(true);
+    // a kaftan with its fila: the cap pieces and seams are left out of the 3D mesh
+    const kaftan = draftParts(head, outfitDesign(DEFAULT_PARTS, OUTFITS.find((o) => o.id === 'kaftan-placket')!));
+    expect(ids(kaftan)).toContain('filaCrown');
+    const mesh = buildClothMesh(kaftan, 30);
+    expect(mesh.pieces.map((x) => x.id)).not.toContain('filaCrown');
+    expect(mesh.pieces.map((x) => x.id)).toContain('front');
+  });
+
+  it('a kaba with peplum and a flounce gown drape: ruffles gathered on, seams closed, on the body', () => {
+    const body = buildBody(m);
+    for (const id of ['kaba-peplum', 'flounce-gown']) {
+      const pat = draftParts(m, outfitDesign(DEFAULT_PARTS, OUTFITS.find((o) => o.id === id)!));
+      const mesh = buildClothMesh(pat, 30);
+      const s = new ClothSolver(mesh, initialPlacement(pat, mesh, body), body, presetById('ankara'));
+      for (let f = 0; f < 300; f++) s.step();
+      const st = s.stats();
+      // the widest gaps are where a gathered edge meets two side seams (peplum or ruffle corners)
+      expect(st.maxSeamGap, id).toBeLessThan(10);
+      expect(st.maxPenetration, id).toBeLessThan(3);
+      expect(st.meanStretch, id).toBeLessThan(0.03);
+    }
+  }, 240000);
+});
+
 describe('parts library', () => {
   it('every part sets real parameters within their ranges, in a known category', () => {
     const info = new Map(PARTS_PARAM_INFO.map((x) => [x.key, x]));
@@ -129,7 +229,7 @@ describe('parts library', () => {
       expect(d.problems, o.name).toEqual([]);
     }
     const names = OUTFITS.map((o) => o.name).join(' ');
-    for (const n of ['Senator', 'Dashiki', 'Kaba', 'Iro and buba', 'boubou', 'Kaftan']) expect(names).toContain(n);
+    for (const n of ['Senator', 'Dashiki', 'Kaba', 'Iro and buba', 'boubou', 'Kaftan', 'peplum', 'Flounce']) expect(names).toContain(n);
   });
 
   it('snapping a part on changes only that part; the part in use is the closest match', () => {

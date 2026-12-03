@@ -41,10 +41,15 @@ export interface ClothMesh {
 
 export function buildClothMesh(drafted: Pattern, spacing = 30): ClothMesh {
   // darts: split the edge at each dart and sew its two legs together
-  const pattern = splitDarts(drafted);
+  const split = splitDarts(drafted);
+  // pieces sewn flat or worn off the body (a placket strip, a cap) are not draped, nor their seams
+  const flat = new Set(split.pieces.filter((x) => x.flatOnly).map((x) => x.id));
+  const draped = (sd: { piece: string }) => !flat.has(sd.piece);
+  const pattern = split;
   // 1. sample counts: paired edges share a count so vertices pair one-to-one
   const counts = new Map<string, number>();
   for (const s of pattern.seams) {
+    if (!draped(s.a) || !draped(s.b)) continue;
     const la = polylineLength(sidePoints(pattern, s.a));
     const lb = polylineLength(sidePoints(pattern, s.b));
     const n = Math.max(1, Math.ceil(Math.max(la, lb) / spacing));
@@ -151,6 +156,7 @@ export function buildClothMesh(drafted: Pattern, spacing = 30): ClothMesh {
   const seamOf: number[] = [];
   const seen = new Set<string>();
   pattern.seams.forEach((s, si) => {
+    if (!draped(s.a) || !draped(s.b)) return;
     const ia = edgeVerts[`${s.a.piece}.${s.a.edge}`];
     const ib = edgeVerts[`${s.b.piece}.${s.b.edge}`];
     const A = s.a.reversed ? [...ia].reverse() : ia;

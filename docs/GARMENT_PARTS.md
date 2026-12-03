@@ -7,10 +7,10 @@ in Scarcies Studio so a tailor can put a garment together quickly, or start on
 a blank canvas.
 
 The descriptions are general workshop knowledge of how these garments are
-usually cut; regional and family variations are many. Head ties (gele), caps
-(fila, kufi) and shawls (ipele, iborun) complete several outfits but are tied
-or blocked rather than drafted from body measurements, so they are noted, not
-drafted.
+usually cut; regional and family variations are many. Head ties (gele) and
+caps (fila, kufi, gobi) are drafted too: the gele as a hemmed length of stiff
+cloth, the caps from the client's head measurement. Shawls (ipele, iborun)
+are plain lengths of cloth and are only noted.
 
 ## The outfits
 
@@ -58,6 +58,9 @@ its seams sew together (a test checks every one of the 57,600 combinations).
 | **Yoke** | Applied front yoke | Cut to the neckline, shoulders and armholes down to the yoke line, stitched flat onto the front, often in a contrast cloth or embroidered first. |
 | **Embroidery panel** | Neck panel, front bib, hem band | Placement outlines on the pattern for embroidery from Library → Embroidery. |
 | **Pockets** | Chest, hip, both | Patch pockets with placement marks. |
+| **Peplum** | Flared, full circle, gathered | A short skirt sewn to a top that stops at the waist. Flared: cut as part of a ring (the waist an arc as long as the bodice waist, the hem an arc longer by the flare, at most a full circle), so it flares with no gathers. Gathered: a strip wider than the waist, the gathers taken up in the waist seam. A skirt sewn on at the waist takes the peplum's place; a wrapper can be worn under it. A fitted peplum top gets a centre-back zip mark. |
+| **Ruffles** | Hem ruffle, deep flounce, sleeve ruffles, both | A strip longer than the edge by the fullness (80% by default) gathered onto it; the difference is the seam's ease. A hem ruffle goes on the lowest hem: the skirt, else the peplum, else the top. Its side seams are sewn, so slits are closed. Sleeve ruffles replace the sleeve hem and are sewn into a ring; a cuff band replaces them. |
+| **Headwear** | Gele, large gele, fila round cap (kufi), gobi | Gele: a rectangle hemmed all round (1900 x 460 mm, or 2300 x 560 for a party gele), marked at the centre. Round cap: a band the head round plus ease long, closed at the back, and a round crown of the same round; cut in cloth and lining. Gobi: two rectangles half the head round wide sewn across the top and down the sides, worn folded over. Headwear is cut and printed, not draped. |
 
 ## Using it
 
@@ -77,11 +80,22 @@ its seams sew together (a test checks every one of the 57,600 combinations).
   Direct Select, Seam Pen, darts, alterations, fabric, embroidery, trims,
   workshop blocks, printing.
 
+The outfits now include their headwear: the kaftan, grand boubou and buba
+come with a fila or gobi, the iro and buba and party gowns with a gele. Two
+outfits were added: **Kaba with peplum** (fitted top, sweetheart neck, puff
+sleeves with ruffled ends, flared peplum, over a wrapper, with a gele) and
+**Flounce gown** (fitted bodice, square neck, mermaid skirt with a deep
+flounce, large gele).
+
+The **Head** measurement (round the head above the ears, 57 cm by default) was
+added to the client's measurements for the caps. Older projects open with the
+default.
+
 ## Not done yet
 
-- Peplum, ruffles and flounces (common on kaba tops), shawl collars, and
-  princess seams.
-- The fila cap and gele are not drafted.
+- Shawl collars, princess seams, the abeti aja (dog-ear) fila.
+- Where a gathered edge (peplum, ruffle) meets two side seams the drape leaves
+  a gap of up to about 9 mm at that corner (tests allow 10 mm).
 - The applied yoke, placket strips and pockets are not shown in the 3D drape
   (they are sewn flat onto the front).
 - As for the other blocks, no garment from parts has been sewn and fitted on

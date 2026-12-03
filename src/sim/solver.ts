@@ -52,6 +52,9 @@ export const FABRIC_PRESETS: FabricPhysics[] = [
 
 export const presetById = (id: string) => FABRIC_PRESETS.find((f) => f.id === id) ?? FABRIC_PRESETS[0];
 
+/** Pieces laid out on the curved sheet in front of (or behind) the body, in the bodice's frame. */
+const SHEET = new Set(['front', 'back', 'skirtFront', 'skirtBack', 'peplumFront', 'peplumBack', 'ruffleFront', 'ruffleBack']);
+
 /** Where each flat piece starts in 3D before sewing, from the avatar landmarks. */
 export function initialPlacement(pattern: Pattern, mesh: ClothMesh, body: BodyModel, layer = 0): Float32Array {
   const out = new Float32Array(mesh.vertexCount * 3);
@@ -121,9 +124,9 @@ export function initialPlacement(pattern: Pattern, mesh: ClothMesh, body: BodyMo
       const x = mesh.rest2D[2 * k];
       const y = mesh.rest2D[2 * k + 1];
       let X: number, Y: number, Z: number;
-      if (pr.id === 'front' || pr.id === 'back' || pr.id === 'skirtFront' || pr.id === 'skirtBack') {
-        // a skirt sewn on at the waist is drafted in the bodice's frame, so it hangs on below it
-        const s = pr.id === 'front' || pr.id === 'skirtFront' ? 1 : -1;
+      if (SHEET.has(pr.id)) {
+        // a skirt, peplum or hem ruffle sewn on below is drafted in the bodice's frame, so it hangs on below it
+        const s = pr.id.endsWith('ack') ? -1 : 1;
         X = unroll(x);
         Y = Y0 - y;
         Z = s * zAt(X);
@@ -138,6 +141,20 @@ export function initialPlacement(pattern: Pattern, mesh: ClothMesh, body: BodyMo
         X = R * Math.sin(th);
         Y = Y0 + collarH - y;
         Z = R * Math.cos(th) + 10;
+      } else if (pr.id.startsWith('sleeveRuffle#')) {
+        // a wide ring round the arm just beyond the sleeve end, gathered onto it as it is sewn
+        const right = pr.id.endsWith('#R');
+        const J = right ? L.armJointR : L.armJointL;
+        const d = right ? L.armDirR : L.armDirL;
+        const upv = [(right ? 1 : -1) * -d[1], Math.abs(d[0]), 0];
+        const t0 = (unroll(panelHalf) - Math.abs(J[0])) / Math.abs(d[0]);
+        const along = t0 + sleeveLen + 10 + y;
+        const round = pattern.dimensions.sleeveRuffle ?? 600;
+        const rho = round / (2 * Math.PI) + 15 * layer;
+        const phi = (2 * Math.PI * x) / round;
+        X = J[0] + d[0] * along + rho * Math.cos(phi) * upv[0];
+        Y = J[1] + d[1] * along + rho * Math.cos(phi) * upv[1];
+        Z = J[2] - rho * Math.sin(phi);
       } else if (pr.id.startsWith('cuff#')) {
         // a closed ring round the arm, just beyond the sleeve end
         const right = pr.id.endsWith('#R');
