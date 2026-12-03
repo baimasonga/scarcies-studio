@@ -861,6 +861,7 @@ try {
   const gl = await H(() => ({ tab: document.querySelector('[data-testid=learn-tab-glossary]')?.getAttribute('aria-selected'), text: document.querySelector('[data-term-entry=hem-allowance]')?.textContent ?? '', terms: document.querySelectorAll('.inspector .term').length }));
   check('Learn: tailoring words in field labels are underlined; clicking one opens its glossary entry', gl.tab === 'true' && /turned up|folded up/.test(gl.text) && gl.terms >= 8, gl);
   const tools = () => H(() => Array.from(document.querySelectorAll('.rail [data-testid^=tool-]')).map((b) => b.getAttribute('data-testid').slice(5)));
+  await page.click('[data-testid=tool-reshape]'); // the tool in use always stays on the rail
   const proTools = await tools();
   await page.click('[data-testid=mode-beginner]');
   const beginTools = await tools();

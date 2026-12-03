@@ -1943,7 +1943,7 @@ export function App() {
       run: () => (goStage(stage === 'print' ? 'design' : stage), setFocusMode((x) => !x)),
     },
     // Help
-    { id: 'help.learn', group: 'Help', label: 'Learn: guided lessons…', keys: 'Ctrl+Shift+L', global: true, keywords: 'student lesson tutorial course teach school', hint: 'Short lessons you do in the app; each step checks your work', run: () => (learnOpen && learnTab === 'lessons' ? setLearnOpen(false) : openLearn('lessons')) },
+    { id: 'help.learn', group: 'Help', label: 'Learn: guided lessons…', keys: 'Ctrl+Shift+L', global: true, keywords: 'student lesson tutorial course teach school', hint: 'Short lessons you do in the app; each step checks your work', run: () => (learnOpen ? setLearnOpen(false) : openLearn('lessons')) },
     { id: 'help.glossary', group: 'Help', label: 'Glossary of tailoring terms…', keywords: 'words meaning definition ease dart grain student', run: () => openLearn('glossary') },
     { id: 'help.practice', group: 'Help', label: 'Practice exercises and assignments…', keywords: 'student exercise homework class teacher marking', run: () => openLearn('practice') },
     { id: 'file.worksheet', group: 'File', label: 'Student worksheet PDF…', keywords: 'student class teacher marking hand in', hint: 'One page with your name, the checks, measurements, alterations and lessons done', run: saveWorksheet },
