@@ -11,7 +11,7 @@
 // (warp/weft) stiffness, real material calibration.
 
 import { ClothMesh } from './clothMesh';
-import { BodyModel, collide, stationAt } from './body';
+import { BodyModel, collide, ensureSdf, stationAt } from './body';
 import { Pattern, sewingLoop } from '../core/pattern';
 import { Vec2 } from '../core/geometry';
 import { SelfCollider } from './selfCollision';
@@ -315,6 +315,7 @@ export class ClothSolver {
     public body: BodyModel,
     public fabric: FabricPhysics,
   ) {
+    ensureSdf(body);
     this.n = mesh.vertexCount;
     this.x = new Float32Array(init);
     this.prev = new Float32Array(init);

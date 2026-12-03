@@ -16,6 +16,8 @@ import { v, bounds, polylineLength } from '../core/geometry';
 import { addDart, updateDart, removeDart, findDart, dartsOf, defaultDart, newDartId, DART_LIMITS } from '../core/darts';
 import { ToolId, TOOLS, toolByKey, basePieceId, EDGE_NAMES } from '../core/tools';
 import { buildBody } from '../sim/body';
+import { fitFigure, loadMannequins, mannequinBody, MannequinData, resolveFigure, resolveLook } from '../sim/mannequin';
+import { MannequinPanel } from './MannequinPanel';
 import { dressLayers } from '../sim/ensemble';
 import { appliedPieces, headwearShapes } from '../render/applied';
 import { FABRIC_PRESETS, presetById, SimStats } from '../sim/solver';
@@ -319,13 +321,35 @@ export function App() {
     JSON.stringify({
       m: fullProject.client.measurements,
       a: fullProject.avatar.armAngleDeg,
+      f: resolveFigure(fullProject.avatar, fullProject.template.garment),
       w: worn.map((x) => ({ prefix: x.prefix, t: projectGarment(x.view).id, g: designParams(x.view), s: visibleShapes(x.view.alterations) })),
     }),
     350,
   );
-  const simInputs = useMemo(() => JSON.parse(simKey) as { m: Project['client']['measurements']; a: number; w: { prefix: string; t: string; g: GarmentParams; s: ShapeEdits }[] }, [simKey]);
+  const simInputs = useMemo(() => JSON.parse(simKey) as { m: Project['client']['measurements']; a: number; f: string; w: { prefix: string; t: string; g: GarmentParams; s: ShapeEdits }[] }, [simKey]);
   const simLayers = useMemo(() => simInputs.w.map((x) => ({ prefix: x.prefix, pattern: applyShapes(garmentDef(x.t).draft(simInputs.m, x.g), x.s) })), [simInputs]);
-  const body = useMemo(() => buildBody(simInputs.m, simInputs.a), [simInputs]);
+  // the realistic mannequins are a separate chunk: until it arrives the simple shape stands in
+  const [mannequins, setMannequins] = useState<MannequinData | null>(null);
+  useEffect(() => {
+    let live = true;
+    loadMannequins().then((d) => live && setMannequins(d), (e) => console.warn('mannequins', e));
+    return () => {
+      live = false;
+    };
+  }, []);
+  const figured = useMemo(() => {
+    const b = buildBody(simInputs.m, simInputs.a);
+    const fig = mannequins?.figures.find((x) => x.id === simInputs.f);
+    if (!mannequins || !fig) return { body: b, fit: null };
+    const fit = fitFigure(mannequins, fig, b, simInputs.m);
+    return { body: mannequinBody(b, fit, mannequins, simInputs.m), fit };
+  }, [simInputs, mannequins]);
+  const body = figured.body;
+  const lookKey = JSON.stringify(resolveLook(fullProject.avatar, simInputs.f));
+  const mannequinView = useMemo(
+    () => (figured.fit && mannequins ? { fit: figured.fit, data: mannequins, look: JSON.parse(lookKey) } : null),
+    [figured, mannequins, lookKey],
+  );
   const dressed = useMemo(() => dressLayers(simLayers, body), [simLayers, body]);
   const mesh = dressed.mesh;
   const initial = dressed.initial;
@@ -975,6 +999,15 @@ export function App() {
               {x}
             </p>
           ))}
+          <MannequinPanel
+            avatar={project.avatar}
+            garment={project.template.garment}
+            onChange={(patch, label) => update((p) => ((p.avatar = { ...p.avatar, ...patch }), p), label)}
+            onUseSizes={(id) => {
+              const fig = mannequins?.figures.find((x) => x.id === id);
+              if (fig) update((p) => ((p.client.measurements = { ...p.client.measurements, ...fig.typical }), p), 'Measurements from the body type');
+            }}
+          />
           <details>
             <summary>How to measure</summary>
             <ul className="howto">
@@ -2042,12 +2075,18 @@ export function App() {
                 )}
               </span>
             </header>
-            <FittingRoom ref={fitting} mesh={mesh} initial={initial} body={body} fabric={fabricPhysics} baked={bakedAll} applied={applied} headwear={headwear} paused={paused} onStats={(st, ms) => setSimInfo({ s: st, ms })} />
+            <FittingRoom ref={fitting} mesh={mesh} initial={initial} body={body} mannequin={mannequinView} fabric={fabricPhysics} baked={bakedAll} applied={applied} headwear={headwear} paused={paused} onStats={(st, ms) => setSimInfo({ s: st, ms })} />
             <details className="approx">
               <summary>What the avatar and cloth approximate</summary>
-              <p>
-                Avatar is generated from height, chest, waist, hip, neck, shoulder width and arm length. Torso sections are rounded rectangles with the entered girths; depth is estimated. Body heights are fixed proportions of height. Not modelled: bust shape, posture, belly, seat, asymmetry. Arms are held out at {project.avatar.armAngleDeg}° so sleeves can settle.
-              </p>
+              {figured.fit ? (
+                <p>
+                  Mannequin: a {figured.fit.figure.sex === 'female' ? 'woman' : 'man'}, {figured.fit.figure.label.toLowerCase()} body type, from MakeHuman's open (CC0) human model with its African features. It is sized to the measurements: height, and a tape round the hip, waist and chest reads the entered girths; shoulder width, neck, arm length and head are matched too. The body type sets the shape (bust, seat, belly, posture); heights in between follow the body type's proportions. The cloth rests on this surface. Not modelled: asymmetry, soft tissue squashing under tight cloth. Arms are held out at {project.avatar.armAngleDeg}° so sleeves can settle.
+                </p>
+              ) : (
+                <p>
+                  Avatar is generated from height, chest, waist, hip, neck, shoulder width and arm length. Torso sections are rounded rectangles with the entered girths; depth is estimated. Body heights are fixed proportions of height. Not modelled: bust shape, posture, belly, seat, asymmetry. Arms are held out at {project.avatar.armAngleDeg}° so sleeves can settle.
+                </p>
+              )}
               <p>Cloth: position-based solver with stretch, bending, sewing, gravity, body collisions, friction and cloth-to-cloth contact (point against surface, so very tight creases can still pinch through). An ensemble drapes all its garments together in the outer garment's fabric preset.</p>
             </details>
           </section>

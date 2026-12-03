@@ -4,7 +4,8 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { ClothMesh } from '../sim/clothMesh';
 import { BodyModel } from '../sim/body';
 import { FabricPhysics, SimStats } from '../sim/solver';
-import { buildAvatarObject, disposeObject } from '../render/avatarMesh';
+import { buildAvatarObject, buildMannequinObject, disposeObject, MannequinLook } from '../render/avatarMesh';
+import type { FittedMannequin, MannequinData } from '../sim/mannequin';
 import { BakedPiece } from '../render/texture';
 import type { FromWorker, ToWorker } from '../sim/worker';
 import { AppliedPiece, HeadwearShape, appliedPositions } from '../render/applied';
@@ -38,6 +39,8 @@ interface Props {
   onStats?: (s: SimStats, msPerStep: number) => void;
   /** start the drape paused (the mirror was moved to another place while paused) */
   paused?: boolean;
+  /** a realistic figure fitted to the client, shown instead of the simple avatar */
+  mannequin?: { fit: FittedMannequin; data: MannequinData; look: MannequinLook } | null;
 }
 
 const TARGET = new THREE.Vector3(0, 1050, 0);
@@ -48,7 +51,7 @@ function viewPosition(v: ViewName, d = 4300) {
   return new THREE.Vector3(d, 1100, 0);
 }
 
-export const FittingRoom = forwardRef<FittingRoomHandle, Props>(function FittingRoom({ mesh, initial, body, fabric, baked, applied = [], headwear = [], onStats, paused = false }, ref) {
+export const FittingRoom = forwardRef<FittingRoomHandle, Props>(function FittingRoom({ mesh, initial, body, fabric, baked, applied = [], headwear = [], onStats, paused = false, mannequin = null }, ref) {
   const host = useRef<HTMLDivElement>(null);
   const three = useRef<{
     renderer: THREE.WebGLRenderer;
@@ -197,10 +200,10 @@ export const FittingRoom = forwardRef<FittingRoomHandle, Props>(function Fitting
       t.scene.remove(t.avatar);
       disposeObject(t.avatar);
     }
-    t.avatar = buildAvatarObject(body);
+    t.avatar = mannequin ? buildMannequinObject(mannequin.fit, mannequin.data, mannequin.look, { hideHair: headwear.length > 0 }) : buildAvatarObject(body);
     t.scene.add(t.avatar);
     t.invalidate();
-  }, [body]);
+  }, [body, mannequin, headwear.length > 0]);
 
   // garment meshes + (re)start the simulation whenever pattern or body changes
   useEffect(() => {

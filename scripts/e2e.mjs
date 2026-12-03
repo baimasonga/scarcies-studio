@@ -896,6 +896,21 @@ try {
   await page.screenshot({ path: `${OUT}/learn-practice.png` });
   await page.keyboard.press('Control+Shift+L');
   check('Learn: Ctrl+Shift+L closes the Learn panel again', (await page.locator('[data-testid=learn-panel]').count()) === 0, {});
+  // --- realistic mannequins: pick a body type, skin tone and hair; the garment drapes on that body ---
+  await page.click('[data-testid=stage-measure]');
+  await page.waitForSelector('[data-testid=mannequin-panel]');
+  const genMq = (await H(() => window.__scarcies.simStats()))?.generation ?? 0;
+  await page.selectOption('[data-testid=mq-figure]', 'f-curvy');
+  await page.click('[data-testid=mq-skin-umber]');
+  await page.selectOption('[data-testid=mq-hair]', 'puff');
+  const mqStats = await waitSettled(genMq);
+  const mqBody = await H(() => {
+    const b = window.__scarcies.body();
+    const p = window.__scarcies.getProject();
+    return { surface: !!b.surface, verts: b.surface ? b.surface.positions.length / 3 : 0, figure: p.avatar.figure, skin: p.avatar.skin, hair: p.avatar.hair };
+  });
+  check('Mannequin: a curvy woman with umber skin and a puff, sized from the measurements; the kaftan drapes on her surface', mqStats.phase === 'settled' && mqStats.maxPenetration < 2 && mqBody.surface && mqBody.verts > 10000 && mqBody.figure === 'f-curvy' && mqBody.skin === 'umber' && mqBody.hair === 'puff', { phase: mqStats.phase, pen: mqStats.maxPenetration, ...mqBody });
+  await page.screenshot({ path: `${OUT}/mannequin-curvy.png` });
   check('no network requests outside the app (bundled assets only)', external.length === 0, { external });
   check('no page errors', errors.length === 0, { errors });
 } catch (e) {
