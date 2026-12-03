@@ -43,13 +43,25 @@ export interface RailSwatches {
   onFill(): void;
 }
 
-export function ToolRail({ tool, onTool, swatches }: { tool: ToolId; onTool(t: ToolId): void; swatches?: RailSwatches }) {
+export interface ToolRailProps {
+  tool: ToolId;
+  onTool(t: ToolId): void;
+  swatches?: RailSwatches;
+  /** tools kept off the rail (Beginner mode); the tool in use is always shown */
+  hidden?: ToolId[];
+  /** Beginner mode: show or hide the rest of the tools */
+  onMore?(): void;
+  moreShown?: boolean;
+}
+
+export function ToolRail({ tool, onTool, swatches, hidden, onMore, moreShown }: ToolRailProps) {
+  const shown = (id: ToolId) => id === tool || !hidden?.includes(id);
   return (
     <nav className="rail" aria-label="Tools">
-      {TOOL_GROUPS.map((g, gi) => (
+      {TOOL_GROUPS.filter((g) => g.tools.some(shown)).map((g, gi) => (
         <div className="rail-group" role="group" aria-label={g.name} key={g.name}>
           {gi > 0 && <hr aria-hidden />}
-          {g.tools.map((id) => {
+          {g.tools.filter(shown).map((id) => {
             const t = TOOLS.find((x) => x.id === id)!;
             return (
               <button
@@ -71,6 +83,11 @@ export function ToolRail({ tool, onTool, swatches }: { tool: ToolId; onTool(t: T
           })}
         </div>
       ))}
+      {onMore && (
+        <button className="rail-more" onClick={onMore} title={moreShown ? 'Show only the main tools (Beginner mode)' : 'Show every tool: Direct Select, Seam Pen, Fit Warp and Colourway'} data-testid="rail-more">
+          {moreShown ? 'Fewer' : 'More…'}
+        </button>
+      )}
       {swatches && (
         // like a photo editor's foreground and background colours: the main fabric, and the fabric Fill lays on a piece
         <div className="rail-swatches" role="group" aria-label="Fabrics">

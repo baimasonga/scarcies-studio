@@ -30,6 +30,10 @@ import { Command, Menu, pushRecent } from './commands';
 import { NumField, fmtSigned } from './fields';
 import { FittingRoom, FittingRoomHandle } from './FittingRoom';
 import { PrintDesk } from './PrintDesk';
+import { LearnPanel, LearnTab, TermProvider, CAP_ICON } from './Learn';
+import { LESSONS, LearnAction, LearnEvent, LearnProgress, parseProgress } from '../learn/lessons';
+import { learnState } from '../learn/state';
+import { termById } from '../learn/glossary';
 import { openImageFile, openText, saveBytes, isDesktop } from '../platform';
 import { LibraryBrowser, LibTab } from './LibraryBrowser';
 import { MATERIALS, materialById, PALETTES, Palette, Material, UserLibrary, findPalette, allPalettes, libraryColourway, allPrints, allMotifs } from '../library';
@@ -62,6 +66,8 @@ function startValue(p: Project, param: string): number {
 const PIECE_NAMES: Record<string, string> = { front: 'Front', back: 'Back', sleeve: 'Sleeve', wrapper: 'Wrapper', cuff: 'Cuff', collar: 'Collar stand', placket: 'Placket strip', pocket: 'Chest pocket', legFront: 'Trouser front', legBack: 'Trouser back', skirtFront: 'Skirt front', skirtBack: 'Skirt back', yoke: 'Applied yoke', hipPocket: 'Hip pocket', peplumFront: 'Peplum front', peplumBack: 'Peplum back', ruffleFront: 'Hem ruffle front', ruffleBack: 'Hem ruffle back', sleeveRuffle: 'Sleeve ruffle', gele: 'Gele', filaBand: 'Fila band', filaCrown: 'Fila crown', gobiFront: 'Gobi front', gobiBack: 'Gobi back' };
 /** a right and left pair (sleeve#R, sleeve#L) is drawn and edited once, as its right piece */
 const isLeftTwin = (id: string) => id.endsWith('#L');
+/** Tools a beginner does not see until they ask for more: free point editing, the pen, warping and recolouring. */
+const BEGINNER_HIDDEN: ToolId[] = ['point', 'pen', 'warp', 'colourway'];
 const BLOCKS_FILTER = { name: 'Scarcies Studio workshop blocks', extensions: ['scarcies-blocks'] };
 
 export function App() {
@@ -83,6 +89,29 @@ export function App() {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [newOpen, setNewOpen] = useState(false);
   const [sheetOpen, setSheetOpen] = useState(false);
+  // learning: the Learn panel, the student's progress (kept on this computer) and what they did this session
+  const [learnOpen, setLearnOpen] = useState(false);
+  const [learnTab, setLearnTab] = useState<LearnTab>('lessons');
+  const [learnTerm, setLearnTerm] = useState<string | null>(null);
+  const [lessonId, setLessonId] = useState<string | null>(null);
+  const [progress, setProgressState] = useState<LearnProgress>(() => {
+    try {
+      return parseProgress(localStorage.getItem('scarcies.learn'));
+    } catch {
+      return parseProgress(null);
+    }
+  });
+  const setProgress = (p: LearnProgress) => {
+    setProgressState(p);
+    try {
+      localStorage.setItem('scarcies.learn', JSON.stringify(p));
+    } catch {
+      // kept for this session only
+    }
+  };
+  const [learnEvents, setLearnEvents] = useState<Partial<Record<LearnEvent, number>>>({});
+  const learned = (e: LearnEvent) => setLearnEvents((x) => ({ ...x, [e]: (x[e] ?? 0) + 1 }));
+  const [moreTools, setMoreTools] = useState(false);
   // Photoshop-style panels: the fitting mirror floats, docks or pops out to its own window;
   // the side columns collapse to an icon strip and slide out on demand
   const [mirrorMode, setMirrorMode] = useState<'float' | 'dock' | 'window'>(() => {
@@ -189,7 +218,7 @@ export function App() {
         text: `${switched ? `The ${garmentDef(before.template.garment).name.toLowerCase()} is now a garment from parts, with its lengths and ease. ` : ''}${added.length ? `${added.join(' and ')} added to the ensemble. ` : ''}Undo (Ctrl+Z) goes back.`,
       });
   };
-  const snapPart = (x: GarmentPart) => withParts(`Part: ${x.name}`, (v) => ((v.garment = withPart(v.garment, x)), v));
+  const snapPart = (x: GarmentPart) => (learned('parts:snap'), withParts(`Part: ${x.name}`, (v) => ((v.garment = withPart(v.garment, x)), v)));
   const snapParts = (ids: string[], label: string) =>
     withParts(label, (v) => {
       for (const id of ids) {
@@ -200,6 +229,7 @@ export function App() {
     });
   const useOutfit = (o: Outfit, mode: 'apply' | 'new') => {
     setPartsTab(null);
+    learned('parts:outfit');
     if (mode === 'new') {
       const cur = history.entries[history.index].state;
       const p = newProjectFromOutfit(o, BUNDLED_ASSETS, cur.client.name);
@@ -213,6 +243,9 @@ export function App() {
     }
     withParts(`Outfit: ${o.name}`, (v) => ((v.garment = outfitDesign(v.garment, o)), v), o.wearWith);
   };
+  useEffect(() => void (libTab && learned('library:open')), [libTab]);
+  useEffect(() => void (partsTab && learned('parts:open')), [partsTab]);
+  useEffect(() => void (seamsOpen && learned('seams:open')), [seamsOpen]);
   const undo = () => canUndo(history) && (setHistory((h) => historyGo(h, h.index - 1)), setDirty(true));
   const redo = () => canRedo(history) && (setHistory((h) => historyGo(h, h.index + 1)), setDirty(true));
 
@@ -1710,6 +1743,55 @@ export function App() {
       input?.select();
     }, 30);
   };
+  // ---------- learning ----------
+  const viewMirror = (vw: 'front' | 'side' | 'back') => {
+    fitting.current?.setView(vw);
+    if (vw !== 'front') learned('mirror:view');
+  };
+  const openLearn = (t: LearnTab = learnTab, term: string | null = null) => {
+    setLearnTab(t);
+    setLearnTerm(term);
+    setLearnOpen(true);
+    if (term) learned('glossary:open');
+    if (!progress.seen) setProgress({ ...progress, seen: true });
+  };
+  const startLesson = (id: string) => (setLessonId(id), openLearn('lessons'));
+  /** a fresh project for a lesson that needs a particular garment, on the same client */
+  const practice = (g: GarmentType) => {
+    const t = BUNDLED_TEMPLATES.find((x) => x.garmentType === g);
+    if (!t) return;
+    const p = newProjectFromTemplate(t, BUNDLED_ASSETS, fullProject.client.name);
+    p.client = structuredClone(fullProject.client);
+    p.name = `Practice ${t.name.toLowerCase()}`;
+    replaceProject(p, `Practice ${t.name}`);
+    setPath(null);
+    setDirty(false);
+    goStage('design');
+  };
+  /** "Show me" in a lesson step */
+  const learnAction = (a: LearnAction) => {
+    const [kind, arg] = a.split(':') as [string, string];
+    if (kind === 'stage') goStage(arg as StageId);
+    else if (kind === 'tool') (goStage(stage === 'design' || stage === 'fit' ? stage : 'design'), setTool(arg as ToolId));
+    else if (kind === 'select') (goStage(arg === 'client' ? 'measure' : 'design'), setPanels((x) => ({ ...x, inspector: true })), inspCollapsed && setFlyout('inspector'), setSelection({ kind: arg as 'client' | 'block' | 'fabric' }));
+    else if (kind === 'open' && arg === 'parts') setPartsTab('build');
+    else if (kind === 'open' && arg === 'outfits') setPartsTab('outfits');
+    else if (kind === 'open' && arg === 'library') setLibTab('material');
+    else if (kind === 'open' && arg === 'seams') (goStage(stage === 'print' ? 'design' : stage), setSeamsOpen(true));
+    else if (kind === 'focus') focusMeasurement(arg);
+  };
+  const learnNow = useMemo(
+    () => (learnOpen ? learnState(project, { stage, tool, selection: selection.kind, seams: diagnostics.seams.length, seamProblems: diagnostics.problems.length, events: learnEvents }) : null),
+    [learnOpen, project, stage, tool, selection.kind, diagnostics, learnEvents],
+  );
+  const beginner = progress.mode === 'beginner';
+  const setMode = (mode: 'beginner' | 'pro') => {
+    setProgress({ ...progress, mode });
+    setNotice({ kind: 'info', text: mode === 'beginner' ? 'Beginner mode: the main tools only, each explained as you pick it. Tailoring words are underlined; hover one for its meaning. Switch to Pro in Help or the Learn panel for every tool.' : 'Pro mode: every tool on the rail.' });
+  };
+  const termLinks = useMemo(() => ({ openTerm: (id: string) => termById(id) && openLearnRef.current('glossary', id) }), []);
+  const openLearnRef = useRef(openLearn);
+  openLearnRef.current = openLearn;
   const commandList: Command[] = [
     // File
     { id: 'file.new', group: 'File', label: 'New…', keys: 'Ctrl+N', global: true, hint: 'Start from a template, an outfit or one of your blocks', run: () => setNewOpen(true) },
@@ -1745,7 +1827,7 @@ export function App() {
     { id: 'view.zoomIn', group: 'View', label: 'Zoom in', keys: '+', bind: false, enabled: tab === 'studio', run: () => zoomKey('+') },
     { id: 'view.zoomOut', group: 'View', label: 'Zoom out', keys: '-', bind: false, enabled: tab === 'studio', run: () => zoomKey('-') },
     { id: 'view.fit', group: 'View', label: 'Fit pattern to window', keys: '0', bind: false, enabled: tab === 'studio', run: () => zoomKey('0') },
-    ...(['front', 'side', 'back'] as const).map((vw) => ({ id: `mirror.${vw}`, group: 'View', label: `Mirror: ${vw} view`, keywords: '3d avatar camera', run: () => fitting.current?.setView(vw) })),
+    ...(['front', 'side', 'back'] as const).map((vw) => ({ id: `mirror.${vw}`, group: 'View', label: `Mirror: ${vw} view`, keywords: '3d avatar camera', run: () => viewMirror(vw) })),
     { id: 'sim.pause', group: 'View', label: 'Pause the drape', checked: paused, keywords: 'simulation cloth 3d', run: () => { const next = !paused; setPaused(next); fitting.current?.pause(next); } },
     { id: 'view.ghost', group: 'View', label: 'Show the original block', checked: showGhost, keywords: 'ghost outline', run: () => setShowGhost((x) => !x) },
     { id: 'mirror.window', group: 'View', label: 'Mirror in its own window', checked: mirrorAt === 'window', keywords: 'pop out second screen 3d', run: () => setMirror(mirrorAt === 'window' ? 'float' : 'window') },
@@ -1770,6 +1852,10 @@ export function App() {
       run: () => (goStage(stage === 'print' ? 'design' : stage), setFocusMode((x) => !x)),
     },
     // Help
+    { id: 'help.learn', group: 'Help', label: 'Learn: guided lessons…', keys: 'Ctrl+Shift+L', global: true, keywords: 'student lesson tutorial course teach school', hint: 'Short lessons you do in the app; each step checks your work', run: () => (learnOpen && learnTab === 'lessons' ? setLearnOpen(false) : openLearn('lessons')) },
+    { id: 'help.glossary', group: 'Help', label: 'Glossary of tailoring terms…', keywords: 'words meaning definition ease dart grain student', run: () => openLearn('glossary') },
+    { id: 'help.beginner', group: 'Help', label: 'Beginner mode', checked: beginner, keywords: 'student simple learning fewer tools', hint: 'The main tools only, each explained as you pick it', run: () => setMode(beginner ? 'pro' : 'beginner') },
+    ...LESSONS.map((l, i) => ({ id: `lesson.${l.id}`, group: 'Lessons', label: `Lesson ${i + 1}: ${l.title}`, hint: l.summary, keywords: 'learn student tutorial', browse: false, run: () => startLesson(l.id) })),
     { id: 'help.shortcuts', group: 'Help', label: 'Keyboard shortcuts', keys: 'F1, ?', run: () => setSheetOpen(true) },
     { id: 'help.about', group: 'Help', label: 'About Scarcies Studio', run: () => setNotice({ kind: 'info', text: 'Scarcies Studio: pattern drafting, 3D fitting and full-size printing for West African dressmaking. Works offline; your files stay on this computer.' }) },
     // palette only: start something new, snap on a part, jump to a measurement or a piece
@@ -1790,7 +1876,7 @@ export function App() {
                   {paused ? '▶' : '❚❚'}
                 </button>
                 {(['front', 'side', 'back'] as const).map((v) => (
-                  <button key={v} onClick={() => fitting.current?.setView(v)}>
+                  <button key={v} onClick={() => viewMirror(v)}>
                     {v[0].toUpperCase() + v.slice(1)}
                   </button>
                 ))}
@@ -1833,7 +1919,7 @@ export function App() {
       mnemonic: 'V',
       items: ['stage.measure', 'stage.design', 'stage.fit', 'stage.print', '-', 'view.zoomIn', 'view.zoomOut', 'view.fit', '-', { label: 'Fitting mirror', items: ['mirror.window', 'mirror.float', 'mirror.dock', '-', 'mirror.front', 'mirror.side', 'mirror.back', '-', 'sim.pause'] }, 'view.ghost', '-', 'panel.inspector', 'panel.mirror', 'panel.layers', 'panel.history', 'panel.collapse', 'view.focus'],
     },
-    { id: 'help', label: 'Help', mnemonic: 'H', items: ['help.shortcuts', 'app.palette', '-', 'help.about'] },
+    { id: 'help', label: 'Help', mnemonic: 'H', items: ['help.learn', 'help.glossary', 'help.beginner', '-', 'help.shortcuts', 'app.palette', '-', 'help.about'] },
   ];
   const overlayOpen = paletteOpen || newOpen || sheetOpen || !!libTab || !!partsTab;
   useHotkeys(commandList, overlayOpen, pushRecent);
@@ -1851,7 +1937,8 @@ export function App() {
     });
 
   return (
-    <div className="app">
+    <TermProvider value={termLinks}>
+    <div className={`app ${beginner ? 'mode-beginner' : ''}`}>
       <header className="chrome">
         <div className="titlebar">
           <div className="brand">
@@ -1947,6 +2034,9 @@ export function App() {
         <ToolRail
           tool={tool}
           onTool={setTool}
+          hidden={beginner && !moreTools ? BEGINNER_HIDDEN : undefined}
+          onMore={beginner ? () => setMoreTools((x) => !x) : undefined}
+          moreShown={moreTools}
           swatches={{
             main: mainAsset?.dataUrl,
             mainName: mainAsset?.name,
@@ -2135,10 +2225,23 @@ export function App() {
               </svg>
             </button>
           ))}
+          <button
+            className={`ps-learn ${learnOpen ? 'on' : ''} ${!progress.seen ? 'new' : ''}`}
+            onClick={() => (learnOpen ? setLearnOpen(false) : openLearn())}
+            title={`Learn: guided lessons and a glossary of tailoring terms (Ctrl+Shift+L)${!progress.seen ? '\nNew: for students and anyone learning to cut and sew.' : ''}`}
+            aria-label="Learn"
+            aria-pressed={learnOpen}
+            data-testid="strip-learn"
+          >
+            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden>
+              <path d={CAP_ICON} fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          </button>
         </nav>
         <footer className="statusbar">
           <span className="hint" data-testid="tool-hint">
-            <b>{toolInfo.name}:</b> {toolInfo.hint}
+            <b>{toolInfo.name}:</b> {beginner && <i className="workroom">Like the {toolInfo.workroom.toLowerCase()} in a workroom. </i>}
+            {toolInfo.hint}
           </span>
           <span className="seamcheck">
             <button className={diagnostics.problems.length ? 'bad' : 'good'} onClick={() => setSeamsOpen((o) => !o)} data-testid="seam-check">
@@ -2230,7 +2333,24 @@ export function App() {
           onClose={() => setSheetOpen(false)}
         />
       )}
-      {tab === 'print' && <PrintDesk project={project} pattern={pattern} fitting={fitting} baked={baked} onNotice={(t, k) => setNotice({ kind: k ?? 'info', text: t })} />}
+      {tab === 'print' && <PrintDesk project={project} pattern={pattern} fitting={fitting} baked={baked} onNotice={(t, k) => setNotice({ kind: k ?? 'info', text: t })} onExported={(what) => learned(what === 'pattern' ? 'print:pattern' : 'print:techsheet')} />}
+      {learnOpen && learnNow && (
+        <LearnPanel
+          tab={learnTab}
+          onTab={(t) => (setLearnTab(t), setLearnTerm(null))}
+          term={learnTerm}
+          lessonId={lessonId}
+          onLesson={setLessonId}
+          state={learnNow}
+          progress={progress}
+          onProgress={(p) => (p.mode !== progress.mode ? setMode(p.mode) : setProgress(p))}
+          onAction={learnAction}
+          onPractice={practice}
+          dirty={dirty}
+          onClose={() => setLearnOpen(false)}
+        />
+      )}
     </div>
+    </TermProvider>
   );
 }

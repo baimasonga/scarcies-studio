@@ -4,3 +4,4 @@ src-tauri/target
 test-output
 *.log
 target/
+scratch/

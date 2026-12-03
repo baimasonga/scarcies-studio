@@ -839,6 +839,38 @@ try {
   await page.waitForSelector('[data-testid=float-mirror] canvas');
   check('Panels: the mirror pops out to its own window, drapes there, and comes back when that window closes', popStats.phase === 'settled', { phase: popStats.phase });
   await page.screenshot({ path: `${OUT}/app-chrome.png` });
+  // --- learning: Learn panel, a lesson that checks the student's work, glossary terms, Beginner mode ---
+  await page.keyboard.press('Control+2');
+  await page.keyboard.press('Control+Shift+L');
+  await page.waitForSelector('[data-testid=learn-panel]');
+  await page.click('[data-testid=lesson-allowances]');
+  const needsKaftan = await page.locator('[data-testid=lesson-practice]').count();
+  await page.click('[data-testid=lesson-practice-open]');
+  const practiceG = await H(() => window.__waitFor(() => window.__scarcies.getPattern().garment, (g) => g === 'kaftan'));
+  await page.click('[data-testid=step-show]');
+  await page.waitForSelector('[data-testid=step-1].now');
+  const sa = page.locator('.inspector label.field', { hasText: 'Seam allowance' }).locator('input');
+  await sa.fill('1');
+  await sa.press('Enter');
+  await page.waitForSelector('[data-testid=step-2].now', { timeout: 5000 }).catch(() => {});
+  const lesson = await H(() => ({ s0: document.querySelector('[data-testid=step-0]')?.className, s1: document.querySelector('[data-testid=step-1]')?.className, s2: document.querySelector('[data-testid=step-2]')?.className }));
+  check('Learn: a lesson offers a practice kaftan, then ticks each step off from the student\'s own edits (seam allowance 1 cm)', needsKaftan === 1 && practiceG === 'kaftan' && /done/.test(lesson.s0) && /done/.test(lesson.s1) && /now/.test(lesson.s2), { needsKaftan, practiceG, lesson });
+  await page.screenshot({ path: `${OUT}/learn-lesson.png` });
+  await page.locator('.inspector .term', { hasText: 'Hem allowance' }).first().click();
+  await page.waitForSelector('[data-term-entry=hem-allowance].open');
+  const gl = await H(() => ({ tab: document.querySelector('[data-testid=learn-tab-glossary]')?.getAttribute('aria-selected'), text: document.querySelector('[data-term-entry=hem-allowance]')?.textContent ?? '', terms: document.querySelectorAll('.inspector .term').length }));
+  check('Learn: tailoring words in field labels are underlined; clicking one opens its glossary entry', gl.tab === 'true' && /turned up|folded up/.test(gl.text) && gl.terms >= 8, gl);
+  const tools = () => H(() => Array.from(document.querySelectorAll('.rail [data-testid^=tool-]')).map((b) => b.getAttribute('data-testid').slice(5)));
+  const proTools = await tools();
+  await page.click('[data-testid=mode-beginner]');
+  const beginTools = await tools();
+  await page.click('[data-testid=rail-more]');
+  const moreTools = await tools();
+  await page.click('[data-testid=rail-more]');
+  await page.click('[data-testid=mode-pro]');
+  check('Learn: Beginner mode keeps the main tools on the rail, More… shows the rest, Pro shows them all', proTools.length === 10 && beginTools.length === 6 && !beginTools.includes('pen') && moreTools.length === 10 && (await tools()).length === 10, { proTools, beginTools, moreTools });
+  await page.keyboard.press('Control+Shift+L');
+  check('Learn: Ctrl+Shift+L closes the Learn panel again', (await page.locator('[data-testid=learn-panel]').count()) === 0, {});
   check('no network requests outside the app (bundled assets only)', external.length === 0, { external });
   check('no page errors', errors.length === 0, { errors });
 } catch (e) {

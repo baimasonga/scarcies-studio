@@ -477,3 +477,65 @@ kbd, .kbds kbd { display: inline-block; min-width: 18px; padding: 1px 5px; font:
 .studio > .inspector { grid-column: 2; }
 .studio > .table { grid-column: 3; }
 .studio > .dockcol { grid-column: 4; }
+
+/* ---------- learning: Learn panel, glossary terms, Beginner mode ---------- */
+.learn {
+  position: fixed; width: min(380px, 92vw); z-index: 30; display: flex; flex-direction: column;
+  background: var(--panel); border-left: 1px solid var(--line); box-shadow: -8px 0 28px #0003;
+  animation: learn-in 0.18s ease;
+}
+@keyframes learn-in { from { transform: translateX(30px); opacity: 0; } }
+.learn-head { display: flex; align-items: center; gap: 8px; padding: 8px 10px 8px 14px; background: #22303f; color: #fff; }
+.learn-title { display: flex; align-items: center; gap: 6px; flex: 1; font-size: 14px; }
+.learn-title svg { color: #f4c542; }
+.learn-head .x { color: #fff; }
+.learn-mode { margin: 0; }
+.learn-mode button { padding: 3px 10px; background: #ffffff14; color: #fff; border-color: #ffffff40; font-size: 12px; }
+.learn-mode button.on { background: #f4c542; color: var(--ink); border-color: #f4c542; }
+.learn-tabs { display: flex; border-bottom: 1px solid var(--line); }
+.learn-tabs button { flex: 1; border: none; border-radius: 0; background: none; padding: 8px; color: var(--muted); border-bottom: 2px solid transparent; }
+.learn-tabs button.on { color: var(--ink); border-bottom-color: var(--accent); font-weight: 600; }
+.learn-body { flex: 1; min-height: 0; overflow-y: auto; padding: 10px 14px 30px; }
+.lesson-list ol { list-style: none; padding: 0; margin: 8px 0; display: grid; gap: 6px; }
+.lesson-card { width: 100%; display: flex; gap: 10px; text-align: left; padding: 8px 10px; border-radius: 8px; align-items: flex-start; }
+.lesson-card .lc-mark { flex: none; display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--line); font-weight: 700; font-size: 12px; }
+.lesson-card.started .lc-mark { background: #f4c542; }
+.lesson-card.done .lc-mark { background: var(--ok); color: #fff; }
+.lesson-card .lc-text { display: grid; gap: 2px; }
+.lesson-card small { color: var(--muted); font-size: 12px; }
+.lesson-card .lc-meta { font-size: 11px; }
+.lesson .back, button.link { border: none; background: none; padding: 2px 0; color: var(--blue); text-decoration: underline; }
+.lesson h2 { margin: 6px 0 2px; }
+.lesson-bar { height: 4px; background: var(--line); border-radius: 2px; margin: 4px 0 10px; overflow: hidden; }
+.lesson-bar span { display: block; height: 100%; background: var(--ok); transition: width 0.3s ease; }
+.steps { list-style: none; padding: 0; margin: 0; display: grid; gap: 4px; }
+.step { border: 1px solid transparent; border-radius: 8px; padding: 6px 8px; }
+.step.now { border-color: var(--accent); background: #fffaf2; }
+.step-head { display: flex; align-items: center; gap: 8px; }
+.step-mark { flex: none; display: grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; background: var(--line); font-size: 11px; font-weight: 700; }
+.step.now .step-mark { background: var(--accent); color: #fff; }
+.step.done .step-mark { background: var(--ok); color: #fff; }
+.step.done:not(.now) b { color: var(--muted); font-weight: 500; }
+.well-done { margin-left: auto; font-size: 11px; color: var(--ok); font-weight: 700; animation: learn-in 0.3s ease; }
+.step-body p { margin: 6px 0; line-height: 1.45; }
+.step-body .task { font-weight: 600; }
+.step-hint { color: var(--warn); font-size: 12px; }
+button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); }
+.learn-note { background: #fff4e0; border-radius: 8px; padding: 8px 10px; margin: 6px 0 10px; font-size: 12px; }
+.lesson-done { background: #e8f4ec; border-radius: 8px; padding: 10px; margin-top: 10px; }
+.glossary input[type=search] { width: 100%; margin: 2px 0 6px; }
+.glossary dl { margin: 0; }
+.gl-entry { border-bottom: 1px solid var(--line); padding: 4px 0; }
+.gl-entry dt button { border: none; background: none; padding: 2px 0; font-weight: 700; text-align: left; }
+.gl-entry dd { margin: 0 0 4px; }
+.gl-entry dd p { margin: 2px 0 4px; line-height: 1.45; }
+.gl-entry.open { background: #fffaf2; }
+.gl-app { color: var(--blue); font-size: 12px; }
+.gl-rel { font-size: 12px; }
+.term { text-decoration: underline dotted #b5461b99; text-underline-offset: 2px; cursor: help; }
+.term:hover { color: var(--accent); }
+.panel-strip .ps-learn { position: relative; margin-top: auto; color: #f4c542; }
+.panel-strip .ps-learn.new::after { content: ''; position: absolute; width: 7px; height: 7px; border-radius: 50%; background: #f4c542; transform: translate(10px, -10px); box-shadow: 0 0 0 2px #22303f; }
+.panel-strip .ps-learn.on { background: #f4c542; color: var(--ink); }
+.rail-more { margin-top: 4px; background: transparent; color: #d9e2ec; border: 1px dashed #ffffff40; border-radius: 8px; font-size: 10.5px; padding: 4px 0; }
+.statusbar .workroom { color: var(--muted); }
