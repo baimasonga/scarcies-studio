@@ -63,7 +63,8 @@ h3 { font-size: 12px; margin: 12px 0 6px; color: var(--muted); text-transform: u
 .warn { color: var(--warn); }
 .seams { padding-left: 16px; }
 .seams li.bad { color: var(--err); }
-.views { margin-left: auto; display: flex; gap: 4px; }
+.views { margin-left: auto; display: flex; gap: 4px; align-items: center; }
+.views .pose-pick { max-width: 150px; min-width: 0; font-size: 12px; padding: 3px 4px; }
 .piece-label { font-size: 36px; font-weight: 700; fill: #1b1b1b; paint-order: stroke; stroke: #fffdf9; stroke-width: 6px; }
 .piece-dim { font-size: 26px; fill: #4a4a4a; }
 .fitting-host { flex: 1; position: relative; min-height: 0; }

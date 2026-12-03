@@ -9,6 +9,8 @@ import type { FittedMannequin, MannequinData } from '../sim/mannequin';
 import { BakedPiece } from '../render/texture';
 import type { FromWorker, ToWorker } from '../sim/worker';
 import { AppliedPiece, HeadwearShape, appliedPositions } from '../render/applied';
+import type { PosedBody } from '../sim/posing';
+import { poseAvatar } from '../render/avatarMesh';
 
 export type ViewName = 'front' | 'side' | 'back';
 
@@ -43,6 +45,8 @@ interface Props {
   paused?: boolean;
   /** a realistic figure fitted to the client, shown instead of the simple avatar */
   mannequin?: { fit: FittedMannequin; data: MannequinData; look: MannequinLook } | null;
+  /** the realistic mannequin's pose (src/sim/pose.ts); the garment is sewn in the fitting pose, then the figure moves */
+  pose?: string;
 }
 
 const TARGET = new THREE.Vector3(0, 1050, 0);
@@ -53,7 +57,7 @@ function viewPosition(v: ViewName, d = 4300) {
   return new THREE.Vector3(d, 1100, 0);
 }
 
-export const FittingRoom = forwardRef<FittingRoomHandle, Props>(function FittingRoom({ mesh, initial, body, fabric, baked, applied = [], headwear = [], onStats, paused = false, mannequin = null }, ref) {
+export const FittingRoom = forwardRef<FittingRoomHandle, Props>(function FittingRoom({ mesh, initial, body, fabric, baked, applied = [], headwear = [], onStats, paused = false, mannequin = null, pose = 'fitting' }, ref) {
   const host = useRef<HTMLDivElement>(null);
   const three = useRef<{
     renderer: THREE.WebGLRenderer;
@@ -80,6 +84,10 @@ export const FittingRoom = forwardRef<FittingRoomHandle, Props>(function Fitting
   const lastX = useRef<Float32Array | null>(null);
   const onStatsRef = useRef(onStats);
   const pausedRef = useRef(paused);
+  const poseRef = useRef(pose);
+  poseRef.current = pose;
+  /** the mannequin as the simulation last posed it (null: the fitting pose) */
+  const bodyPose = useRef<PosedBody | null>(null);
   pausedRef.current = paused;
   onStatsRef.current = onStats;
   const [webglError, setWebglError] = useState<string | null>(null);
@@ -159,6 +167,12 @@ export const FittingRoom = forwardRef<FittingRoomHandle, Props>(function Fitting
       latest.current = m.stats;
       latestPos.current = { positions: m.positions, mesh: meshRef.current };
       lastX.current = m.positions;
+      if (m.body) {
+        bodyPose.current = m.body;
+        if (three.current?.avatar) poseAvatar(three.current.avatar, m.body);
+        for (const em of extraMeshes.current) if (!em.applied) em.mesh.position.y = m.body.lift;
+        invalidate();
+      }
       for (const em of extraMeshes.current) {
         if (!em.applied) continue;
         const attr = em.mesh.geometry.getAttribute('position') as THREE.BufferAttribute;
@@ -203,6 +217,7 @@ export const FittingRoom = forwardRef<FittingRoomHandle, Props>(function Fitting
       disposeObject(t.avatar);
     }
     t.avatar = mannequin ? buildMannequinObject(mannequin.fit, mannequin.data, mannequin.look, { hideHair: headwear.length > 0 }) : buildAvatarObject(body);
+    if (mannequin && bodyPose.current && bodyPose.current.positions.length === mannequin.fit.positions.length) poseAvatar(t.avatar, bodyPose.current);
     t.scene.add(t.avatar);
     t.invalidate();
   }, [body, mannequin, headwear.length > 0]);
@@ -232,7 +247,10 @@ export const FittingRoom = forwardRef<FittingRoomHandle, Props>(function Fitting
       pieceMeshes.current.push({ mesh: m, start: pr.start, count: pr.count });
     }
     gen.current += 1;
-    const msg: ToWorker = { type: 'init', generation: gen.current, mesh, positions: initial, body, fabric };
+    // a new drape is sewn in the fitting pose
+    bodyPose.current = null;
+    if (t.avatar && mannequin) poseAvatar(t.avatar, { positions: mannequin.fit.positions, lift: 0 });
+    const msg: ToWorker = { type: 'init', generation: gen.current, mesh, positions: initial, body, fabric, pose: poseRef.current };
     worker.current.postMessage(msg);
     t.invalidate();
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -241,6 +259,10 @@ export const FittingRoom = forwardRef<FittingRoomHandle, Props>(function Fitting
   useEffect(() => {
     worker.current?.postMessage({ type: 'fabric', fabric } satisfies ToWorker);
   }, [fabric]);
+
+  useEffect(() => {
+    worker.current?.postMessage({ type: 'pose', pose } satisfies ToWorker);
+  }, [pose]);
 
   // sewn-on pieces and headwear: rebuilt with the garment
   useEffect(() => {
@@ -265,6 +287,8 @@ export const FittingRoom = forwardRef<FittingRoomHandle, Props>(function Fitting
     };
     for (const a of applied) add(a.id, a.id.split('@')[0], appliedPositions(a, lastX.current && lastX.current.length === mesh.vertexCount * 3 ? lastX.current : initial), a.rest2D, a.triangles, a);
     for (const h of headwear) add(h.id, h.id, new Float32Array(h.positions), h.rest2D, h.triangles);
+    // caps ride on the head as the figure drops into a stance
+    for (const em of extraMeshes.current) if (!em.applied) em.mesh.position.y = bodyPose.current?.lift ?? 0;
     t.invalidate();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [applied, headwear]);

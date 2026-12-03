@@ -222,10 +222,13 @@ export function buildMannequinObject(fit: FittedMannequin, data: MannequinData, 
   const shell = opts.hideHair ? null : hairShell(data, fit, style);
   // a painted scalp under a cap or a shell; low cut and shaved paint as they are
   const paint = opts.hideHair ? 0.8 : shell ? 1 : style.paint;
-  root.add(new THREE.Mesh(g, skinMaterial(look, paint)));
+  const skin = new THREE.Mesh(g, skinMaterial(look, paint));
+  skin.name = 'skin';
+  root.add(skin);
   for (const e of fit.eyes) {
     const m = eyeball(e.r * 0.78);
     m.position.set(...e.c);
+    m.userData.baseY = e.c[1];
     root.add(m);
   }
   if (shell) {
@@ -250,4 +253,26 @@ export function buildMannequinObject(fit: FittedMannequin, data: MannequinData, 
     }
   });
   return root;
+}
+
+/**
+ * Puts a realistic mannequin into a pose: the skin follows the posed surface
+ * (drawn 2.5 mm inside it, as built) and the head's eyes and hair drop with the
+ * figure. The head itself never turns, so they only move up or down.
+ */
+export function poseAvatar(root: THREE.Object3D, posed: { positions: Float32Array; lift: number }) {
+  const skin = root.getObjectByName('skin') as THREE.Mesh | undefined;
+  if (!skin) return;
+  const g = skin.geometry;
+  const attr = g.getAttribute('position') as THREE.BufferAttribute;
+  const pos = attr.array as Float32Array;
+  if (pos.length !== posed.positions.length) return;
+  pos.set(posed.positions);
+  g.computeVertexNormals();
+  const nrm = g.getAttribute('normal').array as Float32Array;
+  for (let i = 0; i < pos.length; i++) pos[i] -= 2.5 * nrm[i];
+  attr.needsUpdate = true;
+  g.computeVertexNormals();
+  g.computeBoundingSphere();
+  for (const c of root.children) if (c !== skin) c.position.y = (c.userData.baseY ?? 0) + posed.lift;
 }
