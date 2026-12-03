@@ -52,6 +52,12 @@ h3 { font-size: 12px; margin: 12px 0 6px; color: var(--muted); text-transform: u
 .seg button:first-child { border-radius: 6px 0 0 6px; }
 .seg button:last-child { border-radius: 0 6px 6px 0; }
 .howto { padding-left: 16px; color: var(--muted); }
+/* optional measurement groups on the Measure stage (the rest of a tailor's book) */
+.mgroup { border-top: 1px solid var(--line); margin: 8px 0 0; padding-top: 4px; }
+.mgroup > summary { cursor: pointer; font-weight: 600; font-size: 12px; padding: 4px 0; }
+.mgroup > summary .count { font-weight: 400; color: var(--muted); margin-left: 4px; }
+.field-input input::placeholder { color: var(--muted); font-style: italic; }
+.fitnotes p { font-size: 12px; margin: 4px 0; }
 .howto li { margin: 4px 0; }
 .dims { display: grid; grid-template-columns: 1fr 1fr; gap: 4px 10px; background: #f7f1e8; border-radius: 6px; padding: 8px; margin-top: 8px; font-size: 12px; }
 .motif { border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; margin: 6px 0; }

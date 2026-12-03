@@ -7,6 +7,7 @@
 
 import type { GarmentType, GarmentParams } from '../core/garment';
 import type { Measurements, Unit } from '../core/measurements';
+import { MEASUREMENT_INFO } from '../core/measurements';
 import type { ToolId } from '../core/tools';
 
 export type StageName = 'measure' | 'design' | 'fit' | 'print';
@@ -127,6 +128,14 @@ export const LESSONS: Lesson[] = [
         show: 'focus:height',
         showLabel: 'Go to Height',
         check: (s, b) => s.measurements.height !== b.measurements.height || s.measurements.armLength !== b.measurements.armLength,
+      },
+      {
+        title: 'The rest of the measurement book',
+        body: 'A tailor takes more than these. Open Body lengths, Rounds and Bust (women) under the main measurements: shoulder to waist, crotch depth, [[round-sleeve|round sleeve]], wrist, thigh, [[bust-point|bust point]] and the others in a [[measurement-book|measurement book]]. A box you leave empty is estimated from the height, chest or hip (the grey number). Type the real one and the pattern and the avatar use it, and the app checks the sleeves, armholes and trouser legs are big enough for this body.',
+        task: 'Type one of the extra measurements, for example the round sleeve.',
+        show: 'focus:bicep',
+        showLabel: 'Go to Round sleeve',
+        check: (s, b) => MEASUREMENT_INFO.some((i) => i.group !== 'main' && (s.measurements[i.key] ?? 0) !== (b.measurements[i.key] ?? 0)),
       },
       {
         title: 'Centimetres or inches',

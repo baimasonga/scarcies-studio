@@ -6,7 +6,8 @@ import type { GarmentDef, GarmentParams } from '../../core/garment';
 import type { Alteration } from '../../core/layers';
 import type { Diagnostics, Pattern } from '../../core/pattern';
 import type { ResolvedNode, ShapeEdits, ShapeOptions } from '../../core/shape';
-import type { Unit } from '../../core/measurements';
+import type { MeasurementGroup, Unit } from '../../core/measurements';
+import type { FitNote } from '../../core/fitCheck';
 import type { BlockLibrary } from '../../core/blocks';
 import type { MannequinData } from '../../sim/mannequin';
 import type { FABRIC_PRESETS } from '../../sim/solver';
@@ -26,6 +27,11 @@ export interface InspectorCtx {
   nodes: Record<string, ResolvedNode[][]>;
   diagnostics: Diagnostics;
   mProblems: string[];
+  /** notes on how the pattern sits on the body (ease at chest, sleeve length...) */
+  fitNotes: FitNote[];
+  /** the optional measurement group opened by hand or by the command palette */
+  openMeasure: MeasurementGroup | null;
+  setOpenMeasure: (g: MeasurementGroup | null) => void;
   mannequins: MannequinData | null;
   fabricPhysics: (typeof FABRIC_PRESETS)[number];
   fabricAssets: Asset[];

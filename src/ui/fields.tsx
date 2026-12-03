@@ -16,12 +16,16 @@ interface NumFieldProps {
   raw?: string;
   /** allow a + sign and show signed values (alteration deltas) */
   signed?: boolean;
+  /** may be left empty (0 = not taken); an empty box shows the estimate the app uses instead, if any */
+  optional?: boolean;
+  estimate?: number;
 }
 
-export function NumField({ label, mm, unit, onChange, min, max, step, help, testId, raw, signed }: NumFieldProps) {
+export function NumField({ label, mm, unit, onChange, min, max, step, help, testId, raw, signed, optional, estimate }: NumFieldProps) {
   const digits = raw ? 0 : unit === 'cm' ? 1 : 2;
+  const empty = optional && !(mm > 0);
   const display = raw ? mm : toDisplay(mm, unit);
-  const show = (x: number) => (signed && x > 0 ? '+' : '') + x.toFixed(digits);
+  const show = (x: number) => (empty ? '' : (signed && x > 0 ? '+' : '') + x.toFixed(digits));
   const [text, setText] = useState(show(display));
   // only a value the user typed is committed; a field reused for another item never writes its old text
   const edited = useRef(false);
@@ -32,6 +36,10 @@ export function NumField({ label, mm, unit, onChange, min, max, step, help, test
   const commit = (s: string) => {
     if (!edited.current) return;
     edited.current = false;
+    if (optional && s.trim() === '') {
+      if (mm > 0) onChange(0);
+      return;
+    }
     const val = Number(s.replace('+', ''));
     if (!Number.isFinite(val)) return;
     let out = raw ? val : fromDisplay(val, unit);
@@ -58,6 +66,8 @@ export function NumField({ label, mm, unit, onChange, min, max, step, help, test
           type={signed ? 'text' : 'number'}
           inputMode="decimal"
           value={text}
+          placeholder={empty ? (estimate && estimate > 0 ? `≈ ${toDisplay(estimate, unit).toFixed(digits)}` : '—') : undefined}
+          title={empty ? (estimate && estimate > 0 ? 'Not taken: the app estimates this. Type the measurement to use it.' : 'Not taken. Type the measurement to use it.') : undefined}
           step={raw ? step ?? 1 : unit === 'cm' ? 0.5 : 0.25}
           data-testid={testId}
           onChange={(e) => ((edited.current = true), setText(e.target.value))}

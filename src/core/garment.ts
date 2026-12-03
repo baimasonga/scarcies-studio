@@ -2,7 +2,7 @@
 // body measurements plus its own design parameters (all mm); the rest of the
 // app (layers, canvas tools, 3D, print) works on the Pattern it returns.
 
-import { Measurements } from './measurements';
+import { Measurements, bodyValue, isTaken } from './measurements';
 import { Pattern } from './pattern';
 import { Vec2 } from './geometry';
 
@@ -82,8 +82,22 @@ export function resolveAutoParams(def: GarmentDef, m: Measurements, block: Garme
   return out;
 }
 
-/** Body lengths below the high point of shoulder, matching the avatar (sim/body.ts). */
+/**
+ * Body lengths below the high point of shoulder, matching the avatar
+ * (sim/body.ts): the shoulder-to-waist and waist-to-hip measurements, or
+ * their estimates (waist at 0.62 H and hip at 0.52 H, HPS at 0.818 H).
+ */
 export function bodyDepths(m: Measurements) {
-  // the avatar puts HPS at 0.818 H, waist at 0.62 H and hip at 0.52 H
-  return { waist: (0.818 - 0.62) * m.height, hip: (0.818 - 0.52) * m.height };
+  const waist = bodyValue(m, 'shoulderToWaist');
+  // written as before when neither is taken, so older projects draft to the last digit
+  const hip = isTaken(m, 'shoulderToWaist') || isTaken(m, 'waistToHip') ? waist + bodyValue(m, 'waistToHip') : (0.818 - 0.52) * m.height;
+  return { waist, hip };
 }
+
+/**
+ * A girth a loose body must pass round at the waist: the waist, or the
+ * stomach (tummy at the navel) when it was taken and is bigger.
+ */
+export const roundAtWaist = (m: Measurements) => Math.max(m.waist, bodyValue(m, 'stomach'));
+/** A girth the top of a straight garment must pass round: chest, or a bigger stomach. */
+export const roundAtChest = (m: Measurements) => Math.max(m.chest, bodyValue(m, 'stomach'));

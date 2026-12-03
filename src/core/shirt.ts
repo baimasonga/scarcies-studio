@@ -22,7 +22,7 @@
 import { Measurements } from './measurements';
 import { Pattern, PatternPiece, PieceEdge, Seam } from './pattern';
 import { Vec2, v, ellipseArc, polylineLength, splitAtLengths } from './geometry';
-import { GarmentDef, GarmentParams, Handle, ParamInfo, WarpZone, bodyDepths } from './garment';
+import { GarmentDef, GarmentParams, Handle, ParamInfo, WarpZone, bodyDepths, roundAtWaist } from './garment';
 import { cubic, mirrorX, smoothThrough } from './iroBuba';
 
 export const SHIRT_DRAFT_VERSION = 1;
@@ -146,7 +146,7 @@ export function draftShirt(m: Measurements, params: GarmentParams): Pattern {
   const sp = Math.max(nw + 50, m.shoulderWidth / 2 + 10); // a shirt shoulder sits just past the bone
   const cw = Math.max(sp + 15, (m.chest + p.chestEase) / 4);
   const yW = Math.max(yU + 40, D.waist);
-  const ww = (m.waist + p.waistEase) / 4;
+  const ww = (roundAtWaist(m) + p.waistEase) / 4;
   const yH = Math.max(yW + 60, D.hip);
   const hw = (m.hip + p.hipEase) / 4;
   const L = Math.max(p.length, yU + 120);
