@@ -453,7 +453,9 @@ export const PART_CHOICES: { type: GarmentType; name: string }[] = [
 
 /**
  * Add a garment to the ensemble, worn under the main one. Trousers go
- * innermost; anything else goes just under the main garment. It starts from
+ * innermost, a shirt goes under any buba or blouse already worn (its narrow
+ * sleeves inside their wide ones: worn the other way round the sleeves could
+ * only tangle); anything else goes just under the main garment. It starts from
  * its block's defaults in the main garment's fabric. Returns the new
  * project and the part's index for partView.
  */
@@ -475,7 +477,8 @@ export function addPart(p: Project, type: GarmentType): { project: Project; inde
     motifs: [],
     trims: [],
   };
-  const at = type === 'sokoto' ? 0 : parts.length;
+  const top = parts.findIndex((x) => x.garmentType !== 'sokoto' && x.garmentType !== 'shirt');
+  const at = type === 'sokoto' ? 0 : type === 'shirt' && top >= 0 ? top : parts.length;
   parts.splice(at, 0, part);
   return { project: { ...p, parts }, index: at + 1 };
 }

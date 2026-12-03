@@ -748,7 +748,7 @@ try {
   await page.keyboard.press('Control+z');
   await page.waitForTimeout(300);
   const ensUndo = await H(() => window.__scarcies.getProject().parts.map((x) => x.id));
-  check('Ensemble: undo puts the buba back', ensUndo.join() === 'sokoto,buba,shirt', { ensUndo });
+  check('Ensemble: undo puts the buba back, over the shirt', ensUndo.join() === 'sokoto,shirt,buba', { ensUndo });
 
   // --- garment parts: a dress designed from a blank canvas, then an outfit ---
   await newFrom('blank');

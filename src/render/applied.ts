@@ -144,15 +144,156 @@ export interface HeadwearShape {
 }
 
 /**
+ * The head's radius in each direction from its centre (lat 0 = up, lon 0 =
+ * front, toward +x positive): from a realistic mannequin's surface, or the
+ * simple avatar's sphere.
+ */
+export function headRadius(body: BodyModel): (lat: number, lon: number) => number {
+  const { c, r } = body.head;
+  const S = body.surface;
+  if (!S) return () => r;
+  const NLAT = 24, NLON = 48;
+  const R = new Float32Array(NLAT * NLON);
+  const P = S.positions;
+  for (let i = 0; i < P.length; i += 3) {
+    const dx = P[i] - c[0], dy = P[i + 1] - c[1], dz = P[i + 2] - c[2];
+    // the head only: not the neck, shoulders or anything far from the skull
+    if (dy < -0.75 * r) continue;
+    const d = Math.hypot(dx, dy, dz);
+    if (d > 1.9 * r || d < 1e-6) continue;
+    const a = Math.min(NLAT - 1, Math.floor((Math.acos(Math.max(-1, Math.min(1, dy / d))) / Math.PI) * NLAT));
+    const b = Math.floor(((Math.atan2(dx, dz) + Math.PI) / (2 * Math.PI)) * NLON) % NLON;
+    R[a * NLON + b] = Math.max(R[a * NLON + b], d);
+  }
+  const at = (a: number, b: number) => Math.min(NLAT - 1, Math.max(0, a)) * NLON + ((b + NLON) % NLON);
+  // cells with no vertex (below the chin, inside the neck) take their neighbours' radius
+  for (let it = 0; it < 30; it++) {
+    const src = R.slice();
+    let empty = false;
+    for (let a = 0; a < NLAT; a++)
+      for (let b = 0; b < NLON; b++) {
+        if (src[a * NLON + b] > 0) continue;
+        let sum = 0, n = 0;
+        for (const [da, db] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+          const v = src[at(a + da, b + db)];
+          if (v > 0) (sum += v), n++;
+        }
+        if (n) R[a * NLON + b] = sum / n;
+        else empty = true;
+      }
+    if (!empty) break;
+  }
+  for (let i = 0; i < R.length; i++) if (!(R[i] > 0)) R[i] = r;
+  // smooth the ears and nose away: cloth spans them
+  for (let pass = 0; pass < 2; pass++) {
+    const src = R.slice();
+    for (let a = 0; a < NLAT; a++)
+      for (let b = 0; b < NLON; b++) {
+        const m = Math.max(src[at(a + 1, b)], src[at(a - 1, b)], src[at(a, b + 1)], src[at(a, b - 1)]);
+        R[a * NLON + b] = Math.max(src[a * NLON + b], (src[a * NLON + b] + m) / 2);
+      }
+  }
+  return (lat, lon) => {
+    // bilinear between cell centres
+    const fa = Math.min(NLAT - 1, Math.max(0, (lat / Math.PI) * NLAT - 0.5));
+    const fb = ((lon + Math.PI) / (2 * Math.PI)) * NLON - 0.5;
+    const a0 = Math.floor(fa), b0 = Math.floor(fb);
+    const ta = fa - a0, tb = fb - b0;
+    const v = (a: number, b: number) => R[at(a, b)];
+    return (v(a0, b0) * (1 - tb) + v(a0, b0 + 1) * tb) * (1 - ta) + (v(a0 + 1, b0) * (1 - tb) + v(a0 + 1, b0 + 1) * tb) * ta;
+  };
+}
+
+/**
+ * A gele tied on the avatar's head, sized from its pattern: the middle of the
+ * cloth wraps the head from the forehead (where the cloth's centre goes) down
+ * over the nape, and the two ends are pleated and fanned into a crown standing
+ * up and back across the top. A fixed shape: a gele is tied and set by hand,
+ * not hung by its weight, so it is not simulated.
+ */
+export function geleShape(id: string, length: number, width: number, body: BodyModel): HeadwearShape {
+  const hc = body.head.c, hr = body.head.r;
+  const radius = headRadius(body);
+  const pos: number[] = [], uv: number[] = [], tris: number[] = [];
+  const dir = (lat: number, lon: number): [number, number, number] => [Math.sin(lat) * Math.sin(lon), Math.cos(lat), Math.sin(lat) * Math.cos(lon)];
+  // 1. the wrap: from its lower edge (low on the forehead, over the tops of the ears, down at the nape) up over the crown
+  const NW = 64, MW = 12;
+  const deg = Math.PI / 180;
+  const lowLat = (lon: number) => (84 + 36 * (1 - Math.cos(lon)) * 0.5) * deg;
+  const round = 2 * Math.PI * hr;
+  const wrapLen = Math.min(round, length * 0.45);
+  for (let j = 0; j <= MW; j++) {
+    const v = j / MW;
+    for (let i = 0; i <= NW; i++) {
+      const lon = -Math.PI + (2 * Math.PI * i) / NW;
+      const lat = lowLat(lon) * (1 - v);
+      // folded cloth: a crisp lower edge, padded thicker toward the top where the ends are tucked
+      const off = 5 + 14 * v + 9 * Math.sin(Math.PI * v);
+      const R = radius(lat, lon) + off;
+      const d = dir(lat, lon);
+      pos.push(hc[0] + R * d[0], hc[1] + R * d[1], hc[2] + R * d[2]);
+      // the cloth's centre on the forehead; round the head along its length, up the head across its width
+      uv.push((lon / (2 * Math.PI)) * wrapLen, width * 0.5 * (1 - v));
+      if (i < NW && j < MW) {
+        const a = j * (NW + 1) + i, b = a + NW + 1;
+        tris.push(a, b, a + 1, a + 1, b, b + 1);
+      }
+    }
+  }
+  // 2. the fan: the ends pleated and set standing round the crown, from one
+  // temple round the back to the other, flaring out like a halo, tallest at the back
+  const base = pos.length / 3;
+  const reach = 118 * deg; // from the back round to each temple
+  const rootLat = 42 * deg;
+  const flare = 30 * deg;
+  const H0 = width * 0.4;
+  const pleats = Math.max(7, Math.round(length / 200));
+  const NF = pleats * 6, MF = 8;
+  const ends = (length - wrapLen) / 2;
+  for (let j = 0; j <= MF; j++) {
+    const t = j / MF;
+    for (let i = 0; i <= NF; i++) {
+      const s = -1 + (2 * i) / NF;
+      const lon = Math.PI + s * reach;
+      const out: [number, number, number] = [Math.sin(lon), 0, Math.cos(lon)];
+      // the root sits on the wrap, rising toward the front so the fan frames the face
+      const lat = rootLat + 14 * deg * s * s;
+      const d0 = dir(lat, lon);
+      const R0 = radius(lat, lon) + 20;
+      // soft folds round the fan: -1..1 over each pleat
+      const zig = Math.cos((s + 1) * pleats * Math.PI);
+      const H = H0 * (0.45 + 0.55 * Math.cos(s * Math.PI * 0.5));
+      // it flares out as it rises, and more toward the top
+      const f = flare * (0.6 + 0.8 * t);
+      const along = t * H;
+      const pleat = 10 * zig * (0.3 + 0.7 * t);
+      pos.push(
+        hc[0] + R0 * d0[0] + along * Math.sin(f) * out[0] + pleat * out[0],
+        hc[1] + R0 * d0[1] + along * Math.cos(f),
+        hc[2] + R0 * d0[2] + along * Math.sin(f) * out[2] + pleat * out[2],
+      );
+      // each half of the fan is one end of the cloth, folded in pleats along it
+      uv.push(Math.sign(s || 1) * (wrapLen / 2 + Math.abs(s) * ends), width * t);
+      if (i < NF && j < MF) {
+        const a = base + j * (NF + 1) + i, b = a + NF + 1;
+        tris.push(a, b, a + 1, a + 1, b, b + 1);
+      }
+    }
+  }
+  return { id, positions: new Float32Array(pos), rest2D: new Float32Array(uv), triangles: new Uint32Array(tris) };
+}
+
+/**
  * A fila sat on the avatar's head, at its pattern size: the band as a ring
  * where the head is as round as the cap, the crown across its top (a gobi
- * leans over to one side). The gele is tied, so it is not shown.
+ * leans over to one side). A gele is shown tied (geleShape).
  */
 export function headwearShapes(layers: { prefix: string; pattern: Pattern }[], body: BodyModel): HeadwearShape[] {
   const out: HeadwearShape[] = [];
   const hc = body.head.c, hr = body.head.r;
   for (const { prefix, pattern } of layers) {
     const D = pattern.dimensions;
+    if (D.geleLength && D.geleWidth && pattern.pieces.some((x) => x.id === 'gele')) out.push(geleShape(prefix + 'gele', D.geleLength, D.geleWidth, body));
     if (!D.headRound) continue;
     const band = pattern.pieces.find((x) => x.id === 'filaBand');
     const gobi = pattern.pieces.find((x) => x.id === 'gobiFront');

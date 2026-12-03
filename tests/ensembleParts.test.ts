@@ -25,6 +25,16 @@ describe('ensemble: add and remove garments', () => {
     expect(p.parts![2].name).toBe('Buba 2');
   });
 
+  it('a shirt goes under a buba already worn (its narrow sleeves inside the wide ones)', () => {
+    const r = addPart(newProjectFromTemplate(tpl('agbada-ensemble'), []), 'shirt');
+    expect(r.project.parts!.map((x) => x.id)).toEqual(['sokoto', 'shirt', 'buba']);
+    expect(r.index).toBe(2);
+    expect(draftProject(partView(r.project, r.index)).garment).toBe('shirt');
+    // with no top worn yet, it goes just under the main garment
+    const k = addPart(addPart(newProjectFromTemplate(tpl(BUNDLED_TEMPLATES[0].id), []), 'sokoto').project, 'shirt').project;
+    expect(k.parts!.map((x) => x.id)).toEqual(['sokoto', 'shirt']);
+  });
+
   it('removes a garment; with none left the project is a single garment again, and it saves and loads', () => {
     let p = addPart(newProjectFromTemplate(tpl(BUNDLED_TEMPLATES[0].id), []), 'sokoto').project;
     p = removePart(p, 'sokoto');

@@ -54,7 +54,7 @@ describe('pieces sewn flat onto the cloth, in 3D', () => {
     expect(appliedPieces(layers, mesh).map((a) => a.id)).toContain('pocket');
   });
 
-  it('a fila sits on the head at its size; a gele is not shown', () => {
+  it('a fila sits on the head at its size', () => {
     const fila = draftParts({ ...m, head: 580 }, { ...DEFAULT_PARTS, headwear: 2, filaHeight: 100 });
     const [band, crown] = headwearShapes([{ prefix: '', pattern: fila }], body);
     expect(band.id).toBe('filaBand');
@@ -67,6 +67,35 @@ describe('pieces sewn flat onto the cloth, in 3D', () => {
     const r = Math.hypot(band.positions[0] - body.head.c[0], band.positions[2] - body.head.c[2]);
     expect(2 * Math.PI * r).toBeCloseTo(595, 0);
     expect(headwearShapes([{ prefix: '', pattern: draftParts(m, { ...DEFAULT_PARTS, headwear: 3 }) }], body).length).toBe(2);
-    expect(headwearShapes([{ prefix: '', pattern: draftParts(m, { ...DEFAULT_PARTS, headwear: 1 }) }], body)).toEqual([]);
+  });
+
+  it('a gele is shown tied: wrapped round the head above the eyes, its fan standing over the crown, printed from the gele piece', () => {
+    const pat = draftParts(m, { ...DEFAULT_PARTS, headwear: 1, geleLength: 1900, geleWidth: 460 });
+    const shapes = headwearShapes([{ prefix: 'x:', pattern: pat }], body);
+    expect(shapes.map((x) => x.id)).toEqual(['x:gele']);
+    const g = shapes[0];
+    const { c, r } = body.head;
+    let minR = Infinity, maxY = -Infinity, minY = Infinity;
+    for (let i = 0; i < g.positions.length; i += 3) {
+      const d = Math.hypot(g.positions[i] - c[0], g.positions[i + 1] - c[1], g.positions[i + 2] - c[2]);
+      minR = Math.min(minR, d);
+      maxY = Math.max(maxY, g.positions[i + 1]);
+      minY = Math.min(minY, g.positions[i + 1]);
+    }
+    // it sits on the head, not inside it, from the brow up to a fan well above the crown
+    expect(minR).toBeGreaterThan(r);
+    expect(minY).toBeLessThan(c[1]);
+    expect(maxY).toBeGreaterThan(c[1] + r + 120);
+    // its texture coordinates lie on the cut piece (1900 by 460 mm, centred on x = 0)
+    for (let i = 0; i < g.rest2D.length; i += 2) {
+      expect(Math.abs(g.rest2D[i])).toBeLessThanOrEqual(950 + 1e-6);
+      expect(g.rest2D[i + 1]).toBeGreaterThanOrEqual(-1e-6);
+      expect(g.rest2D[i + 1]).toBeLessThanOrEqual(460 + 1e-6);
+    }
+    // a larger gele stands taller
+    const big = headwearShapes([{ prefix: '', pattern: draftParts(m, { ...DEFAULT_PARTS, headwear: 1, geleLength: 2300, geleWidth: 560 }) }], body)[0];
+    let bigY = -Infinity;
+    for (let i = 1; i < big.positions.length; i += 3) bigY = Math.max(bigY, big.positions[i]);
+    expect(bigY).toBeGreaterThan(maxY + 20);
   });
 });

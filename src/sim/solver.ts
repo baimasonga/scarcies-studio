@@ -55,8 +55,63 @@ export const presetById = (id: string) => FABRIC_PRESETS.find((f) => f.id === id
 /** Pieces laid out on the curved sheet in front of (or behind) the body, in the bodice's frame. */
 const SHEET = new Set(['front', 'back', 'skirtFront', 'skirtBack', 'peplumFront', 'peplumBack', 'ruffleFront', 'ruffleBack']);
 
+/**
+ * How far out from the arm the sleeves of the garments already placed reach,
+ * per arm, in 20 mm steps along it from the shoulder joint (see sleeveReach).
+ */
+export interface SleeveReach {
+  R: Float32Array;
+  L: Float32Array;
+}
+const REACH_STEP = 20;
+const REACH_N = 60;
+
+export function emptyReach(): SleeveReach {
+  return { R: new Float32Array(REACH_N), L: new Float32Array(REACH_N) };
+}
+
+/** distance along the arm from its joint, and distance from the arm's axis */
+function armCoords(body: BodyModel, x: number, y: number, z: number): { right: boolean; along: number; r: number } {
+  const L = body.landmarks;
+  const right = x > 0;
+  const J = right ? L.armJointR : L.armJointL;
+  const d = right ? L.armDirR : L.armDirL;
+  const px = x - J[0], py = y - J[1], pz = z - J[2];
+  const along = px * d[0] + py * d[1] + pz * d[2];
+  return { right, along, r: Math.hypot(px - along * d[0], py - along * d[1], pz - along * d[2]) };
+}
+
+const isSleevePiece = (id: string) => /^(sleeve|cuff|sleeveRuffle)#/.test(id);
+
+/**
+ * Add the sleeves of a placed garment to the reach of the layers beneath. A
+ * sleeve worn over another must start outside it all along the arm, or the two
+ * start threaded through each other and tangle as they are sewn (a narrow
+ * shirt sleeve over a wide buba sleeve did).
+ */
+export function addSleeveReach(reach: SleeveReach, mesh: ClothMesh, pos: Float32Array, body: BodyModel) {
+  for (const pr of mesh.pieces) {
+    if (!isSleevePiece(pr.id.split(':').pop()!)) continue;
+    for (let k = pr.start; k < pr.start + pr.count; k++) {
+      const c = armCoords(body, pos[3 * k], pos[3 * k + 1], pos[3 * k + 2]);
+      const b = Math.floor(c.along / REACH_STEP);
+      if (b < 0 || b >= REACH_N) continue;
+      const arr = c.right ? reach.R : reach.L;
+      // a sleeve's neighbourhood: the cells either side too, so the next layer clears its slope
+      for (let j = Math.max(0, b - 1); j <= Math.min(REACH_N - 1, b + 1); j++) arr[j] = Math.max(arr[j], c.r);
+    }
+  }
+}
+
 /** Where each flat piece starts in 3D before sewing, from the avatar landmarks. */
-export function initialPlacement(pattern: Pattern, mesh: ClothMesh, body: BodyModel, layer = 0): Float32Array {
+export function initialPlacement(pattern: Pattern, mesh: ClothMesh, body: BodyModel, layer = 0, under: SleeveReach | null = null): Float32Array {
+  /** a sleeve's radius at this distance along the arm: clear of any sleeve beneath */
+  const clear = (right: boolean, along: number, rho: number) => {
+    if (!under) return rho;
+    const b = Math.floor(along / REACH_STEP);
+    const r = b >= 0 && b < REACH_N ? (right ? under.R : under.L)[b] : 0;
+    return r > 0 ? Math.max(rho, r + 15) : rho;
+  };
   const out = new Float32Array(mesh.vertexCount * 3);
   const L = body.landmarks;
   // an outer garment also starts higher, so its shoulder seams close above the one beneath
@@ -150,7 +205,7 @@ export function initialPlacement(pattern: Pattern, mesh: ClothMesh, body: BodyMo
         const t0 = (unroll(panelHalf) - Math.abs(J[0])) / Math.abs(d[0]);
         const along = t0 + sleeveLen + 10 + y;
         const round = pattern.dimensions.sleeveRuffle ?? 600;
-        const rho = round / (2 * Math.PI) + 15 * layer;
+        const rho = clear(right, along, round / (2 * Math.PI) + 15 * layer);
         const phi = (2 * Math.PI * x) / round;
         X = J[0] + d[0] * along + rho * Math.cos(phi) * upv[0];
         Y = J[1] + d[1] * along + rho * Math.cos(phi) * upv[1];
@@ -163,7 +218,7 @@ export function initialPlacement(pattern: Pattern, mesh: ClothMesh, body: BodyMo
         const upv = [(right ? 1 : -1) * -d[1], Math.abs(d[0]), 0];
         const t0 = (unroll(panelHalf) - Math.abs(J[0])) / Math.abs(d[0]);
         const along = t0 + sleeveLen + y;
-        const rho = cuffBand / (2 * Math.PI);
+        const rho = clear(right, along, cuffBand / (2 * Math.PI));
         const phi = (2 * Math.PI * x) / cuffBand;
         X = J[0] + d[0] * along + rho * Math.cos(phi) * upv[0];
         Y = J[1] + d[1] * along + rho * Math.cos(phi) * upv[1];
@@ -178,7 +233,7 @@ export function initialPlacement(pattern: Pattern, mesh: ClothMesh, body: BodyMo
         const t0 = (unroll(panelHalf) - Math.abs(J[0])) / Math.abs(d[0]);
         const along = t0 + y;
         const hwv = topHalf + (cuffHalf - topHalf) * (y / sleeveLen);
-        const rho = Math.max(hwv / Math.PI, 20) + 15 * layer;
+        const rho = clear(right, along, Math.max(hwv / Math.PI, 20) + 15 * layer);
         const phi = (Math.PI * x) / Math.max(hwv, 1);
         const cx = J[0] + d[0] * along;
         const cy = J[1] + d[1] * along;

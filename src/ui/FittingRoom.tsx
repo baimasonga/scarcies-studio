@@ -18,6 +18,8 @@ export interface FittingRoomHandle {
   setView(v: ViewName | 'reset'): void;
   /** renders front, side, back at the given pixel size; transparent background */
   renderViews(w: number, h: number): Record<ViewName, HTMLCanvasElement>;
+  /** renders one close view, looking from `from` at `at` (mm, world), on the mirror's background */
+  renderAt(w: number, h: number, at: [number, number, number], from: [number, number, number]): HTMLCanvasElement;
   stats(): SimStats | null;
   /** counts the drapes so far: it goes up each time the garment is sewn again (new pattern, body or fabric) */
   generation(): number;
@@ -381,6 +383,33 @@ export const FittingRoom = forwardRef<FittingRoomHandle, Props>(function Fitting
       t.controls.update();
       t.invalidate();
       return out;
+    },
+    renderAt(w, h, at, from) {
+      const t = three.current!;
+      const { renderer, scene, camera } = t;
+      const prevSize = renderer.getSize(new THREE.Vector2());
+      const prevRatio = renderer.getPixelRatio();
+      const prevPos = camera.position.clone();
+      const prevAspect = camera.aspect;
+      renderer.setPixelRatio(1);
+      renderer.setSize(w, h, false);
+      camera.aspect = w / h;
+      camera.updateProjectionMatrix();
+      camera.position.set(...from);
+      camera.lookAt(new THREE.Vector3(...at));
+      renderer.render(scene, camera);
+      const c = document.createElement('canvas');
+      c.width = w;
+      c.height = h;
+      c.getContext('2d')!.drawImage(renderer.domElement, 0, 0, w, h);
+      renderer.setPixelRatio(prevRatio);
+      renderer.setSize(prevSize.x, prevSize.y);
+      camera.aspect = prevAspect;
+      camera.updateProjectionMatrix();
+      camera.position.copy(prevPos);
+      t.controls.update();
+      t.invalidate();
+      return c;
     },
   }));
 

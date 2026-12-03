@@ -146,6 +146,36 @@ function skinMaterial(look: MannequinLook, paint: number): THREE.MeshStandardMat
   return mat;
 }
 
+/**
+ * The painted hairline is a mask per vertex, so its edge follows the mesh's
+ * triangles: a hard, zigzag line round the face that read as a helmet. A few
+ * rounds of averaging over neighbouring vertices fade it out over several
+ * millimetres, as a real hairline thins; the hair inside stays fully painted.
+ */
+function softenHairline(fields: Float32Array, tris: ArrayLike<number>, n: number) {
+  const nb: number[][] = Array.from({ length: n }, () => []);
+  for (let k = 0; k < tris.length; k += 3)
+    for (let e = 0; e < 3; e++) {
+      const a = tris[k + e], b = tris[k + ((e + 1) % 3)];
+      nb[a].push(b);
+      nb[b].push(a);
+    }
+  let m = new Float32Array(n);
+  for (let i = 0; i < n; i++) m[i] = fields[4 * i];
+  const orig = m.slice();
+  for (let it = 0; it < 3; it++) {
+    const next = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      let s = 2 * m[i];
+      for (const j of nb[i]) s += m[j] / nb[i].length * 2;
+      next[i] = s / 4;
+    }
+    m = next;
+  }
+  // full inside the hair (where it was painted and its neighbours were too), fading at the edge
+  for (let i = 0; i < n; i++) fields[4 * i] = orig[i] > 0 ? Math.min(orig[i], m[i] * 1.35) : m[i] * 0.8;
+}
+
 function eyeball(r: number): THREE.Mesh {
   const g = new THREE.SphereGeometry(r, 24, 16);
   const pos = g.getAttribute('position') as THREE.BufferAttribute;
@@ -187,6 +217,7 @@ export function buildMannequinObject(fit: FittedMannequin, data: MannequinData, 
     fields[4 * i + 2] = data.masks[3 * i + 2] / 255;
     fields[4 * i + 3] = (uw[i] - 128) / 4;
   }
+  softenHairline(fields, data.triangles, n);
   g.setAttribute('fields', new THREE.BufferAttribute(fields, 4));
   const shell = opts.hideHair ? null : hairShell(data, fit, style);
   // a painted scalp under a cap or a shell; low cut and shaved paint as they are
@@ -206,13 +237,14 @@ export function buildMannequinObject(fit: FittedMannequin, data: MannequinData, 
     hg.setIndex(new THREE.BufferAttribute(shell.triangles, 1));
     hg.computeVertexNormals();
     const base = new THREE.Color(look.hairColour);
-    const col = new Float32Array(shell.shade.length * 3);
+    const col = new Float32Array(shell.shade.length * 4);
     shell.shade.forEach((v, i) => {
       const f = 0.45 + 0.75 * v;
-      col.set([base.r * f, base.g * f, base.b * f], 3 * i);
+      col.set([base.r * f, base.g * f, base.b * f, shell.alpha[i]], 4 * i);
     });
-    hg.setAttribute('color', new THREE.BufferAttribute(col, 3));
-    root.add(new THREE.Mesh(hg, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.92 })));
+    hg.setAttribute('color', new THREE.BufferAttribute(col, 4));
+    // short hair's edge fades out (alpha), so the hairline is soft, not the hard line where the shell meets the skin
+    root.add(new THREE.Mesh(hg, new THREE.MeshStandardMaterial({ vertexColors: true, transparent: shell.soft, alphaTest: shell.soft ? 0.02 : 0, roughness: 0.92 })));
   }
   root.traverse((o) => {
     if ((o as THREE.Mesh).isMesh) {
