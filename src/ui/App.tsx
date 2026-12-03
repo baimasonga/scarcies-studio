@@ -39,7 +39,8 @@ import { PALETTES, Palette, Material, UserLibrary, findPalette, allPalettes, lib
 import { recolourAsset, loadUserLibrary, storeUserLibrary, loadBlocks, storeBlocks } from '../library/browser';
 import { BlockLibrary, projectFromBlock } from '../core/blocks';
 import { useDrape } from './app/useDrape';
-import { MirrorPanel } from './app/MirrorPanel';
+import { MirrorPanel, CLOTH_VIEWS } from './app/MirrorPanel';
+import type { ClothView } from './FittingRoom';
 import { POSES, poseById } from '../sim/pose';
 import { AppHeader } from './app/AppHeader';
 import { LIB_NAMES, MENUS } from './app/menus';
@@ -121,6 +122,10 @@ export function App() {
   const [stampAsset, setStampAsset] = useState<string>('motif:medallion');
   const [stampWidth, setStampWidth] = useState(140);
   const [showGhost, setShowGhost] = useState(true);
+  /** how the mirror shows the cloth, whether pressing on it pulls it, and seam lengths on the mat */
+  const [clothView, setClothView] = useState<ClothView>('print');
+  const [pullCloth, setPullCloth] = useState(false);
+  const [seamLengths, setSeamLengths] = useState(false);
   const [shapeOpts, setShapeOpts] = useState<ShapeOptions>({ mirror: true, link: true });
   const [edgeAnchor, setEdgeAnchor] = useState<'start' | 'end'>('start');
   const [paused, setPaused] = useState(false);
@@ -810,6 +815,7 @@ export function App() {
       body: () => body,
       applied: () => fitting.current?.appliedIds() ?? [],
       pauseSim: (paused: boolean) => fitting.current?.pause(paused),
+      pullCloth: (from: [number, number], to: [number, number], holdMs?: number) => fitting.current?.pullCloth(from, to, holdMs) ?? Promise.resolve(false),
       renderViews: (w: number, h: number) => {
         const v = fitting.current!.renderViews(w, h);
         return { front: v.front.toDataURL('image/png'), side: v.side.toDataURL('image/png'), back: v.back.toDataURL('image/png') };
@@ -1240,6 +1246,10 @@ export function App() {
     ...POSES.map((ps) => ({ id: `pose.${ps.id}`, group: 'View', label: `Pose: ${ps.label}`, checked: poseId === ps.id, hint: ps.hint, keywords: 'mannequin avatar stance arms hands down walking 3d', run: () => setPose(ps.id) })),
     { id: 'sim.pause', group: 'View', label: 'Pause the drape', checked: paused, keywords: 'simulation cloth 3d', run: () => { const next = !paused; setPaused(next); fitting.current?.pause(next); } },
     { id: 'view.ghost', group: 'View', label: 'Show the original block', checked: showGhost, keywords: 'ghost outline', run: () => setShowGhost((x) => !x) },
+    { id: 'view.seamLengths', group: 'View', label: 'Seam lengths on the pattern', checked: seamLengths, keywords: 'measure edge length walk seams match', hint: 'Every edge shows its length; seams turn green when they match the piece they are sewn to, red when not', run: () => setSeamLengths((x) => !x) },
+    { id: 'mirror.pull', group: 'Fitting mirror', label: 'Pull the cloth', checked: pullCloth, keywords: 'drag fabric drape hand grab adjust', hint: 'Press on the garment in the mirror and drag to move the cloth; let go and it settles', run: () => setPullCloth((x) => !x) },
+    { id: 'mirror.resew', group: 'Fitting mirror', label: 'Drape again from flat', keywords: 'reset resew simulation', hint: 'Sews the garment on again, undoing any pulling', run: () => fitting.current?.resew() },
+    ...CLOTH_VIEWS.map((cv) => ({ id: `cloth.${cv.id}`, group: 'Fitting mirror', label: `Show cloth: ${cv.label.toLowerCase()}`, checked: clothView === cv.id, keywords: `cloth view ${cv.keywords}`, hint: cv.hint, run: () => setClothView(cv.id) })),
     { id: 'mirror.window', group: 'View', label: 'Mirror in its own window', checked: mirrorAt === 'window', keywords: 'pop out second screen 3d', run: () => setMirror(mirrorAt === 'window' ? 'float' : 'window') },
     { id: 'mirror.float', group: 'View', label: 'Mirror floating over the mat', checked: mirrorAt === 'float', keywords: '3d', run: () => setMirror('float') },
     { id: 'mirror.dock', group: 'View', label: 'Mirror docked in the panel column', checked: mirrorAt === 'dock', keywords: '3d', run: () => setMirror('dock') },
@@ -1285,7 +1295,7 @@ export function App() {
       mirrorAt={mirrorAt}
       paused={paused}
       fitting={fitting}
-      room={{ mesh, initial, body, mannequin: mannequinView, pose: figured.fit ? poseId : 'fitting', fabric: fabricPhysics, baked: bakedAll, applied, headwear, paused, onStats: (st, ms) => setSimInfo({ s: st, ms }) }}
+      room={{ mesh, initial, body, mannequin: mannequinView, pose: figured.fit ? poseId : 'fitting', fabric: fabricPhysics, baked: bakedAll, applied, headwear, paused, view: clothView, pull: pullCloth, onStats: (st, ms) => setSimInfo({ s: st, ms }) }}
       fit={figured.fit}
       armAngleDeg={project.avatar.armAngleDeg}
       poseId={poseId}
@@ -1295,6 +1305,11 @@ export function App() {
       onSetMirror={setMirror}
       onHide={() => setMirrorHidden(true)}
       onHeaderPointerDown={startMirrorDrag}
+      clothView={clothView}
+      onClothView={setClothView}
+      pull={pullCloth}
+      onPull={setPullCloth}
+      onResew={() => fitting.current?.resew()}
     />
   );
   const commandMap = new Map(commandList.map((c) => [c.id, c]));
@@ -1410,6 +1425,7 @@ export function App() {
           </div>
 {pattern.pieces.length === 0 && <EmptyMat blankCanvas={garment.id === 'parts'} clientName={project.client.name} snapParts={snapParts} onOpenParts={setPartsTab} />}
           <CuttingMat
+            seamLengths={seamLengths}
             pattern={pattern}
             ghost={ghost}
             design={design}

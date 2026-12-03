@@ -1,11 +1,19 @@
 // The fitting mirror: the 3D view of the garment on the client, with its view
 // buttons. It floats over the mat, sits in the panel dock or has its own window.
 import type { ComponentPropsWithoutRef, PointerEvent, RefObject } from 'react';
-import { FittingRoom, FittingRoomHandle } from '../FittingRoom';
+import { ClothView, FittingRoom, FittingRoomHandle } from '../FittingRoom';
 import type { FittedMannequin } from '../../sim/mannequin';
 import { POSES, poseById } from '../../sim/pose';
 
 export type MirrorAt = 'float' | 'dock' | 'window';
+
+/** the ways the mirror can show the cloth */
+export const CLOTH_VIEWS: { id: ClothView; label: string; hint: string; keywords: string }[] = [
+  { id: 'print', label: 'Fabric', hint: 'The fabric and print as cut', keywords: 'print fabric normal' },
+  { id: 'check', label: 'Test check', hint: 'A 2.5 cm check laid on the grain, like a calico toile: shows stretch, lean and off-grain hang', keywords: 'checker grid toile calico grain' },
+  { id: 'stretch', label: 'Stretch map', hint: 'Where the cloth is pulled longer than it was cut: blue relaxed, red pulling', keywords: 'strain tension tight heat map' },
+  { id: 'ease', label: 'Ease map', hint: 'Room between the cloth and the body: red touching, blue loose', keywords: 'fit gap tight loose room heat map' },
+];
 
 export interface MirrorPanelProps {
   mirrorAt: MirrorAt;
@@ -24,9 +32,16 @@ export interface MirrorPanelProps {
   onSetMirror(m: MirrorAt): void;
   onHide(): void;
   onHeaderPointerDown(e: PointerEvent): void;
+  clothView: ClothView;
+  onClothView(v: ClothView): void;
+  /** pressing on the cloth takes hold of it */
+  pull: boolean;
+  onPull(on: boolean): void;
+  /** drape again from flat, undoing pulls */
+  onResew(): void;
 }
 
-export function MirrorPanel({ mirrorAt, paused, fitting, room, fit, armAngleDeg, poseId, onPose, onTogglePause, onView, onSetMirror, onHide, onHeaderPointerDown }: MirrorPanelProps) {
+export function MirrorPanel({ mirrorAt, paused, fitting, room, fit, armAngleDeg, poseId, onPose, onTogglePause, onView, onSetMirror, onHide, onHeaderPointerDown, clothView, onClothView, pull, onPull, onResew }: MirrorPanelProps) {
   const poseDef = poseById(poseId);
   return (
     <section className={`dock mirror at-${mirrorAt}`} aria-label="Fitting mirror" data-testid="mirror">
@@ -72,6 +87,24 @@ export function MirrorPanel({ mirrorAt, paused, fitting, room, fit, armAngleDeg,
           )}
         </span>
       </header>
+      <div className="mirror-tools" role="toolbar" aria-label="Cloth tools">
+        <button className={pull ? 'on' : ''} aria-pressed={pull} onClick={() => onPull(!pull)} title="Pull the cloth: press on the garment and drag to move the fabric, let go and it settles. Pressing off the garment still turns the view." data-testid="mirror-pull">
+          ✋ Pull cloth
+        </button>
+        <button onClick={onResew} title="Drape again from flat (undoes any pulling)" data-testid="mirror-resew">
+          ↺ Drape again
+        </button>
+        <label>
+          Show
+          <select value={clothView} onChange={(e) => onClothView(e.target.value as ClothView)} title={CLOTH_VIEWS.find((c) => c.id === clothView)?.hint} aria-label="Show the cloth as" data-testid="mirror-cloth-view">
+            {CLOTH_VIEWS.map((c) => (
+              <option key={c.id} value={c.id} title={c.hint}>
+                {c.label}
+              </option>
+            ))}
+          </select>
+        </label>
+      </div>
       <FittingRoom ref={fitting} {...room} />
       <details className="approx">
         <summary>What the avatar and cloth approximate</summary>
