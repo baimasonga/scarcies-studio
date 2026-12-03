@@ -281,6 +281,8 @@ export interface SimStats {
   maxPenetration: number;
   meanStretch: number;
   kineticPerVertex: number;
+  /** the mannequin is moving into a new pose (the cloth goes with it) */
+  posing?: boolean;
 }
 
 export class ClothSolver {
@@ -297,6 +299,8 @@ export class ClothSolver {
   seamRest0: Float32Array;
   time = 0;
   sewDuration = 1.0;
+  /** when the cloth last started settling (after sewing, or after the figure changed pose) */
+  settleFrom = 1.0;
   gravityRamp = 0.4;
   substeps = 16;
   thickness = 4;
@@ -423,6 +427,11 @@ export class ClothSolver {
     this.body = body;
   }
 
+  /** the body moved (a new pose): settle again */
+  restartSettle() {
+    this.settleFrom = this.time;
+  }
+
   setFabric(f: FabricPhysics) {
     const ratio = this.fabric.density / f.density;
     for (let i = 0; i < this.n; i++) this.invMass[i] *= ratio;
@@ -431,7 +440,7 @@ export class ClothSolver {
 
   get phase(): SimStats['phase'] {
     if (this.time < this.sewDuration) return 'sewing';
-    return this.time < this.sewDuration + 4 ? 'settling' : 'settled';
+    return this.time < Math.max(this.sewDuration, this.settleFrom) + 4 ? 'settling' : 'settled';
   }
 
   private solveDistance(i: number, j: number, rest: number, alphaTilde: number) {
@@ -478,7 +487,7 @@ export class ClothSolver {
       const gScale = sewing ? 0 : Math.min(1, (t - this.sewDuration) / this.gravityRamp);
       const g = -9810 * gScale;
       // once settled, damp harder so residual solver jitter dies out
-      const settled = t > this.sewDuration + 4;
+      const settled = t > Math.max(this.sewDuration, this.settleFrom) + 4;
       const damp = Math.max(0, 1 - (sewing ? 12 : settled ? Math.max(f.damping, 6) : f.damping) * h);
       if (this.pinStart && this.pinTarget) {
         const k = Math.min(1, t / (this.sewDuration * 0.8));

@@ -12,6 +12,7 @@
 
 import { Measurements, bodyValue, isTaken } from '../core/measurements';
 import { Sdf, buildSdf, sampleSdf } from './sdf';
+import type { Rig } from './pose';
 
 export type V3 = [number, number, number];
 
@@ -58,6 +59,8 @@ export interface BodyModel {
    */
   sdf?: Sdf;
   surface?: { key: string; positions: Float32Array; triangles: Uint16Array };
+  /** how the realistic mannequin bends, for poses (src/sim/pose.ts) */
+  rig?: Rig;
 }
 
 const stadium = (girth: number, depth: number) => {

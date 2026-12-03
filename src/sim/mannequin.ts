@@ -242,6 +242,8 @@ export interface FittedMannequin {
   /** where the hair frame maps to on this head */
   headFrame: { c: V3; half: V3; top: number };
   eyes: { c: V3; r: number }[];
+  /** joints on the fitted body (shoulder, elbow, wrist, hip, knee, ankle on the + and - sides; neck), for posing */
+  joints: Record<string, V3>;
 }
 
 /** Sizes and poses a figure onto the measured avatar. */
@@ -341,6 +343,7 @@ export function fitFigure(data: MannequinData, fig: Figure, body: BodyModel, m: 
   fns[1] = head;
   const kFoot = Math.min(1.25, Math.max(0.8, kH));
   const armJoints: [V3, V3] = [column(J['l-shoulder']), column(J['r-shoulder'])];
+  const joints: Record<string, V3> = { neck: column(J['neck']) };
   for (const [s, side, cs] of [['+', 'l', 'R'], ['-', 'r', 'L']] as const) {
     // each limb starts where the torso carries its joint, so shoulder and hip stay joined
     const ua = limbFn(`upperArm${s}`, `${side}-shoulder`, `${side}-elbow`, `upperArm${cs}`, column(J[`${side}-shoulder`]));
@@ -349,6 +352,12 @@ export function fitFigure(data: MannequinData, fig: Figure, body: BodyModel, m: 
     // the ankle over the avatar's, at the figure's ankle height so the feet stand on the floor
     const A = limb(`shin${cs}`).b;
     const sn = limbFn(`shin${s}`, `${side}-knee`, `${side}-ankle`, `shin${cs}`, th.at, [A[0], J[`${side}-ankle`][1] * kFoot, A[2]]);
+    joints[`shoulder${s}`] = column(J[`${side}-shoulder`]);
+    joints[`elbow${s}`] = ua.at;
+    joints[`wrist${s}`] = fa.at;
+    joints[`hip${s}`] = column(J[`${side}-upper-leg`]);
+    joints[`knee${s}`] = th.at;
+    joints[`ankle${s}`] = sn.at;
     fns[SEGS.indexOf(`upperArm${s}`)] = ua.fn;
     fns[SEGS.indexOf(`forearm${s}`)] = fa.fn;
     fns[SEGS.indexOf(`thigh${s}`)] = th.fn;
@@ -423,7 +432,7 @@ export function fitFigure(data: MannequinData, fig: Figure, body: BodyModel, m: 
     c[1] -= minY;
     return { c, r: fig.eyeRadius * sh };
   });
-  return { figure: fig, positions: out, headFrame, eyes, armJoints, hpsY: Y(L.hps) };
+  return { figure: fig, positions: out, headFrame, eyes, armJoints, hpsY: Y(L.hps), joints };
 }
 
 /**
@@ -545,6 +554,7 @@ export function mannequinBody(body: BodyModel, fit: FittedMannequin, data: Manne
       armJointL: fit.armJoints[1],
     },
     surface: { key: `${fit.figure.id}|${JSON.stringify(m)}|${body.landmarks.armAngleDeg}`, positions: fit.positions, triangles: data.triangles },
+    rig: { segIndex: data.segIndex, segWeight: data.segWeight, joints: fit.joints, waistY: L.waistY, height: m.height },
   };
 }
 

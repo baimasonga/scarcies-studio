@@ -116,8 +116,9 @@ export interface Project {
   /**
    * The fitting mannequin: arm angle, and its look (src/sim/mannequin.ts).
    * figure: 'auto' (default, by garment), 'simple' (the rounded-section avatar) or a body type id.
+   * pose: the realistic mannequin's pose in the mirror (src/sim/pose.ts), 'fitting' when absent.
    */
-  avatar: { armAngleDeg: number; figure?: string; skin?: string; hair?: string; hairColour?: string };
+  avatar: { armAngleDeg: number; figure?: string; skin?: string; hair?: string; hairColour?: string; pose?: string };
   assets: Record<string, Asset>;
   patternSnapshot?: PatternSnapshot;
   /**
