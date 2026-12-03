@@ -807,6 +807,7 @@ try {
   await page.locator('[data-testid=m-waist] input, input[data-testid=m-waist]').first().press('Escape');
   await page.click('.mat-wrap', { position: { x: 5, y: 300 } });
   await page.keyboard.press('Control+3');
+  await page.waitForTimeout(600); // the columns slide to the new layout
   const fitWs = await H(() => ({ cls: document.querySelector('[data-testid=studio]').className, mirrorW: document.querySelector('.dock.mirror').getBoundingClientRect().width, tool: document.querySelector('.rail button.on')?.getAttribute('data-testid') }));
   check('Stages: Ctrl+3 opens the Fit workspace with a bigger mirror and Fit Warp', fitWs.cls.includes('stage-fit') && fitWs.mirrorW > 450 && fitWs.tool === 'tool-warp', fitWs);
   await page.keyboard.press('Tab');
