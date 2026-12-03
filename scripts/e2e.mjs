@@ -38,6 +38,14 @@ const consoleLines = [];
 page.on('console', (m) => consoleLines.push(`${m.type()}: ${m.text()}`.slice(0, 300)));
 
 const H = (fn, arg) => page.evaluate(fn, arg);
+// File > New: pick a template, outfit:<id> or block:<id> from the New gallery
+async function newFrom(value) {
+  await page.click('[data-testid=menu-file]');
+  await page.click('[data-testid="cmd-file.new"]');
+  if (value.startsWith('outfit:')) await page.click('[data-testid=new-tab-outfits]');
+  if (value.startsWith('block:')) await page.click('[data-testid=new-tab-blocks]');
+  await page.click(`[data-testid="new-${value}"]`);
+}
 // slow CI machines render WebGL in software and share the CPU with the solver
 const SETTLE_TIMEOUT = Number(process.env.E2E_SETTLE_TIMEOUT_MS ?? 240000);
 async function waitSettled(prevGen = Infinity, timeoutMs = SETTLE_TIMEOUT) {
@@ -132,6 +140,8 @@ function diffCentroid(a, b) {
 }
 
 try {
+  // the older checks click pieces across the whole mat: start with the mirror docked, not floating over it
+  await page.addInitScript(() => { try { if (!sessionStorage.getItem('e2e-init')) { sessionStorage.setItem('e2e-init', '1'); localStorage.setItem('scarcies.mirror', 'dock'); } } catch {} });
   await page.goto(`http://localhost:${PORT}/`);
   await page.waitForFunction(() => !!window.__scarcies);
   const s0 = await waitSettled();
@@ -187,7 +197,7 @@ try {
   await (await dlTech).saveAs(`${OUT}/e2e-tech-sheet.pdf`);
   check('export: illustration JPEG and technical sheet PDF written', readFileSync(`${OUT}/e2e-illustration.jpg`)[0] === 0xff && readFileSync(`${OUT}/e2e-tech-sheet.pdf`).toString('latin1', 0, 5) === '%PDF-', {});
   await page.screenshot({ path: `${OUT}/e2e-03-print-desk.png` });
-  await page.getByRole('button', { name: 'Design & fitting' }).click();
+  await page.click('[data-testid=stage-design]');
 
   // --- save, reload, reopen ---
   const saved = await H(() => window.__scarcies.serialize());
@@ -370,7 +380,7 @@ try {
       const g = document.querySelector('[data-piece="front"]');
       const m = g.getScreenCTM();
       const pt = new DOMPoint(q.x, q.y).matrixTransform(m);
-      return { x: pt.x, y: pt.y };
+      return { x: pt.x, y: pt.y, pxPerMm: Math.hypot(m.a, m.b) };
     });
     await page.mouse.move(onSide.x, onSide.y);
     await page.mouse.click(onSide.x, onSide.y);
@@ -378,7 +388,8 @@ try {
     const d1 = await darts();
     check('Dart tool: clicking the side seam adds a dart there, mirrored on the other side seam', d1.R === 1 && d1.L === 1 && d1.layer.length === 2, d1);
     const pt = center(await page.locator('[data-testid="dart-front-sideR"] .dart-point').boundingBox());
-    await dragBy(pt, -25, 0);
+    // drag the point 50 mm inwards whatever the zoom (the mat's size depends on the panels around it)
+    await dragBy(pt, -50 * onSide.pxPerMm, 0);
     const d2 = await darts();
     await page.fill('[data-testid=dart-width]', '4');
     await page.keyboard.press('Enter');
@@ -514,7 +525,7 @@ try {
   });
   // --- second garment: iro and buba ---
   t = await simTime();
-  await page.selectOption('select[aria-label="New from template"]', 'iro-buba');
+  await newFrom('iro-buba');
   await page.waitForTimeout(500);
   const ib = await H(() => {
     const p = window.__scarcies.getProject();
@@ -550,7 +561,7 @@ try {
 
   // --- third garment: long-sleeve shirt ---
   t = await simTime();
-  await page.selectOption('select[aria-label="New from template"]', 'shirt-classic');
+  await newFrom('shirt-classic');
   await page.waitForTimeout(500);
   const sh = await H(() => {
     const p = window.__scarcies.getProject();
@@ -597,7 +608,7 @@ try {
 
   // --- fourth garment: agbada ---
   t = await simTime();
-  await page.selectOption('select[aria-label="New from template"]', 'agbada');
+  await newFrom('agbada');
   await page.waitForTimeout(500);
   const ag = await H(() => {
     const p = window.__scarcies.getProject();
@@ -616,7 +627,7 @@ try {
 
   // --- fifth garment: sokoto ---
   t = await simTime();
-  await page.selectOption('select[aria-label="New from template"]', 'sokoto');
+  await newFrom('sokoto');
   await page.waitForTimeout(500);
   const so = await H(() => {
     const pat = window.__scarcies.getPattern();
@@ -638,7 +649,7 @@ try {
   await page.screenshot({ path: `${OUT}/e2e-sokoto-3d.png` });
 
   // --- embroidery and trims, on a fresh agbada ---
-  await page.selectOption('select[aria-label="New from template"]', 'agbada');
+  await newFrom('agbada');
   await page.waitForTimeout(500);
   await page.click('[data-testid="open-library"]');
   await page.click('[data-testid="lib-tab-embroidery"]');
@@ -692,8 +703,10 @@ try {
   await page.fill('[data-testid=block-name]', 'House agbada, short');
   await page.click('[data-testid=block-save]');
   const blkStored = await H(() => JSON.parse(localStorage.getItem('scarcies-studio.blocks.v1') ?? '{}').blocks?.map((b) => b.name) ?? []);
-  const blkOption = await page.locator('select[aria-label="New from template"] option', { hasText: 'House agbada, short' }).getAttribute('value');
-  await page.selectOption('select[aria-label="New from template"]', blkOption);
+  await page.click('[data-testid=menu-file]');
+  await page.click('[data-testid="cmd-file.new"]');
+  await page.click('[data-testid=new-tab-blocks]');
+  await page.locator('.new-card', { hasText: 'House agbada, short' }).click();
   await page.waitForTimeout(500);
   const blkAfter = await H(() => { const p = window.__scarcies.getProject(); return { template: p.template.id, garment: p.template.garment, alterations: p.alterations.length, trims: p.trims.length, length: window.__scarcies.getPattern().dimensions.length }; });
   check('Workshop blocks: a design saved as a block is kept on this computer and starts a new project with the same cut', blkStored.includes('House agbada, short') && blkAfter.template.startsWith('block:') && blkAfter.garment === 'agbada' && blkAfter.alterations === 0 && blkAfter.trims === 0 && Math.abs(blkAfter.length - blkBefore.length) < 0.01, { blkStored, blkBefore, blkAfter });
@@ -702,7 +715,7 @@ try {
 
   // --- ensemble: agbada over buba over sokoto ---
   t = await simTime();
-  await page.selectOption('select[aria-label="New from template"]', 'agbada-ensemble');
+  await newFrom('agbada-ensemble');
   await page.waitForTimeout(500);
   const ens = await H(() => ({
     tabs: [...document.querySelectorAll('.part-tabs .part-tab')].map((b) => b.textContent),
@@ -734,7 +747,7 @@ try {
   check('Ensemble: undo puts the buba back', ensUndo.join() === 'sokoto,buba,shirt', { ensUndo });
 
   // --- garment parts: a dress designed from a blank canvas, then an outfit ---
-  await page.selectOption('select[aria-label="New from template"]', 'blank');
+  await newFrom('blank');
   await page.waitForTimeout(400);
   const blank = await H(() => ({ empty: !!document.querySelector('[data-testid=empty-mat]'), pieces: window.__scarcies.getPattern().pieces.length }));
   check('Parts: the blank canvas opens with no pieces and offers starting parts', blank.empty && blank.pieces === 0, blank);
@@ -750,24 +763,82 @@ try {
   const dressStats = await waitSettled();
   check('Parts: bodice, skirt, sweetheart neck and puff sleeves snapped on from the blank canvas, seams match and it drapes', dress.includes('skirtFront') && dress.includes('front') && /seams match/.test(dressSeams) && dressStats.maxSeamGap < 6, { dress, dressSeams, stats: dressStats });
   await page.screenshot({ path: `${OUT}/parts-dress.png` });
-  await page.selectOption('select[aria-label="New from template"]', 'outfit:senator');
+  await newFrom('outfit:senator');
   const senator = await H(() => window.__waitFor(() => ({ pieces: window.__scarcies.getPattern().pieces.map((p) => p.id), parts: (window.__scarcies.getProject().parts ?? []).map((x) => x.id) }), (x) => x.pieces.includes('collar')));
   check('Parts: the senator outfit starts with collar, placket, cuffs and pocket, worn with sokoto', ['collar', 'placket', 'cuff#R', 'pocket'].every((x) => senator.pieces.includes(x)) && senator.parts.includes('sokoto'), senator);
 
   const senApplied = await H(() => window.__waitFor(() => window.__scarcies.applied(), (x) => x.includes('pocket')));
   check('3D: the senator chest pocket and placket strips are shown on the draped front', ['pocket', 'placket'].every((x) => senApplied.includes(x)), { senApplied });
-  await page.selectOption('select[aria-label="New from template"]', 'outfit:kaftan-placket');
+  await newFrom('outfit:kaftan-placket');
   const filaApplied = await H(() => window.__waitFor(() => window.__scarcies.applied(), (x) => x.includes('filaBand')));
   check('3D: the kaftan outfit shows its fila on the head and its placket on the front', ['filaBand', 'filaCrown', 'placket'].every((x) => filaApplied.includes(x)), { filaApplied });
   await page.waitForTimeout(1500);
   await page.screenshot({ path: `${OUT}/parts-kaftan-fila-3d.png` });
   t = await simTime();
-  await page.selectOption('select[aria-label="New from template"]', 'outfit:kaba-peplum');
+  await newFrom('outfit:kaba-peplum');
   const kp = await H(() => window.__waitFor(() => window.__scarcies.getPattern().pieces.map((p) => p.id), (x) => x.includes('peplumFront')));
   const kpStats = await waitSettled(t);
   const kp3d = await H(() => window.__scarcies.garment().pieces.map((p) => p.id));
   check('Parts: kaba with peplum has a peplum, sleeve ruffles and a gele; it drapes with the peplum and ruffles, the gele is cut only', ['peplumFront', 'peplumBack', 'sleeveRuffle#R', 'gele', 'wrapper'].every((x) => kp.includes(x)) && kp3d.includes('peplumFront') && kp3d.includes('sleeveRuffle#R') && !kp3d.includes('gele') && kpStats.maxSeamGap < 10, { kp, kp3d, stats: kpStats });
   await page.screenshot({ path: `${OUT}/parts-kaba-peplum.png` });
+  // --- app chrome: menus, command palette, workflow stages, shortcuts ---
+  await page.click('[data-testid=menu-view]');
+  const viewMenu = await page.locator('[role=menu] [role^=menuitem]').allInnerTexts();
+  await page.keyboard.press('Escape');
+  check('Menu bar: View lists the four workflow stages and the panels, with their shortcuts', viewMenu.some((x) => /Fit workspace\s*Ctrl\+3/.test(x)) && viewMenu.some((x) => /Layers panel/.test(x)), { viewMenu });
+  await page.keyboard.press('Alt+t');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  const altTool = await H(() => document.querySelector('.rail button.on')?.getAttribute('data-testid'));
+  check('Menu bar: Alt+T opens Tools from the keyboard and Enter picks the tool', altTool === 'tool-point', { altTool });
+  await page.click('[data-testid=open-palette]');
+  await page.fill('[data-testid=palette-input]', 'new iro buba');
+  const palHits = await page.locator('.palette-item b').allInnerTexts();
+  await page.keyboard.press('Enter');
+  const palGarment = await H(() => window.__waitFor(() => window.__scarcies.getPattern().garment, (g) => g === 'iro-buba'));
+  check('Command palette: typing "new iro buba" finds the template and Enter starts it', palHits[0] === 'New iro and buba' && palGarment === 'iro-buba', { palHits: palHits.slice(0, 3), palGarment });
+  await page.keyboard.press('Control+k');
+  await page.fill('[data-testid=palette-input]', 'waist');
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(200);
+  const focusM = await H(() => ({ stage: document.querySelector('.stage.on')?.getAttribute('data-testid'), focused: document.activeElement?.closest('[data-testid]')?.getAttribute('data-testid') }));
+  check('Command palette: a measurement opens the Measure stage with its field ready to type', focusM.stage === 'stage-measure' && focusM.focused === 'm-waist', focusM);
+  await page.locator('[data-testid=m-waist] input, input[data-testid=m-waist]').first().press('Escape');
+  await page.click('.mat-wrap', { position: { x: 5, y: 300 } });
+  await page.keyboard.press('Control+3');
+  await page.waitForTimeout(600); // the columns slide to the new layout
+  const fitWs = await H(() => ({ cls: document.querySelector('[data-testid=studio]').className, mirrorW: document.querySelector('.dock.mirror').getBoundingClientRect().width, tool: document.querySelector('.rail button.on')?.getAttribute('data-testid') }));
+  check('Stages: Ctrl+3 opens the Fit workspace with a bigger mirror and Fit Warp', fitWs.cls.includes('stage-fit') && fitWs.mirrorW > 450 && fitWs.tool === 'tool-warp', fitWs);
+  await page.keyboard.press('Tab');
+  const focusOn = await H(() => ({ insp: getComputedStyle(document.querySelector('.inspector')).display, dock: getComputedStyle(document.querySelector('.dockcol')).display }));
+  await page.keyboard.press('Tab');
+  check('View: Tab hides the panels around the cutting mat and shows them again', focusOn.insp === 'none' && focusOn.dock === 'none' && (await H(() => getComputedStyle(document.querySelector('.inspector')).display)) !== 'none', focusOn);
+  await page.keyboard.press('F1');
+  const sheet = await page.locator('[data-testid=shortcut-sheet] .sheet-row').count();
+  await page.keyboard.press('Escape');
+  check('Help: F1 shows the keyboard shortcut sheet', sheet > 15, { rows: sheet });
+  await page.keyboard.press('Control+2');
+  await page.click('[data-testid=mirror-dock]');
+  const floatM = await H(() => !!document.querySelector('[data-testid=float-mirror] .dock.mirror canvas'));
+  check('Panels: in the Design stage the fitting mirror floats over the cutting mat', floatM, { floatM });
+  await page.click('[data-testid=panels-collapse]');
+  await page.click('[data-testid=strip-layers]');
+  await page.waitForTimeout(400);
+  const fly = await H(() => ({ insp: document.querySelector('.inspector').getBoundingClientRect().right, layersX: document.querySelector('.dock.layers').getBoundingClientRect().x, w: innerWidth, mat: document.querySelector('.table').getBoundingClientRect().width }));
+  await page.click('[data-testid=strip-layers]');
+  await page.click('[data-testid=panels-collapse]');
+  check('Panels: collapsed to icons the mat widens, and the Layers panel slides out from the strip', fly.insp <= 64 && fly.layersX > fly.w - 420 && fly.layersX < fly.w - 300 && fly.mat > 1400, fly);
+  const popPromise = context.waitForEvent('page');
+  await page.click('[data-testid=mirror-popout]');
+  const pop = await popPromise;
+  await pop.waitForSelector('.dock.mirror canvas');
+  // the popped-out mirror is a new 3D view: its drape counts generations from the start again
+  const popStats = await waitSettled(-1);
+  await pop.close();
+  await page.waitForSelector('[data-testid=float-mirror] canvas');
+  check('Panels: the mirror pops out to its own window, drapes there, and comes back when that window closes', popStats.phase === 'settled', { phase: popStats.phase });
+  await page.screenshot({ path: `${OUT}/app-chrome.png` });
   check('no network requests outside the app (bundled assets only)', external.length === 0, { external });
   check('no page errors', errors.length === 0, { errors });
 } catch (e) {

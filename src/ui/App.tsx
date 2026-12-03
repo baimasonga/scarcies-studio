@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BUNDLED_ASSETS } from '../assets/catalog';
 import { BUNDLED_TEMPLATES, Project, newProjectFromTemplate, designParams, projectGarment, serializeProject, parseProject, Asset, Motif, partView, writePartView, wornGarments, draftProject, addPart, removePart, PART_CHOICES, convertToParts, newProjectFromOutfit, retargetTrims } from '../core/project';
-import { OUTFITS, Outfit, GarmentPart, outfitDesign, withPart, partById } from '../core/partsLibrary';
+import { OUTFITS, Outfit, GarmentPart, outfitDesign, withPart, partById, GARMENT_PARTS } from '../core/partsLibrary';
 import { PartsPanel } from './PartsPanel';
 import type { GarmentType } from '../core/garment';
 import { MEASUREMENT_INFO, Unit, fmt, validateMeasurements, MeasurementKey } from '../core/measurements';
@@ -21,7 +21,12 @@ import { appliedPieces, headwearShapes } from '../render/applied';
 import { FABRIC_PRESETS, presetById, SimStats } from '../sim/solver';
 import { BakedPiece, bakePiece, loadAssetImages } from '../render/texture';
 import { CuttingMat, Selection, AlterDrag, ShapeFn } from './Canvas';
-import { ToolRail, LayersPanel, HistoryPanel, ToolOptions } from './Panels';
+import { ToolRail, LayersPanel, HistoryPanel, ToolOptions, TOOL_ORDER } from './Panels';
+import { MenuBar, StageBar, Stage, StageId, useHotkeys, Kbd } from './MenuBar';
+import { CommandPalette, ShortcutSheet } from './CommandPalette';
+import { NewDialog } from './NewDialog';
+import { PopoutWindow } from './Popout';
+import { Command, Menu, pushRecent } from './commands';
 import { NumField, fmtSigned } from './fields';
 import { FittingRoom, FittingRoomHandle } from './FittingRoom';
 import { PrintDesk } from './PrintDesk';
@@ -72,6 +77,26 @@ export function App() {
   const [path, setPath] = useState<string | null>(null);
   const [dirty, setDirty] = useState(false);
   const [tab, setTab] = useState<'studio' | 'print'>('studio');
+  const [workspace, setWorkspace] = useState<'measure' | 'design' | 'fit'>('design');
+  const [panels, setPanels] = useState({ inspector: true, mirror: true, layers: true, history: true });
+  const [focusMode, setFocusMode] = useState(false);
+  const [paletteOpen, setPaletteOpen] = useState(false);
+  const [newOpen, setNewOpen] = useState(false);
+  const [sheetOpen, setSheetOpen] = useState(false);
+  // Photoshop-style panels: the fitting mirror floats, docks or pops out to its own window;
+  // the side columns collapse to an icon strip and slide out on demand
+  const [mirrorMode, setMirrorMode] = useState<'float' | 'dock' | 'window'>(() => {
+    try {
+      const m = localStorage.getItem('scarcies.mirror');
+      return m === 'dock' ? 'dock' : 'float';
+    } catch {
+      return 'float';
+    }
+  });
+  const [dockCollapsed, setDockCollapsed] = useState(false);
+  const [inspCollapsed, setInspCollapsed] = useState(false);
+  const [flyout, setFlyout] = useState<'inspector' | 'mirror' | 'layers' | 'history' | null>(null);
+  const [mirrorPos, setMirrorPos] = useState<{ x: number; y: number } | null>(null);
   const [notice, setNotice] = useState<{ kind: 'info' | 'warn' | 'error'; text: string; action?: { label: string; run(): void } } | null>(null);
   const [images, setImages] = useState<Map<string, HTMLImageElement>>(new Map());
   const [baked, setBaked] = useState<Map<string, BakedPiece>>(new Map());
@@ -795,7 +820,7 @@ export function App() {
         saveProject(e.shiftKey);
         return;
       }
-      if (typing || tab !== 'studio' || libTab) return;
+      if (typing || tab !== 'studio' || libTab || partsTab || paletteOpen || newOpen || sheetOpen) return;
       if (mod && e.key.toLowerCase() === 'z') {
         e.preventDefault();
         e.shiftKey ? redo() : undo();
@@ -1548,6 +1573,272 @@ export function App() {
     );
   }
 
+  // ---------- menu bar, workflow stages and command palette ----------
+  const stage: StageId = tab === 'print' ? 'print' : workspace;
+  const goStage = (s: StageId) => {
+    if (s === 'print') return setTab('print');
+    setTab('studio');
+    setWorkspace(s);
+    if (s === 'measure') setSelection({ kind: 'client' });
+    if (s === 'fit' && workspace !== 'fit') setTool('warp');
+  };
+  const seamProblems = diagnostics.problems.length;
+  const cutCount = printablePieces(pattern).length;
+  const stages: Stage[] = [
+    {
+      id: 'measure',
+      label: 'Measure',
+      keys: 'Ctrl+1',
+      tone: mProblems.length ? 'warn' : 'ok',
+      status: mProblems.length ? `${mProblems.length} to check` : `${project.client.name}`,
+      hint: 'Take the client\'s measurements. Everything is drafted from them.',
+    },
+    {
+      id: 'design',
+      label: 'Design',
+      keys: 'Ctrl+2',
+      tone: pattern.pieces.length === 0 ? 'idle' : seamProblems ? 'warn' : 'ok',
+      status: pattern.pieces.length === 0 ? 'Blank canvas' : seamProblems ? `${seamProblems} seam problem${seamProblems > 1 ? 's' : ''}` : `${diagnostics.seams.length} seams match`,
+      hint: 'Shape the pattern on the cutting mat: parts, lines, darts, fabric and motifs.',
+    },
+    {
+      id: 'fit',
+      label: 'Fit',
+      keys: 'Ctrl+3',
+      tone: mesh.vertexCount === 0 ? 'idle' : paused ? 'idle' : !simInfo || simInfo.s.phase !== 'settled' ? 'busy' : 'ok',
+      status: mesh.vertexCount === 0 ? 'Nothing to drape' : paused ? 'Paused' : !simInfo ? 'Starting…' : simInfo.s.phase === 'settled' ? 'Draped on the avatar' : simInfo.s.phase === 'sewing' ? 'Sewing…' : 'Settling…',
+      hint: 'A big fitting mirror, with Fit Warp to pin in or let out where it drapes wrong.',
+    },
+    {
+      id: 'print',
+      label: 'Cut & print',
+      keys: 'Ctrl+4',
+      tone: cutCount ? 'ok' : 'idle',
+      status: cutCount ? `${cutCount} pieces to cut` : 'Nothing to cut',
+      hint: 'Print the pattern at full size, tiled on A4, and the tech sheet for the workroom.',
+    },
+  ];
+  // ---------- panels: floating mirror, pop-out window, collapsible columns ----------
+  const mirrorAt: 'float' | 'dock' | 'window' = mirrorMode === 'window' ? 'window' : stage === 'fit' || mirrorMode === 'dock' ? 'dock' : 'float';
+  const setMirror = (m: 'float' | 'dock' | 'window') => {
+    if (m === 'float' && stage === 'fit') setWorkspace('design');
+    setMirrorMode(m);
+    setPanels((x) => ({ ...x, mirror: true }));
+    if (m !== 'window') {
+      try {
+        localStorage.setItem('scarcies.mirror', m);
+      } catch {
+        // remembered for this session only
+      }
+    }
+  };
+  const startMirrorDrag = (e: React.PointerEvent) => {
+    if ((e.target as HTMLElement).closest('button')) return;
+    const panel = (e.currentTarget as HTMLElement).closest('.float-mirror') as HTMLElement | null;
+    const table = panel?.parentElement;
+    if (!panel || !table) return;
+    const pr = panel.getBoundingClientRect();
+    const tr = table.getBoundingClientRect();
+    const dx = e.clientX - pr.left;
+    const dy = e.clientY - pr.top;
+    const move = (ev: PointerEvent) =>
+      setMirrorPos({
+        x: Math.min(Math.max(ev.clientX - tr.left - dx, -pr.width + 80), tr.width - 80),
+        y: Math.min(Math.max(ev.clientY - tr.top - dy, 0), tr.height - 40),
+      });
+    const up = () => (window.removeEventListener('pointermove', move), window.removeEventListener('pointerup', up));
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    e.preventDefault();
+  };
+  // a slid-out panel closes when you work somewhere else
+  useEffect(() => {
+    if (!flyout) return;
+    const down = (e: MouseEvent) => !(e.target as HTMLElement).closest?.('.inspector, .dockcol, .panel-strip, .lib-overlay, .palette-overlay') && setFlyout(null);
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && setFlyout(null);
+    window.addEventListener('mousedown', down);
+    window.addEventListener('keydown', esc);
+    return () => (window.removeEventListener('mousedown', down), window.removeEventListener('keydown', esc));
+  }, [flyout]);
+  const stripClick = (k: 'inspector' | 'mirror' | 'layers' | 'history') => {
+    setFocusMode(false);
+    if (!panels[k]) return setPanels((x) => ({ ...x, [k]: true }));
+    if (k === 'mirror' && mirrorAt !== 'dock') return mirrorAt === 'float' ? togglePanel('mirror') : undefined;
+    const collapsed = k === 'inspector' ? inspCollapsed : dockCollapsed;
+    if (collapsed) setFlyout((f) => (f === k ? null : k));
+    else setFlyout(null);
+  };
+  const showPanel = (k: keyof typeof panels) => panels[k] && !focusMode;
+  const studioClass = [
+    'studio',
+    `stage-${workspace}`,
+    tab === 'print' ? 'hidden' : '',
+    showPanel('inspector') ? '' : 'no-insp',
+    inspCollapsed ? 'insp-collapsed' : '',
+    dockCollapsed ? 'dock-collapsed' : '',
+    flyout ? `fly-${flyout}` : '',
+    !(showPanel('mirror') && mirrorAt === 'dock') && !showPanel('layers') && !showPanel('history') ? 'no-dock' : '',
+    ...(['mirror', 'layers', 'history'] as const).filter((k) => !showPanel(k)).map((k) => `hide-${k}`),
+  ]
+    .filter(Boolean)
+    .join(' ');
+  const zoomKey = (key: string) => window.dispatchEvent(new KeyboardEvent('keydown', { key }));
+  const togglePanel = (k: keyof typeof panels) => {
+    setFocusMode(false);
+    setPanels((x) => ({ ...x, [k]: focusMode ? true : !x[k] }));
+  };
+  const mainAsset = project.assets[project.fabric.assetId] ?? BUNDLED_ASSETS.find((a) => a.id === project.fabric.assetId);
+  const fillFabric = fabricAssets.find((a) => a.id === fillAsset);
+  const LIB_NAMES: [LibTab, string, string?][] = [
+    ['material', 'Fabrics and materials…', 'Ctrl+L'],
+    ['print', 'Prints…'],
+    ['motif', 'Motifs…'],
+    ['embroidery', 'Embroidery…'],
+    ['trim', 'Trims…'],
+    ['palette', 'Colour palettes…'],
+  ];
+  const focusMeasurement = (key: string) => {
+    goStage('measure');
+    // the field must be on screen to take the cursor
+    setFocusMode(false);
+    setPanels((x) => ({ ...x, inspector: true }));
+    if (inspCollapsed) setFlyout('inspector');
+    setTimeout(() => {
+      const el = document.querySelector(`[data-testid="m-${key}"]`);
+      const input = (el?.tagName === 'INPUT' ? el : el?.querySelector('input')) as HTMLInputElement | null;
+      input?.focus();
+      input?.select();
+    }, 30);
+  };
+  const commandList: Command[] = [
+    // File
+    { id: 'file.new', group: 'File', label: 'New…', keys: 'Ctrl+N', global: true, hint: 'Start from a template, an outfit or one of your blocks', run: () => setNewOpen(true) },
+    { id: 'file.open', group: 'File', label: 'Open…', keys: 'Ctrl+O', global: true, run: openProject },
+    { id: 'file.save', group: 'File', label: 'Save', keys: 'Ctrl+S', bind: false, run: () => saveProject(false) },
+    { id: 'file.saveAs', group: 'File', label: 'Save as…', keys: 'Ctrl+Shift+S', bind: false, run: () => saveProject(true) },
+    { id: 'file.saveBlock', group: 'File', label: 'Save as workshop block…', keywords: 'template house reuse', run: () => (goStage('design'), setSelection({ kind: 'block' }), setBlockForm({ name: `${garment.name}, ${project.client.name}`, note: '', keepClient: true })) },
+    { id: 'file.importFabric', group: 'File', label: 'Import fabric photo…', keywords: 'image picture ankara', run: importFabric },
+    // Edit
+    { id: 'edit.undo', group: 'Edit', label: history.index > 0 ? `Undo ${history.entries[history.index].label}` : 'Undo', keys: 'Ctrl+Z', bind: false, enabled: canUndo(history), run: undo },
+    { id: 'edit.redo', group: 'Edit', label: canRedo(history) ? `Redo ${history.entries[history.index + 1].label}` : 'Redo', keys: 'Ctrl+Y', bind: false, enabled: canRedo(history), run: redo },
+    { id: 'edit.delete', group: 'Edit', label: 'Delete selected', keys: 'Delete', bind: false, enabled: ['alteration', 'motif', 'trim', 'dart', 'node'].includes(selection.kind), keywords: 'remove', run: deleteSelected },
+    { id: 'edit.newAlteration', group: 'Edit', label: 'New alteration layer', keywords: 'layer', run: () => (goStage('design'), newAlteration()) },
+    { id: 'edit.newFreehand', group: 'Edit', label: 'New freehand layer', keywords: 'layer shape draw', run: () => (goStage('design'), newFreehandLayer()) },
+    { id: 'app.palette', group: 'Edit', label: 'Find a command…', keys: 'Ctrl+K, Ctrl+Shift+P', global: true, palette: false, keywords: 'search palette', run: () => setPaletteOpen(true) },
+    // Garment
+    { id: 'garment.client', group: 'Garment', label: 'Client measurements', keywords: 'body size', run: () => goStage('measure') },
+    { id: 'garment.block', group: 'Garment', label: 'Garment block and design', keywords: 'style length ease', run: () => (goStage('design'), setSelection({ kind: 'block' })) },
+    { id: 'garment.fabric', group: 'Garment', label: 'Fabric, motifs and trims', keywords: 'cloth', run: () => (goStage('design'), setSelection({ kind: 'fabric' })) },
+    { id: 'garment.parts', group: 'Garment', label: 'Parts library…', keys: 'Ctrl+B', keywords: 'neckline collar sleeve skirt build', run: () => setPartsTab('build') },
+    { id: 'garment.outfits', group: 'Garment', label: 'Outfits from parts…', keywords: 'senator kaba boubou', run: () => setPartsTab('outfits') },
+    ...PART_CHOICES.map((c) => ({ id: `wear.${c.type}`, group: 'Garment', label: `Wear with ${c.name.toLowerCase()}`, keywords: 'ensemble add layer', run: () => wearWith(c.type) })),
+    { id: 'garment.seams', group: 'Garment', label: seamProblems ? `Seam check (${seamProblems} problem${seamProblems > 1 ? 's' : ''})` : 'Seam check', keywords: 'match length', run: () => setSeamsOpen(true) },
+    // Library
+    ...LIB_NAMES.map(([t, label, keys]) => ({ id: `lib.${t}`, group: 'Library', label, keys, run: () => setLibTab(t) })),
+    // Tools
+    ...TOOL_ORDER.map((id) => {
+      const t = TOOLS.find((x) => x.id === id)!;
+      return { id: `tool.${t.id}`, group: 'Tools', label: t.name, keys: t.key, bind: false, checked: tool === t.id, keywords: `${t.like} ${t.workroom}`, hint: t.workroom, run: () => (tab === 'print' && goStage('design'), setTool(t.id)) };
+    }),
+    // View
+    ...stages.map((s) => ({ id: `stage.${s.id}`, group: 'View', label: s.id === 'print' ? 'Cut & print' : `${s.label} workspace`, keys: s.keys, checked: stage === s.id, hint: s.hint, keywords: 'stage workflow', run: () => goStage(s.id) })),
+    { id: 'view.zoomIn', group: 'View', label: 'Zoom in', keys: '+', bind: false, enabled: tab === 'studio', run: () => zoomKey('+') },
+    { id: 'view.zoomOut', group: 'View', label: 'Zoom out', keys: '-', bind: false, enabled: tab === 'studio', run: () => zoomKey('-') },
+    { id: 'view.fit', group: 'View', label: 'Fit pattern to window', keys: '0', bind: false, enabled: tab === 'studio', run: () => zoomKey('0') },
+    ...(['front', 'side', 'back'] as const).map((vw) => ({ id: `mirror.${vw}`, group: 'View', label: `Mirror: ${vw} view`, keywords: '3d avatar camera', run: () => fitting.current?.setView(vw) })),
+    { id: 'sim.pause', group: 'View', label: 'Pause the drape', checked: paused, keywords: 'simulation cloth 3d', run: () => { const next = !paused; setPaused(next); fitting.current?.pause(next); } },
+    { id: 'view.ghost', group: 'View', label: 'Show the original block', checked: showGhost, keywords: 'ghost outline', run: () => setShowGhost((x) => !x) },
+    { id: 'mirror.window', group: 'View', label: 'Mirror in its own window', checked: mirrorAt === 'window', keywords: 'pop out second screen 3d', run: () => setMirror(mirrorAt === 'window' ? 'float' : 'window') },
+    { id: 'mirror.float', group: 'View', label: 'Mirror floating over the mat', checked: mirrorAt === 'float', keywords: '3d', run: () => setMirror('float') },
+    { id: 'mirror.dock', group: 'View', label: 'Mirror docked in the panel column', checked: mirrorAt === 'dock', keywords: '3d', run: () => setMirror('dock') },
+    { id: 'panel.collapse', group: 'View', label: 'Collapse panels to icons', checked: inspCollapsed && dockCollapsed, keywords: 'slide out compact', run: () => { const c = !(inspCollapsed && dockCollapsed); setInspCollapsed(c); setDockCollapsed(c); setFlyout(null); } },
+    { id: 'panel.inspector', group: 'View', label: 'Properties panel', checked: showPanel('inspector'), keywords: 'inspector', run: () => togglePanel('inspector') },
+    { id: 'panel.mirror', group: 'View', label: 'Fitting mirror panel', checked: showPanel('mirror'), keywords: '3d', run: () => togglePanel('mirror') },
+    { id: 'panel.layers', group: 'View', label: 'Layers panel', checked: showPanel('layers'), run: () => togglePanel('layers') },
+    { id: 'panel.history', group: 'View', label: 'History panel', checked: showPanel('history'), run: () => togglePanel('history') },
+    {
+      id: 'view.focus',
+      group: 'View',
+      label: 'Focus on the cutting mat',
+      keys: 'Tab',
+      checked: focusMode,
+      keywords: 'hide panels fullscreen',
+      bindWhen: () => {
+        const a = document.activeElement;
+        return !a || a === document.body || !!a.closest('.mat-wrap');
+      },
+      run: () => (goStage(stage === 'print' ? 'design' : stage), setFocusMode((x) => !x)),
+    },
+    // Help
+    { id: 'help.shortcuts', group: 'Help', label: 'Keyboard shortcuts', keys: 'F1, ?', run: () => setSheetOpen(true) },
+    { id: 'help.about', group: 'Help', label: 'About Scarcies Studio', run: () => setNotice({ kind: 'info', text: 'Scarcies Studio: pattern drafting, 3D fitting and full-size printing for West African dressmaking. Works offline; your files stay on this computer.' }) },
+    // palette only: start something new, snap on a part, jump to a measurement or a piece
+    ...BUNDLED_TEMPLATES.map((t) => ({ id: `new.${t.id}`, group: 'New', label: `New ${t.name.toLowerCase()}`, hint: t.description, keywords: 'template start', browse: false, run: () => newProject(t.id) })),
+    ...OUTFITS.map((o) => ({ id: `new.outfit.${o.id}`, group: 'New', label: `New outfit: ${o.name}`, hint: o.note, keywords: `outfit ${o.region} ${o.who}`, browse: false, run: () => newProject(`outfit:${o.id}`) })),
+    ...blocks.blocks.map((b) => ({ id: `new.block.${b.id}`, group: 'New', label: `New from block ${b.name}`, hint: b.note, keywords: 'workshop block', browse: false, run: () => newProject(`block:${b.id}`) })),
+    ...GARMENT_PARTS.map((x) => ({ id: `part.${x.id}`, group: 'Parts', label: `Add ${x.name.toLowerCase()}`, hint: x.note, keywords: `part ${x.category} ${x.seenIn.join(' ')}`, browse: false, run: () => (goStage('design'), snapPart(x)) })),
+    ...MEASUREMENT_INFO.map((m) => ({ id: `measure.${m.key}`, group: 'Measurements', label: `${m.label}: ${f(project.client.measurements[m.key])}`, hint: m.how, keywords: 'measurement measure body', browse: false, run: () => focusMeasurement(m.key) })),
+    ...printablePieces(pattern).map((pc) => ({ id: `piece.${pc.id}`, group: 'Pieces', label: `Select ${pc.name.toLowerCase()}`, keywords: 'piece pattern', browse: false, run: () => (goStage('design'), setSelection({ kind: 'piece', id: pc.id })) })),
+    ...project.alterations.map((a) => ({ id: `layer.${a.id}`, group: 'Layers', label: `Select layer ${a.name}`, keywords: 'layer alteration', browse: false, run: () => (goStage('design'), setSelection({ kind: 'alteration', id: a.id })) })),
+  ];
+  const mirrorPanel = (
+          <section className={`dock mirror at-${mirrorAt}`} aria-label="Fitting mirror" data-testid="mirror">
+            <header onPointerDown={mirrorAt === 'float' ? startMirrorDrag : undefined}>
+              <h2>Fitting mirror</h2>
+              <span className="views">
+                <button onClick={() => { const next = !paused; setPaused(next); fitting.current?.pause(next); }} title="Pause or resume the cloth simulation">
+                  {paused ? '▶' : '❚❚'}
+                </button>
+                {(['front', 'side', 'back'] as const).map((v) => (
+                  <button key={v} onClick={() => fitting.current?.setView(v)}>
+                    {v[0].toUpperCase() + v.slice(1)}
+                  </button>
+                ))}
+                <span className="mh-sep" />
+                {mirrorAt !== 'window' && (
+                  <button className="mh-icon" onClick={() => setMirror(mirrorAt === 'float' ? 'dock' : 'float')} title={mirrorAt === 'float' ? 'Dock in the panel column' : 'Float over the cutting mat'} aria-label={mirrorAt === 'float' ? 'Dock the mirror' : 'Float the mirror'} data-testid="mirror-dock">
+                    {mirrorAt === 'float' ? '⇥' : '⧉'}
+                  </button>
+                )}
+                <button className="mh-icon" onClick={() => setMirror(mirrorAt === 'window' ? 'float' : 'window')} title={mirrorAt === 'window' ? 'Bring the mirror back into the app' : 'Open the mirror in its own window (put it on a second screen)'} aria-label={mirrorAt === 'window' ? 'Bring the mirror back' : 'Pop the mirror out to its own window'} data-testid="mirror-popout">
+                  {mirrorAt === 'window' ? '⤓' : '⤢'}
+                </button>
+                {mirrorAt === 'float' && (
+                  <button className="mh-icon" onClick={() => togglePanel('mirror')} title="Hide the mirror (View > Fitting mirror panel brings it back)" aria-label="Hide the mirror">
+                    ×
+                  </button>
+                )}
+              </span>
+            </header>
+            <FittingRoom ref={fitting} mesh={mesh} initial={initial} body={body} fabric={fabricPhysics} baked={bakedAll} applied={applied} headwear={headwear} paused={paused} onStats={(st, ms) => setSimInfo({ s: st, ms })} />
+            <details className="approx">
+              <summary>What the avatar and cloth approximate</summary>
+              <p>
+                Avatar is generated from height, chest, waist, hip, neck, shoulder width and arm length. Torso sections are rounded rectangles with the entered girths; depth is estimated. Body heights are fixed proportions of height. Not modelled: bust shape, posture, belly, seat, asymmetry. Arms are held out at {project.avatar.armAngleDeg}° so sleeves can settle.
+              </p>
+              <p>Cloth: position-based solver with stretch, bending, sewing, gravity, body collisions, friction and cloth-to-cloth contact (point against surface, so very tight creases can still pinch through). An ensemble drapes all its garments together in the outer garment's fabric preset.</p>
+            </details>
+          </section>
+  );
+  const commandMap = new Map(commandList.map((c) => [c.id, c]));
+  const MENUS: Menu[] = [
+    { id: 'file', label: 'File', mnemonic: 'F', items: ['file.new', 'file.open', '-', 'file.save', 'file.saveAs', 'file.saveBlock', '-', 'file.importFabric', '-', 'stage.print'] },
+    { id: 'edit', label: 'Edit', mnemonic: 'E', items: ['edit.undo', 'edit.redo', '-', 'edit.delete', '-', 'edit.newAlteration', 'edit.newFreehand', '-', 'app.palette'] },
+    { id: 'garment', label: 'Garment', mnemonic: 'G', items: ['garment.client', 'garment.block', 'garment.fabric', '-', 'garment.parts', 'garment.outfits', { label: 'Wear with', items: PART_CHOICES.map((c) => `wear.${c.type}`) }, '-', 'garment.seams'] },
+    { id: 'library', label: 'Library', mnemonic: 'L', items: LIB_NAMES.map(([t]) => `lib.${t}`) },
+    { id: 'tools', label: 'Tools', mnemonic: 'T', items: TOOL_ORDER.flatMap((id, i) => (i === 4 || i === 7 ? ['-', `tool.${id}`] : [`tool.${id}`])) },
+    {
+      id: 'view',
+      label: 'View',
+      mnemonic: 'V',
+      items: ['stage.measure', 'stage.design', 'stage.fit', 'stage.print', '-', 'view.zoomIn', 'view.zoomOut', 'view.fit', '-', { label: 'Fitting mirror', items: ['mirror.window', 'mirror.float', 'mirror.dock', '-', 'mirror.front', 'mirror.side', 'mirror.back', '-', 'sim.pause'] }, 'view.ghost', '-', 'panel.inspector', 'panel.mirror', 'panel.layers', 'panel.history', 'panel.collapse', 'view.focus'],
+    },
+    { id: 'help', label: 'Help', mnemonic: 'H', items: ['help.shortcuts', 'app.palette', '-', 'help.about'] },
+  ];
+  const overlayOpen = paletteOpen || newOpen || sheetOpen || !!libTab || !!partsTab;
+  useHotkeys(commandList, overlayOpen, pushRecent);
+  const initials = project.client.name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('') || '?';
+
   const toggleAlteration = (id: string) => {
     const a = project.alterations.find((x) => x.id === id);
     if (a) setAlteration(id, (x) => (x.visible = !x.visible), `${a.visible ? 'Hid' : 'Showed'} "${a.name}"`);
@@ -1561,67 +1852,84 @@ export function App() {
 
   return (
     <div className="app">
-      <header className="topbar">
-        <div className="brand">
-          <span className="logo" aria-hidden>
-            ◆
-          </span>
-          Scarcies Studio
+      <header className="chrome">
+        <div className="titlebar">
+          <div className="brand">
+            <span className="logo" aria-hidden>
+              ◆
+            </span>
+            Scarcies Studio
+          </div>
+          <MenuBar menus={MENUS} commands={commandMap} onRan={pushRecent} />
+          <div className="doc-title">
+            <input className="project-name" value={project.name} onChange={(e) => update((p) => ({ ...p, name: e.target.value }), 'Project name', 'project-name')} aria-label="Project name" />
+            {dirty ? (
+              <span className="dirty" title="Unsaved changes (Ctrl+S saves)">
+                unsaved
+              </span>
+            ) : (
+              path && <span className="saved">saved</span>
+            )}
+          </div>
+          <button className="cmdk" onClick={() => setPaletteOpen(true)} data-testid="open-palette" title="Search every command, garment, part and measurement">
+            <svg viewBox="0 0 24 24" width="15" height="15" aria-hidden>
+              <path d="M10.5 4a6.5 6.5 0 110 13 6.5 6.5 0 010-13M15.5 15.5L20 20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" />
+            </svg>
+            <span>Search commands, garments, parts…</span>
+            <Kbd keys="Ctrl+K" />
+          </button>
         </div>
-        <input className="project-name" value={project.name} onChange={(e) => update((p) => ({ ...p, name: e.target.value }), 'Project name', 'project-name')} aria-label="Project name" />
-        {dirty && <span className="dirty">unsaved</span>}
-        <button onClick={undo} disabled={!canUndo(history)} title="Undo (Ctrl+Z)" aria-label="Undo">
-          ↶
-        </button>
-        <button onClick={redo} disabled={!canRedo(history)} title="Redo (Ctrl+Y)" aria-label="Redo">
-          ↷
-        </button>
-        <div className="spacer" />
-        <select aria-label="New from template" value="" onChange={(e) => e.target.value && newProject(e.target.value)}>
-          <option value="">New from template…</option>
-          <optgroup label="Templates">
-            {BUNDLED_TEMPLATES.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.name}
-              </option>
-            ))}
-          </optgroup>
-          <optgroup label="Outfits from parts">
-            {OUTFITS.map((o) => (
-              <option key={o.id} value={`outfit:${o.id}`}>
-                {o.name}
-              </option>
-            ))}
-          </optgroup>
-          {blocks.blocks.length > 0 && (
-            <optgroup label="Workshop blocks">
-              {blocks.blocks.map((b) => (
-                <option key={b.id} value={`block:${b.id}`}>
-                  {b.name}
-                </option>
-              ))}
-            </optgroup>
-          )}
-        </select>
-        <button onClick={() => setPartsTab('build')} data-testid="open-parts" title="Garment parts: necklines, collars, sleeves, skirts and more to snap on, and outfits made from them">
-          Parts
-        </button>
-        <button onClick={() => setLibTab('material')} data-testid="open-library" title="Fabrics, prints, motifs and colour palettes">
-          Library
-        </button>
-        <button onClick={openProject}>Open…</button>
-        <button onClick={() => saveProject(false)} data-testid="save" title="Save (Ctrl+S)">
-          Save
-        </button>
-        <button onClick={() => saveProject(true)}>Save as…</button>
-        <nav className="tabs">
-          <button className={tab === 'studio' ? 'on' : ''} onClick={() => setTab('studio')}>
-            Design &amp; fitting
-          </button>
-          <button className={tab === 'print' ? 'on' : ''} onClick={() => setTab('print')} data-testid="tab-print">
-            Print desk
-          </button>
-        </nav>
+        <div className="appbar">
+          <div className="ab-group">
+            <button className="icon" onClick={() => setNewOpen(true)} title="New (Ctrl+N)" aria-label="New" data-testid="new-garment">
+              <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden>
+                <path d="M6 3h8l4 4v14H6zM14 3v4h4M12 10v7M8.5 13.5h7" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" strokeLinecap="round" />
+              </svg>
+            </button>
+            <button className="icon" onClick={openProject} title="Open (Ctrl+O)" aria-label="Open">
+              <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden>
+                <path d="M3 7V5h6l2 2h9v3M3 7v12h15l3-9H6l-3 9" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" />
+              </svg>
+            </button>
+            <button className="icon" onClick={() => saveProject(false)} data-testid="save" title="Save (Ctrl+S)" aria-label="Save">
+              <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden>
+                <path d="M5 4h11l3 3v13H5zM8 4v5h7V4M8 20v-6h8v6" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinejoin="round" />
+              </svg>
+            </button>
+            <span className="ab-sep" />
+            <button className="icon" onClick={undo} disabled={!canUndo(history)} title={canUndo(history) ? `Undo ${history.entries[history.index].label} (Ctrl+Z)` : 'Undo (Ctrl+Z)'} aria-label="Undo">
+              <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden>
+                <path d="M9 7L4 12l5 5M4 12h11a5 5 0 010 10h-3" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            </button>
+            <button className="icon" onClick={redo} disabled={!canRedo(history)} title={canRedo(history) ? `Redo ${history.entries[history.index + 1].label} (Ctrl+Y)` : 'Redo (Ctrl+Y)'} aria-label="Redo">
+              <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden>
+                <path d="M15 7l5 5-5 5M20 12H9a5 5 0 000 10h3" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            </button>
+          </div>
+          <StageBar stages={stages} stage={stage} onStage={goStage} />
+          <div className="ab-group right">
+            <button className="client-chip" onClick={() => goStage('measure')} title={`${project.client.name}: open the measurements (Ctrl+1)`} data-testid="client-chip">
+              <span className="avatar" aria-hidden>
+                {initials}
+              </span>
+              <span className="cc-text">
+                <b>{project.client.name}</b>
+                <small>
+                  {garment.name}
+                  {worn.length > 1 ? ` + ${worn.length - 1} worn with it` : ''}
+                </small>
+              </span>
+            </button>
+            <button onClick={() => setPartsTab('build')} data-testid="open-parts" title="Garment parts: necklines, collars, sleeves, skirts and more to snap on, and outfits made from them (Ctrl+B)">
+              Parts
+            </button>
+            <button onClick={() => setLibTab('material')} data-testid="open-library" title="Fabrics, prints, motifs and colour palettes (Ctrl+L)">
+              Library
+            </button>
+          </div>
+        </div>
       </header>
       {notice && (
         <div className={`notice ${notice.kind}`} role="status">
@@ -1632,12 +1940,31 @@ export function App() {
           </button>
         </div>
       )}
-      <main className={`studio ${tab === 'print' ? 'hidden' : ''}`}>
-        <ToolRail tool={tool} onTool={setTool} />
+      <main
+        className={studioClass}
+        data-testid="studio"
+      >
+        <ToolRail
+          tool={tool}
+          onTool={setTool}
+          swatches={{
+            main: mainAsset?.dataUrl,
+            mainName: mainAsset?.name,
+            fill: fillFabric?.dataUrl,
+            fillName: fillFabric?.name,
+            onMain: () => setLibTab('material'),
+            onFill: () => setTool('fill'),
+          }}
+        />
         <aside className="inspector" aria-label="Properties" data-testid="inspector">
           {inspector()}
         </aside>
         <section className="table">
+          {mirrorAt === 'float' && (
+            <div className="float-mirror" style={mirrorPos ? { left: mirrorPos.x, top: mirrorPos.y, right: 'auto', bottom: 'auto' } : undefined} data-testid="float-mirror">
+              {mirrorPanel}
+            </div>
+          )}
           <nav className="part-tabs" aria-label="Garments in this ensemble">
             {worn.length > 1 &&
               [...worn].reverse().map((w) => (
@@ -1742,29 +2069,7 @@ export function App() {
           />
         </section>
         <aside className="dockcol">
-          <section className="dock mirror" aria-label="Fitting mirror">
-            <header>
-              <h2>Fitting mirror</h2>
-              <span className="views">
-                <button onClick={() => { const next = !paused; setPaused(next); fitting.current?.pause(next); }} title="Pause or resume the cloth simulation">
-                  {paused ? '▶' : '❚❚'}
-                </button>
-                {(['front', 'side', 'back'] as const).map((v) => (
-                  <button key={v} onClick={() => fitting.current?.setView(v)}>
-                    {v[0].toUpperCase() + v.slice(1)}
-                  </button>
-                ))}
-              </span>
-            </header>
-            <FittingRoom ref={fitting} mesh={mesh} initial={initial} body={body} fabric={fabricPhysics} baked={bakedAll} applied={applied} headwear={headwear} onStats={(st, ms) => setSimInfo({ s: st, ms })} />
-            <details className="approx">
-              <summary>What the avatar and cloth approximate</summary>
-              <p>
-                Avatar is generated from height, chest, waist, hip, neck, shoulder width and arm length. Torso sections are rounded rectangles with the entered girths; depth is estimated. Body heights are fixed proportions of height. Not modelled: bust shape, posture, belly, seat, asymmetry. Arms are held out at {project.avatar.armAngleDeg}° so sleeves can settle.
-              </p>
-              <p>Cloth: position-based solver with stretch, bending, sewing, gravity, body collisions, friction and cloth-to-cloth contact (point against surface, so very tight creases can still pinch through). An ensemble drapes all its garments together in the outer garment's fabric preset.</p>
-            </details>
-          </section>
+          {mirrorAt === 'dock' && mirrorPanel}
           <LayersPanel
             project={project}
             selection={selection}
@@ -1804,6 +2109,33 @@ export function App() {
             onDeleteFitting={(id) => update((p) => ((p.fittings = p.fittings.filter((x) => x.id !== id)), p), 'Deleted fitting')}
           />
         </aside>
+        <nav className="panel-strip" aria-label="Panels">
+          <button className="ps-collapse" onClick={() => { const c = !(inspCollapsed || dockCollapsed); setInspCollapsed(c); setDockCollapsed(c); setFlyout(null); }} title={inspCollapsed || dockCollapsed ? 'Expand the panels' : 'Collapse the panels to icons'} aria-label={inspCollapsed || dockCollapsed ? 'Expand panels' : 'Collapse panels to icons'} data-testid="panels-collapse">
+            {inspCollapsed || dockCollapsed ? '«' : '»'}
+          </button>
+          {(
+            [
+              ['inspector', 'Properties', 'M5 4h14v16H5zM8 8h8M8 12h8M8 16h5'],
+              ['mirror', 'Fitting mirror', 'M12 3.5a2 2 0 110 4 2 2 0 110-4M7 9.5h10l-1.5 5h-2l.5 6h-4l.5-6h-2z'],
+              ['layers', 'Layers', 'M12 4l9 4.5-9 4.5-9-4.5zM3 12.5l9 4.5 9-4.5M3 16.5l9 4.5 9-4.5'],
+              ['history', 'History', 'M4 12a8 8 0 108-8 8 8 0 00-6 2.7M4 4v4h4M12 8v4l3 2'],
+            ] as const
+          ).map(([k, label, d]) => (
+            <button
+              key={k}
+              className={`${showPanel(k) ? 'shown' : ''} ${flyout === k ? 'on' : ''}`}
+              onClick={() => stripClick(k)}
+              title={`${label}${k === 'mirror' && mirrorAt === 'window' ? ' (in its own window)' : ''}`}
+              aria-label={label}
+              aria-pressed={showPanel(k)}
+              data-testid={`strip-${k}`}
+            >
+              <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden>
+                <path d={d} fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+              </svg>
+            </button>
+          ))}
+        </nav>
         <footer className="statusbar">
           <span className="hint" data-testid="tool-hint">
             <b>{toolInfo.name}:</b> {toolInfo.hint}
@@ -1872,6 +2204,30 @@ export function App() {
           onSnap={snapPart}
           onOutfit={useOutfit}
           onClose={() => setPartsTab(null)}
+        />
+      )}
+      {mirrorAt === 'window' && (
+        <PopoutWindow
+          title={`Fitting mirror - ${project.name}`}
+          name="scarcies-mirror"
+          onClose={(blocked) => {
+            setMirrorMode('float');
+            if (blocked) setNotice({ kind: 'warn', text: 'The mirror could not open in its own window here, so it floats over the cutting mat instead. Drag its title bar to move it.' });
+          }}
+        >
+          {mirrorPanel}
+        </PopoutWindow>
+      )}
+      {paletteOpen && <CommandPalette commands={commandList} onClose={() => setPaletteOpen(false)} onRan={pushRecent} />}
+      {newOpen && <NewDialog blocks={blocks} onNew={newProject} onClose={() => setNewOpen(false)} />}
+      {sheetOpen && (
+        <ShortcutSheet
+          menus={MENUS}
+          commands={commandMap}
+          extra={[
+            { group: 'On the cutting mat', items: [['Pan (hold)', 'Space'], ['Nudge a point 1 mm', '←'], ['Nudge 10 mm', 'Shift+←']] },
+          ]}
+          onClose={() => setSheetOpen(false)}
         />
       )}
       {tab === 'print' && <PrintDesk project={project} pattern={pattern} fitting={fitting} baked={baked} onNotice={(t, k) => setNotice({ kind: k ?? 'info', text: t })} />}

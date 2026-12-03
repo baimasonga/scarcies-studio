@@ -36,6 +36,8 @@ interface Props {
   /** caps on the head: fixed shapes */
   headwear?: HeadwearShape[];
   onStats?: (s: SimStats, msPerStep: number) => void;
+  /** start the drape paused (the mirror was moved to another place while paused) */
+  paused?: boolean;
 }
 
 const TARGET = new THREE.Vector3(0, 1050, 0);
@@ -46,7 +48,7 @@ function viewPosition(v: ViewName, d = 4300) {
   return new THREE.Vector3(d, 1100, 0);
 }
 
-export const FittingRoom = forwardRef<FittingRoomHandle, Props>(function FittingRoom({ mesh, initial, body, fabric, baked, applied = [], headwear = [], onStats }, ref) {
+export const FittingRoom = forwardRef<FittingRoomHandle, Props>(function FittingRoom({ mesh, initial, body, fabric, baked, applied = [], headwear = [], onStats, paused = false }, ref) {
   const host = useRef<HTMLDivElement>(null);
   const three = useRef<{
     renderer: THREE.WebGLRenderer;
@@ -72,6 +74,8 @@ export const FittingRoom = forwardRef<FittingRoomHandle, Props>(function Fitting
   const extraMeshes = useRef<{ mesh: THREE.Mesh; key: string; rest2D: Float32Array; applied?: AppliedPiece }[]>([]);
   const lastX = useRef<Float32Array | null>(null);
   const onStatsRef = useRef(onStats);
+  const pausedRef = useRef(paused);
+  pausedRef.current = paused;
   onStatsRef.current = onStats;
   const [webglError, setWebglError] = useState<string | null>(null);
 
@@ -174,6 +178,7 @@ export const FittingRoom = forwardRef<FittingRoomHandle, Props>(function Fitting
       onStatsRef.current?.(m.stats, m.msPerStep);
     };
     worker.current = w;
+    if (pausedRef.current) w.postMessage({ type: 'pause', paused: true } satisfies ToWorker);
     return () => {
       cancelAnimationFrame(raf);
       ro.disconnect();
