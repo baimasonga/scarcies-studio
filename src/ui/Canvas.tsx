@@ -11,7 +11,7 @@ import { Unit } from '../core/measurements';
 import { BakedPiece } from '../render/texture';
 import { ToolId, Handle, handleDelta, warpDelta, edgeAt, insidePiece, EDGE_NAMES, basePieceId, WarpZone } from '../core/tools';
 import { ResolvedNode, ShapeEdits, ShapeOptions, moveNode, moveEdge, setHandles, insertNode, deleteNode, toggleSmooth, nearestOnEdge, newPointId, nodeName, shapePiece, combineShapes, mirrorEdgeId } from '../core/shape';
-import { Dart, addDart, defaultDart, newDartId } from '../core/darts';
+import { Dart, addDart, defaultDart, dartTowards, newDartId } from '../core/darts';
 import { edgeLength } from '../core/pattern';
 import { DRAG_KEY_PREFIX } from '../core/layers';
 
@@ -69,6 +69,8 @@ interface Props {
   /** resolved points of each piece ("front", "back", "sleeve") with all visible edits */
   nodes: Record<string, ResolvedNode[][]>;
   shapeOpts: ShapeOptions;
+  /** the client's bust points on a front piece, when measured: new darts on the front aim at them */
+  bustApexes?: Vec2[] | null;
   /** `link`: whether this edit moved matching seams too (Alt flips the setting for one drag) */
   onShape(dragId: string, label: string, fn: ShapeFn, link?: boolean): void;
   onShapeEnd(dragId: string, select?: Selection): void;
@@ -376,7 +378,7 @@ export function CuttingMat(props: Props) {
           const r = nearestOnEdge(e.points, ed.local);
           const me = mirrorEdgeId(ed.edgeId);
           const twin = so.mirror && pc.edges.some((x) => x.id === me) ? me : null;
-          return addDart(layer, ed.piece, { edgeId: ed.edgeId, t: r.t, ...defaultDart(polylineLength(e.points)) }, twin, dartId).shapes;
+          return addDart(layer, ed.piece, { edgeId: ed.edgeId, t: r.t, ...defaultDart(polylineLength(e.points)), ...dartTowards(pc, e.points, r.t, props.bustApexes ?? null) }, twin, dartId).shapes;
         });
         props.onShapeEnd(id, { kind: 'dart', piece: ed.piece, id: dartId });
         return;

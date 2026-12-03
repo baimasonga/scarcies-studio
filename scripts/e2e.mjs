@@ -809,6 +809,24 @@ try {
   const focusM = await H(() => ({ stage: document.querySelector('.stage.on')?.getAttribute('data-testid'), focused: document.activeElement?.closest('[data-testid]')?.getAttribute('data-testid') }));
   check('Command palette: a measurement opens the Measure stage with its field ready to type', focusM.stage === 'stage-measure' && focusM.focused === 'm-waist', focusM);
   await page.locator('[data-testid=m-waist] input, input[data-testid=m-waist]').first().press('Escape');
+  // --- the rest of the measurement book: an optional round, its estimate, the avatar and the fit check ---
+  await page.keyboard.press('Control+k');
+  await page.fill('[data-testid=palette-input]', 'round sleeve');
+  await page.keyboard.press('Enter');
+  await page.waitForTimeout(200);
+  const bic = page.locator('input[data-testid=m-bicep]');
+  const bic0 = await H(() => { const el = document.querySelector('input[data-testid=m-bicep]'); return { focused: document.activeElement === el, value: el?.value, ph: el?.placeholder, open: !!el?.closest('details[open]') }; });
+  await bic.fill('56');
+  await bic.press('Enter');
+  const bic1 = await H(() => window.__waitFor(() => ({ m: window.__scarcies.getProject().client.measurements.bicep, ra: window.__scarcies.body().limbs.find((c) => c.name === 'upperArmR').ra, note: document.querySelector('[data-testid=fit-notes]')?.innerText ?? '' }), (r) => r.m === 560 && Math.abs(r.ra * 2 * Math.PI - 560) < 0.5)); // the avatar follows after the 3D debounce
+  await page.screenshot({ path: `${OUT}/measurement-book.png` });
+  await bic.fill('');
+  await bic.press('Enter');
+  const bic2 = await H(() => window.__waitFor(() => ({ has: 'bicep' in window.__scarcies.getProject().client.measurements, note: !!document.querySelector('[data-testid=fit-notes]') }), (r) => !r.has));
+  check('Measurement book: the palette opens Round sleeve in its group, empty with the estimate shown; typed, it sizes the arm and checks the sleeve; cleared, it is estimated again',
+    bic0.focused && bic0.open && bic0.value === '' && /≈/.test(bic0.ph) && Math.abs(bic1.ra * 2 * Math.PI - 560) < 0.5 && /tight on a 56\.0 cm upper arm/.test(bic1.note) && !bic2.has && !bic2.note,
+    { bic0, bic1, bic2 });
+  await bic.press('Escape');
   await page.click('.mat-wrap', { position: { x: 5, y: 300 } });
   await page.keyboard.press('Control+3');
   await page.waitForTimeout(600); // the columns slide to the new layout

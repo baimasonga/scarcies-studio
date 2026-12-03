@@ -5,6 +5,7 @@
 // inputs; a snapshot of key dimensions is stored to detect drift.
 
 import { Measurements, DEFAULT_MEASUREMENTS, Unit } from './measurements';
+import { FitNote, fitChecks } from './fitCheck';
 import { DEFAULT_KAFTAN } from './kaftan';
 import { DEFAULT_SHIRT } from './shirt';
 import { DEFAULT_AGBADA } from './agbada';
@@ -496,6 +497,12 @@ export function wornGarments(p: Project): { index: number; prefix: string; name:
   ];
 }
 
+/** Every garment worn, held against the extra rounds taken (round sleeve, wrist, armhole, thigh). */
+export function projectFitChecks(p: Project): FitNote[] {
+  const worn = wornGarments(p);
+  return worn.flatMap((g) => fitChecks(draftProject(g.view), p.client.measurements, p.client.unit, worn.length > 1 ? g.name.toLowerCase() : ''));
+}
+
 export function snapshot(pattern: Pattern): PatternSnapshot {
   const pieces: PatternSnapshot['pieces'] = {};
   for (const piece of pattern.pieces) {
@@ -583,6 +590,7 @@ function migrate(raw: any): Project {
   p.template.garment ??= 'kaftan'; // v1 to v3 projects are all kaftans
   p.garment = { ...garmentDef(p.template.garment).defaults, ...p.garment };
   p.client.measurements = { ...DEFAULT_MEASUREMENTS, ...p.client.measurements };
+  // measurements added later (shoulder to waist, round sleeve…) stay absent: the app estimates them
   p.motifs ??= [];
   p.trims ??= [];
   p.assets ??= {};

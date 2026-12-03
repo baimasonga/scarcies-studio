@@ -388,7 +388,8 @@ export function fitFigure(data: MannequinData, fig: Figure, body: BodyModel, m: 
     { y: B.hipY, want: m.hip },
     { y: B.waistY, want: m.waist },
     { y: B.chestY, want: m.chest },
-  ];
+    ...(B.tapes ?? []).map((t) => ({ y: t.y, want: t.girth })),
+  ].sort((a, b) => a.y - b.y);
   for (let pass = 0; pass < 4; pass++) {
     const ky: number[] = [body.torso[0].y - 150];
     const kf: number[] = [1];

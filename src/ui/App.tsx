@@ -1,10 +1,10 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { BUNDLED_ASSETS } from '../assets/catalog';
-import { BUNDLED_TEMPLATES, Project, newProjectFromTemplate, designParams, projectGarment, serializeProject, parseProject, Asset, Motif, partView, writePartView, wornGarments, draftProject, addPart, removePart, PART_CHOICES, convertToParts, newProjectFromOutfit, retargetTrims } from '../core/project';
+import { BUNDLED_TEMPLATES, Project, newProjectFromTemplate, designParams, projectGarment, serializeProject, parseProject, Asset, Motif, partView, writePartView, wornGarments, draftProject, addPart, removePart, PART_CHOICES, convertToParts, newProjectFromOutfit, retargetTrims, projectFitChecks } from '../core/project';
 import { OUTFITS, Outfit, GarmentPart, outfitDesign, withPart, partById, GARMENT_PARTS } from '../core/partsLibrary';
 import { PartsPanel } from './PartsPanel';
 import type { GarmentType } from '../core/garment';
-import { MEASUREMENT_INFO, Unit, fmt, validateMeasurements, MeasurementKey } from '../core/measurements';
+import { MEASUREMENT_INFO, MEASUREMENT_GROUPS, MEASUREMENT_BY_KEY, Unit, fmt, validateMeasurements, isTaken, MeasurementGroup } from '../core/measurements';
 import { GarmentParams, resolveAutoParams } from '../core/garment';
 import { garmentDef } from '../core/garments';
 import { printablePieces } from '../core/kaftan';
@@ -13,7 +13,7 @@ import { Alteration, History, historyStart, historyPush, historyGo, canUndo, can
 import { ShapeEdits, ShapeOptions, seamPartners, mirrorEdgeId, applyShapes, resolvePiece, trueSleeveToArmholes, moveNode, deleteNode, toggleSmooth, setEdgeLength, setEdgeAngle, edgeAngle, moveEdge, nodeName, selfIntersects, ResolvedNode, shapePiece, combineShapes, shapedEdgeLength } from '../core/shape';
 import { edgeLength } from '../core/pattern';
 import { v, bounds, polylineLength } from '../core/geometry';
-import { addDart, updateDart, removeDart, findDart, dartsOf, defaultDart, newDartId, DART_LIMITS } from '../core/darts';
+import { addDart, updateDart, removeDart, findDart, dartsOf, defaultDart, dartTowards, bustApexes, newDartId, DART_LIMITS } from '../core/darts';
 import { ToolId, TOOLS, toolByKey, basePieceId, EDGE_NAMES } from '../core/tools';
 import { buildBody } from '../sim/body';
 import { fitFigure, loadMannequins, mannequinBody, MannequinData, resolveFigure, resolveLook } from '../sim/mannequin';
@@ -625,7 +625,7 @@ export function App() {
       const pc = basePattern.pieces.find((x) => basePieceId(x.id) === base)!;
       const e = shapePiece(pc, combineShapes([others, layer])[base]).edges.find((x) => x.id === edgeId)!;
       const me = mirrorEdgeId(edgeId);
-      return addDart(layer, base, { edgeId, t, ...defaultDart(polylineLength(e.points)) }, shapeOpts.mirror && pc.edges.some((x) => x.id === me) ? me : null, id).shapes;
+      return addDart(layer, base, { edgeId, t, ...defaultDart(polylineLength(e.points)), ...dartTowards(pc, e.points, t, bustApexes(project.client.measurements)) }, shapeOpts.mirror && pc.edges.some((x) => x.id === me) ? me : null, id).shapes;
     });
     setSelection({ kind: 'dart', piece: base, id });
   };
@@ -960,6 +960,9 @@ export function App() {
   }, [project.name, dirty]);
 
   const mProblems = validateMeasurements(project.client.measurements);
+  // the optional measurement group opened by hand or by the command palette
+  const [openMeasure, setOpenMeasure] = useState<MeasurementGroup | null>(null);
+  const fitNotes = useMemo(() => projectFitChecks(project), [project.client, project.garment, project.alterations, project.parts, project.template.garment]);
   const toolInfo = TOOLS.find((t) => t.id === tool)!;
 
   // ---------- inspector (properties of the selected layer) ----------
@@ -981,24 +984,60 @@ export function App() {
               </button>
             ))}
           </div>
-          {MEASUREMENT_INFO.map((info) => (
-            <NumField
-              key={info.key}
-              label={info.label}
-              mm={project.client.measurements[info.key]}
-              unit={unit}
-              min={info.min}
-              max={info.max}
-              help={`${info.how}\n\nAvatar: ${info.avatarUse}`}
-              testId={`m-${info.key}`}
-              onChange={(mm) => update((p) => ((p.client.measurements[info.key as MeasurementKey] = mm), p), `${info.label} ${f(mm)}`)}
-            />
-          ))}
+          {MEASUREMENT_GROUPS.map((g) => {
+            const infos = MEASUREMENT_INFO.filter((i) => i.group === g.id);
+            const fields = infos.map((info) => (
+              <NumField
+                key={info.key}
+                label={info.label}
+                mm={project.client.measurements[info.key] ?? 0}
+                unit={unit}
+                min={info.min}
+                max={info.max}
+                optional={g.id !== 'main'}
+                estimate={info.estimate?.(project.client.measurements)}
+                help={`${info.how}\n\nPattern: ${info.patternUse}\nAvatar: ${info.avatarUse}${info.book !== info.label ? `\n\nIn a measurement book: "${info.book}".` : ''}`}
+                testId={`m-${info.key}`}
+                onChange={(mm) =>
+                  update(
+                    (p) => {
+                      if (mm > 0) p.client.measurements[info.key] = mm;
+                      else delete p.client.measurements[info.key];
+                      return p;
+                    },
+                    mm > 0 ? `${info.label} ${f(mm)}` : `${info.label} cleared`,
+                  )
+                }
+              />
+            ));
+            if (g.id === 'main') return <Fragment key={g.id}>{fields}</Fragment>;
+            const taken = infos.filter((i) => isTaken(project.client.measurements, i.key)).length;
+            return (
+              <details key={g.id} className="mgroup" open={taken > 0 || openMeasure === g.id} onToggle={(e) => (e.currentTarget.open ? setOpenMeasure(g.id) : openMeasure === g.id && setOpenMeasure(null))} data-testid={`mgroup-${g.id}`}>
+                <summary>
+                  {g.label} <span className="count">{taken ? `${taken} of ${infos.length} taken` : 'optional'}</span>
+                </summary>
+                <p className="sub">{g.note}</p>
+                {fields}
+              </details>
+            );
+          })}
           {mProblems.map((x) => (
             <p className="warn" key={x}>
               {x}
             </p>
           ))}
+          {fitNotes.length > 0 && (
+            <div className="fitnotes" data-testid="fit-notes">
+              <h3>Pattern against the body</h3>
+              {fitNotes.map((n) => (
+                <p className={n.ok ? 'ok' : 'warn'} key={n.text}>
+                  {n.ok ? '✓ ' : ''}
+                  {n.text}
+                </p>
+              ))}
+            </div>
+          )}
           <MannequinPanel
             avatar={project.avatar}
             garment={project.template.garment}
@@ -1014,6 +1053,7 @@ export function App() {
               {MEASUREMENT_INFO.map((i) => (
                 <li key={i.key}>
                   <b>{i.label}.</b> {i.how}
+                  {i.group !== 'main' && <em> {i.patternUse}</em>}
                 </li>
               ))}
             </ul>
@@ -1824,6 +1864,8 @@ export function App() {
   ];
   const focusMeasurement = (key: string) => {
     goStage('measure');
+    const g = MEASUREMENT_BY_KEY[key as keyof typeof MEASUREMENT_BY_KEY]?.group;
+    if (g && g !== 'main') setOpenMeasure(g);
     // the field must be on screen to take the cursor
     revealPane('props');
     setTimeout(() => {
@@ -2042,7 +2084,7 @@ export function App() {
     ...OUTFITS.map((o) => ({ id: `new.outfit.${o.id}`, group: 'New', label: `New outfit: ${o.name}`, hint: o.note, keywords: `outfit ${o.region} ${o.who}`, browse: false, run: () => newProject(`outfit:${o.id}`) })),
     ...blocks.blocks.map((b) => ({ id: `new.block.${b.id}`, group: 'New', label: `New from block ${b.name}`, hint: b.note, keywords: 'workshop block', browse: false, run: () => newProject(`block:${b.id}`) })),
     ...GARMENT_PARTS.map((x) => ({ id: `part.${x.id}`, group: 'Parts', label: `Add ${x.name.toLowerCase()}`, hint: x.note, keywords: `part ${x.category} ${x.seenIn.join(' ')}`, browse: false, run: () => (goStage('design'), snapPart(x)) })),
-    ...MEASUREMENT_INFO.map((m) => ({ id: `measure.${m.key}`, group: 'Measurements', label: `${m.label}: ${f(project.client.measurements[m.key])}`, hint: m.how, keywords: 'measurement measure body', browse: false, run: () => focusMeasurement(m.key) })),
+    ...MEASUREMENT_INFO.map((m) => ({ id: `measure.${m.key}`, group: 'Measurements', label: `${m.label}: ${isTaken(project.client.measurements, m.key) ? f(project.client.measurements[m.key]!) : 'not taken'}`, hint: m.how, keywords: 'measurement measure body', browse: false, run: () => focusMeasurement(m.key) })),
     ...printablePieces(pattern).map((pc) => ({ id: `piece.${pc.id}`, group: 'Pieces', label: `Select ${pc.name.toLowerCase()}`, keywords: 'piece pattern', browse: false, run: () => (goStage('design'), setSelection({ kind: 'piece', id: pc.id })) })),
     ...project.alterations.map((a) => ({ id: `layer.${a.id}`, group: 'Layers', label: `Select layer ${a.name}`, keywords: 'layer alteration', browse: false, run: () => (goStage('design'), setSelection({ kind: 'alteration', id: a.id })) })),
   ];
@@ -2333,6 +2375,7 @@ export function App() {
             basePattern={basePattern}
             nodes={nodes}
             shapeOpts={shapeOpts}
+            bustApexes={bustApexes(project.client.measurements)}
             onShape={onShape}
             onShapeEnd={onShapeEnd}
             onDart={(base, id, label, patch, dragId) => editDart(base, id, label, (s) => updateDart(s, base, id, patch), dragId)}

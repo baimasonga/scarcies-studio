@@ -5,7 +5,7 @@
 
 import { Pattern } from '../core/pattern';
 import { Project, designParams, projectGarment } from '../core/project';
-import { MEASUREMENT_INFO, fmt } from '../core/measurements';
+import { MEASUREMENT_INFO, isTaken, fmt } from '../core/measurements';
 import { describeDeltas } from '../core/layers';
 import { Vec2, v, bounds } from '../core/geometry';
 import { Op, Sheet, rect, textWidth } from './drawing';
@@ -122,8 +122,8 @@ export function worksheet({ project, pattern, grade, lessonsDone, student, date 
     text(x, yy, label, 2.9, { color: MUTED });
     text(x + w, yy, val, 2.9, { anchor: 'end' });
   };
-  const ms = MEASUREMENT_INFO;
-  ms.forEach((m, i) => col(M + (i % 2) * 64, y + Math.floor(i / 2) * 4, m.label, fmt(project.client.measurements[m.key], unit)));
+  const ms = MEASUREMENT_INFO.filter((i) => i.group === 'main' || isTaken(project.client.measurements, i.key));
+  ms.forEach((m, i) => col(M + (i % 2) * 64, y + Math.floor(i / 2) * 4, m.label, fmt(project.client.measurements[m.key]!, unit)));
   y += Math.ceil(ms.length / 2) * 4 + 3;
 
   y = heading(y, 'Design lines (block with alterations)', leftW);

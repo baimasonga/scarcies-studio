@@ -25,7 +25,7 @@
 import { Measurements } from './measurements';
 import { Pattern, PatternPiece, PieceEdge, PieceMark, Seam } from './pattern';
 import { Vec2, v, ellipseArc, polylineLength, resample, splitAtLengths } from './geometry';
-import { GarmentDef, GarmentParams, Handle, ParamInfo, WarpZone, bodyDepths } from './garment';
+import { GarmentDef, GarmentParams, Handle, ParamInfo, WarpZone, bodyDepths, roundAtChest, roundAtWaist } from './garment';
 import { cubic, mirrorX, smoothThrough } from './iroBuba';
 import { splitAtY } from './shirt';
 
@@ -348,7 +348,7 @@ export function draftParts(m: Measurements, params: GarmentParams): Pattern {
   const hemRuffle = c.ruffle === 1 || c.ruffle === 3;
   const sleeveRuffle = hasBody && c.sleeve > 0 && c.cuff === 0 && (c.ruffle === 2 || c.ruffle === 3);
   const s = p.shoulderSlope;
-  const chestQ = (m.chest + p.chestEase) / 4;
+  const chestQ = ((drop ? roundAtChest(m) : m.chest) + p.chestEase) / 4;
   const AH = p.armholeDepth > 0 ? p.armholeDepth : autoPartsArmhole(m, p);
   const yU = s + AH;
   const nw = p.neckWidth / 2;
@@ -356,7 +356,7 @@ export function draftParts(m: Measurements, params: GarmentParams): Pattern {
   const cw = drop ? sp : Math.max(sp + 15, chestQ);
   const yW = hasBody ? Math.max(yU + 40, D.waist) : D.waist;
   const yH = Math.max(yW + 60, D.hip);
-  const ww = drop ? cw : (m.waist + p.waistEase) / 4;
+  const ww = drop ? cw : (roundAtWaist(m) + p.waistEase) / 4;
   const hipQ = (m.hip + p.hipEase) / 4;
   const yE = atWaist ? yW : Math.max(p.length, yU + 80);
   const fd = p.frontNeckDepth;

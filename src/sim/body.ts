@@ -10,7 +10,7 @@
 //  - Heights of chest, waist, hip, knee etc. are fixed proportions of height.
 //  - Not modelled: bust shape, posture, back curve, belly, asymmetry.
 
-import { Measurements } from '../core/measurements';
+import { Measurements, bodyValue, isTaken } from '../core/measurements';
 import { Sdf, buildSdf, sampleSdf } from './sdf';
 
 export type V3 = [number, number, number];
@@ -47,6 +47,8 @@ export interface BodyModel {
     armDirR: V3;
     armDirL: V3;
     maxHalfDepth: number;
+    /** extra tape levels, only where those rounds were taken */
+    tapes?: { y: number; girth: number }[];
   };
   /**
    * A realistic mannequin's surface (src/sim/mannequin.ts). When present the
@@ -72,21 +74,41 @@ export function buildBody(m: Measurements, armAngleDeg = 22): BodyModel {
   const topL = Math.max(10, m.shoulderWidth / 2 - topR);
 
   const st = (y: number, girth: number, depthRatio: number): Station => ({ y, ...stadium(girth, girth * depthRatio) });
+  // body heights from the lengths taken (or their estimates: waist 0.62 H,
+  // hip 0.52 H, crotch 0.47 H, knee 0.285 H, ankle 0.05 H), kept in order
+  // (when none is taken the original expressions are used as they were: the
+  // drape is sensitive to the last digit, and older projects must not change)
+  const t = (...k: Parameters<typeof isTaken>[1][]) => k.some((x) => isTaken(m, x));
+  const chestY = 0.72 * H;
+  const waistY = t('shoulderToWaist') ? Math.min(chestY - 40, hpsY - bodyValue(m, 'shoulderToWaist')) : 0.62 * H;
+  const hipY = t('shoulderToWaist', 'waistToHip') ? Math.min(waistY - 40, waistY - bodyValue(m, 'waistToHip')) : 0.52 * H;
+  const crotchY = t('shoulderToWaist', 'waistToHip', 'rise') ? Math.min(hipY - 20, waistY - bodyValue(m, 'rise')) : 0.47 * H;
+  const hipJointY = t('shoulderToWaist', 'waistToHip', 'rise') ? crotchY + 0.02 * H : 0.49 * H;
+  const kneeY = t('shoulderToWaist', 'waistToHip', 'rise', 'waistToKnee') ? Math.min(crotchY - 150, waistY - bodyValue(m, 'waistToKnee')) : 0.285 * H;
+  const ankleY = t('shoulderToWaist', 'waistToHip', 'rise', 'waistToKnee', 'trouserLength')
+    ? Math.max(0.03 * H, Math.min(kneeY - 150, waistY - bodyValue(m, 'trouserLength') - 0.01 * H))
+    : 0.05 * H;
   const torso: Station[] = [
-    st(0.47 * H, 0.92 * m.hip, 0.3),
-    st(0.52 * H, m.hip, 0.29),
-    st(0.62 * H, m.waist, 0.27),
-    st(0.72 * H, m.chest, 0.25),
+    st(crotchY, 0.92 * m.hip, 0.3),
+    st(hipY, m.hip, 0.29),
+    st(waistY, m.waist, 0.27),
+    st(chestY, m.chest, 0.25),
     st(0.755 * H, 0.98 * m.chest, 0.24),
   ];
+  // rounds that only shape the body once they are taken
+  const tapes: { y: number; girth: number }[] = [];
+  if (isTaken(m, 'underBust')) tapes.push({ y: chestY - 0.4 * (chestY - waistY), girth: m.underBust! });
+  if (isTaken(m, 'stomach')) tapes.push({ y: waistY - 0.35 * (waistY - hipY), girth: m.stomach! });
+  for (const t of tapes) torso.push(st(t.y, t.girth, t.y > waistY ? 0.26 : 0.32));
   // blend into the shoulder bar so the loft is continuous
   torso.push({ y: topY, l: topL, r: topR });
   torso.sort((a, b) => a.y - b.y);
 
   const a = (armAngleDeg * Math.PI) / 180;
-  const rUpper = 0.052 * m.chest;
-  const rElbow = 0.04 * m.chest;
-  const rWrist = 0.027 * m.chest;
+  // round sleeve and wrist (estimated from the chest when not taken); the elbow between them
+  const rUpper = isTaken(m, 'bicep') ? m.bicep! / (2 * Math.PI) : 0.052 * m.chest;
+  const rWrist = isTaken(m, 'wrist') ? m.wrist! / (2 * Math.PI) : 0.027 * m.chest;
+  const rElbow = isTaken(m, 'bicep') || isTaken(m, 'wrist') ? rWrist + 0.48 * (rUpper - rWrist) : 0.04 * m.chest;
   const mkArm = (side: 1 | -1): Capsule[] => {
     const J: V3 = [side * (m.shoulderWidth / 2 - rUpper * 0.9), topY - 8, 0];
     const d: V3 = [side * Math.cos(a), -Math.sin(a), 0];
@@ -104,16 +126,16 @@ export function buildBody(m: Measurements, armAngleDeg = 22): BodyModel {
     ];
   };
   const hipHalf = torso[1].l + torso[1].r;
-  const rThigh = 0.092 * m.hip;
+  const rThigh = isTaken(m, 'thigh') ? m.thigh! / (2 * Math.PI) : 0.092 * m.hip;
   const rKnee = 0.058 * m.hip;
   const rAnkle = 0.036 * m.hip;
   const mkLeg = (side: 1 | -1): Capsule[] => {
     // legs a little apart (a relaxed stance), so trouser legs fit between them
     const x = side * (hipHalf * 0.48 + 22);
     const s = side > 0 ? 'R' : 'L';
-    const Hp: V3 = [x, 0.49 * H, 0];
-    const K: V3 = [x * 0.95, 0.285 * H, 0];
-    const A: V3 = [x * 0.95, 0.05 * H, -10];
+    const Hp: V3 = [x, hipJointY, 0];
+    const K: V3 = [x * 0.95, kneeY, 0];
+    const A: V3 = [x * 0.95, ankleY, -10];
     return [
       { name: `thigh${s}`, a: Hp, b: K, ra: rThigh, rb: rKnee },
       { name: `shin${s}`, a: K, b: A, ra: rKnee, rb: rAnkle },
@@ -132,15 +154,16 @@ export function buildBody(m: Measurements, armAngleDeg = 22): BodyModel {
     landmarks: {
       hpsY,
       shoulderY: topY,
-      chestY: 0.72 * H,
-      waistY: 0.62 * H,
-      hipY: 0.52 * H,
+      chestY,
+      waistY,
+      hipY,
       armAngleDeg,
       armJointR: armR[0].a,
       armJointL: armL[0].a,
       armDirR: [Math.cos(a), -Math.sin(a), 0],
       armDirL: [-Math.cos(a), -Math.sin(a), 0],
       maxHalfDepth: Math.max(...torso.map((s) => s.r)),
+      ...(tapes.length ? { tapes } : {}),
     },
   };
 }

@@ -5,7 +5,7 @@
 
 import { Measurements } from './measurements';
 import { Pattern, PatternPiece, PieceEdge, Seam } from './pattern';
-import { ParamInfo } from './garment';
+import { ParamInfo, roundAtChest } from './garment';
 import { Vec2, v, ellipseArc, lerp, dist } from './geometry';
 
 export const KAFTAN_DRAFT_VERSION = 1;
@@ -77,7 +77,7 @@ export function autoArmholeDepth(m: Measurements, p: KaftanParams) {
 }
 
 export function draftKaftan(m: Measurements, p: KaftanParams): Pattern {
-  const W = (m.chest + p.chestEase) / 2; // full panel width, front and back each
+  const W = (roundAtChest(m) + p.chestEase) / 2; // full panel width, front and back each (round a big stomach too)
   const hw = W / 2;
   const nw = p.neckWidth / 2;
   const s = p.shoulderSlope;

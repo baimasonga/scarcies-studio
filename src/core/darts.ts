@@ -15,6 +15,7 @@
 import { Pattern, PatternPiece, PieceEdge, Seam, sewingLoop } from './pattern';
 import { Vec2, v, add, sub, scale, dist, len, pointAt, polylineLength, pointInPolygon, splitAtLengths } from './geometry';
 import type { ShapeEdits, PieceShape } from './shape';
+import { Measurements, bodyValue, isTaken } from './measurements';
 
 export interface Dart {
   id: string;
@@ -264,6 +265,38 @@ export function findDart(s: ShapeEdits | undefined, base: string, id: string): D
 export function defaultDart(edgeLen: number): Pick<Dart, 'width' | 'length' | 'angle'> {
   return { width: Math.round(clamp(edgeLen * 0.08, 10, 30)), length: Math.round(clamp(edgeLen * 0.25, 40, 100)), angle: 0 };
 }
+
+/**
+ * The bust points on a front piece (x = 0 at centre front, y = 0 at the high
+ * point of shoulder), when the client's bust point was measured; else null.
+ */
+export function bustApexes(m: Measurements): Vec2[] | null {
+  if (!isTaken(m, 'bustPoint')) return null;
+  const half = bodyValue(m, 'bustSpan') / 2;
+  return [v(half, m.bustPoint!), v(-half, m.bustPoint!)];
+}
+
+/**
+ * A new dart on the front aims at the nearer bust point and stops short of it
+ * (2 cm from the side or waist, as tailors draw them). Null when the point is
+ * not on the piece or out of a dart's reach from there: the usual default then.
+ */
+export function dartTowards(piece: PatternPiece, pts: Vec2[], t: number, apexes: Vec2[] | null, stopShort = 20): Pick<Dart, 'length' | 'angle'> | null {
+  if (!apexes?.length || basePieceOf(piece.id) !== 'front') return null;
+  const loop = sewingLoop(piece);
+  const { p: mid, tangent } = pointAt(pts, clamp(t, 0, 1));
+  let inward = v(-tangent.y, tangent.x);
+  if (!pointInPolygon(add(mid, scale(inward, 2)), loop)) inward = scale(inward, -1);
+  const target = apexes.filter((a) => pointInPolygon(a, loop)).sort((a, b) => dist(a, mid) - dist(b, mid))[0];
+  if (!target) return null;
+  const d = sub(target, mid);
+  const length = Math.round(len(d) - stopShort);
+  const angle = Math.round((Math.atan2(d.x * tangent.x + d.y * tangent.y, d.x * inward.x + d.y * inward.y) * 180) / Math.PI);
+  if (length < DART_LIMITS.length[0] || length > DART_LIMITS.length[1] || Math.abs(angle) > DART_LIMITS.angle[1]) return null;
+  return { length, angle };
+}
+
+const basePieceOf = (id: string) => id.split('#')[0];
 
 /**
  * Add a dart centred at `t` along an edge. With `mirrorEdge` (the matching
