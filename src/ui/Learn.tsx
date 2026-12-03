@@ -7,6 +7,8 @@ import { createContext, Fragment, ReactNode, useContext, useEffect, useLayoutEff
 import { GLOSSARY, TOPIC_NAMES, Term, findTerm, searchGlossary, termById } from '../learn/glossary';
 import { LESSONS, Lesson, LearnAction, LearnProgress, LearnState, currentStep, lessonDone, markStep, parseBody, resetLesson } from '../learn/lessons';
 import type { GarmentType } from '../core/garment';
+import { garmentDef } from '../core/garments';
+import { Assignment, Criterion, EXERCISES, Exercise, describeCriterion, grade, suggestCriteria } from '../learn/assignments';
 
 // ---------- glossary links anywhere in the app ----------
 
@@ -65,7 +67,7 @@ function Body({ text }: { text: string }) {
 
 // ---------- the panel ----------
 
-export type LearnTab = 'lessons' | 'glossary';
+export type LearnTab = 'lessons' | 'practice' | 'glossary';
 
 export interface LearnPanelProps {
   tab: LearnTab;
@@ -82,6 +84,13 @@ export interface LearnPanelProps {
   onPractice(g: GarmentType): void;
   dirty: boolean;
   onClose(): void;
+  /** the assignment or exercise in the open project */
+  assignment?: Assignment;
+  onStartExercise(ex: Exercise): void;
+  onStudent(student: { name: string; group: string }): void;
+  onHandIn(): void;
+  onWorksheet(): void;
+  onMakeAssignment(a: Assignment, startFrom: 'block' | 'design'): void;
 }
 
 const GARMENT_WORD: Partial<Record<GarmentType, string>> = { kaftan: 'kaftan' };
@@ -146,6 +155,7 @@ export function LearnPanel(props: LearnPanelProps) {
         {(
           [
             ['lessons', 'Lessons'],
+            ['practice', props.assignment && !props.assignment.submittedAt ? 'Assignment •' : 'Practice'],
             ['glossary', 'Glossary'],
           ] as const
         ).map(([k, label]) => (
@@ -154,7 +164,7 @@ export function LearnPanel(props: LearnPanelProps) {
           </button>
         ))}
       </nav>
-      <div className="learn-body">{tab === 'lessons' ? <Lessons {...props} /> : <Glossary focus={props.term} />}</div>
+      <div className="learn-body">{tab === 'lessons' ? <Lessons {...props} /> : tab === 'practice' ? <Practice {...props} /> : <Glossary focus={props.term} />}</div>
     </aside>
   );
 }
@@ -363,6 +373,174 @@ function Glossary({ focus }: { focus: string | null }) {
           </dl>
         </section>
       ))}
+    </div>
+  );
+}
+
+// ---------- practice exercises, assignments, and making one (for teachers) ----------
+
+function Practice(props: LearnPanelProps) {
+  const { assignment, state, progress, onStartExercise, dirty } = props;
+  const [teach, setTeach] = useState(false);
+  return (
+    <div className="practice">
+      <StudentCard {...props} />
+      {assignment && <AssignmentCard {...props} assignment={assignment} />}
+      <h3>Practice exercises</h3>
+      <p className="sub">A brief to work to, marked by the app with a comment on anything that is not right yet. Each one starts a new project{dirty ? ' (save your work first)' : ''}.</p>
+      <ol className="exercise-list">
+        {EXERCISES.map((ex) => (
+          <li key={ex.id} className={assignment?.id === ex.id ? 'on' : ''}>
+            <div>
+              <b>{ex.title}</b>
+              <small>
+                {ex.level} · {ex.minutes} min · {ex.criteria.length} check{ex.criteria.length === 1 ? '' : 's'}
+              </small>
+            </div>
+            <button onClick={() => onStartExercise(ex)} data-testid={`exercise-${ex.id}`}>
+              {assignment?.id === ex.id ? 'Restart' : 'Start'}
+            </button>
+          </li>
+        ))}
+      </ol>
+      <h3>For teachers</h3>
+      {!teach ? (
+        <>
+          <p className="sub">Set this design as an assignment: the app suggests a check for each line you changed. Students open the file, work to the brief and hand back their project with a marked worksheet.</p>
+          <button className="wide" onClick={() => setTeach(true)} data-testid="teach-open">
+            Make an assignment from this project…
+          </button>
+        </>
+      ) : (
+        <TeachForm {...props} state={state} defaultSetBy={progress.student?.name ?? ''} onDone={() => setTeach(false)} />
+      )}
+    </div>
+  );
+}
+
+function StudentCard({ progress, onStudent, assignment }: LearnPanelProps) {
+  const st = assignment?.student ?? progress.student ?? { name: '', group: '' };
+  return (
+    <div className="student-card">
+      <label className="field">
+        <span className="field-label">Your name</span>
+        <input value={st.name} onChange={(e) => onStudent({ ...st, name: e.target.value })} placeholder="Student name" data-testid="student-name" />
+      </label>
+      <label className="field">
+        <span className="field-label">Class or group</span>
+        <input value={st.group} onChange={(e) => onStudent({ ...st, group: e.target.value })} placeholder="e.g. Year 1 tailoring" data-testid="student-group" />
+      </label>
+    </div>
+  );
+}
+
+function AssignmentCard(props: LearnPanelProps & { assignment: Assignment }) {
+  const { assignment: a, state, onHandIn, onWorksheet } = props;
+  const [checked, setChecked] = useState(!!a.submittedAt);
+  useEffect(() => setChecked(!!a.submittedAt), [a.id, a.submittedAt]);
+  const g = grade(a, state);
+  return (
+    <section className="assignment" data-testid="assignment">
+      <div className="as-head">
+        <small>{a.submittedAt ? `Handed in ${a.submittedAt.slice(0, 10)}${a.student?.name ? ` by ${a.student.name}` : ''}` : a.setBy ? `Set by ${a.setBy}` : 'Assignment'}</small>
+        <h2>{a.title}</h2>
+      </div>
+      <p className="as-brief">{a.brief}</p>
+      <ul className="checks">
+        {g.results.map((r, i) => (
+          <li key={i} className={checked ? (r.ok ? 'ok' : 'bad') : ''} data-testid={`check-${i}`}>
+            <span className="ck" aria-hidden>
+              {checked ? (r.ok ? '✓' : '✗') : '○'}
+            </span>
+            <span>
+              {r.label}
+              {checked && (
+                <>
+                  <small className="ck-now">Now: {r.value}</small>
+                  {!r.ok && <small className="ck-fb">{r.feedback}</small>}
+                </>
+              )}
+            </span>
+          </li>
+        ))}
+      </ul>
+      {checked && (
+        <div className="score" data-testid="score">
+          <div className="lesson-bar">
+            <span style={{ width: `${g.percent}%` }} />
+          </div>
+          <b>
+            {g.passed} of {g.total} checks met
+          </b>
+          {g.passed === g.total ? ' · Well done.' : ' · Keep going: the comments say what to change.'}
+        </div>
+      )}
+      <div className="row">
+        <button className="primary" onClick={() => setChecked(true)} data-testid="check-work">
+          {checked ? 'Check again' : 'Check my work'}
+        </button>
+        <button onClick={onWorksheet} data-testid="worksheet">
+          Worksheet PDF
+        </button>
+        {!a.submittedAt && (
+          <button onClick={onHandIn} data-testid="hand-in" title="Save the project with your name, ready to give to your teacher">
+            Hand in…
+          </button>
+        )}
+      </div>
+    </section>
+  );
+}
+
+function TeachForm({ state, onMakeAssignment, onDone, defaultSetBy }: LearnPanelProps & { defaultSetBy: string; onDone(): void }) {
+  const suggested = useMemo(() => suggestCriteria(state, garmentDef(state.garment).defaults, { tol: 10 }), [state]);
+  const [title, setTitle] = useState('');
+  const [brief, setBrief] = useState('');
+  const [setBy, setSetBy] = useState(defaultSetBy);
+  const [on, setOn] = useState<boolean[]>(() => suggested.map((c) => c.kind !== 'garment'));
+  const [startFrom, setStartFrom] = useState<'block' | 'design'>('block');
+  const criteria: Criterion[] = suggested.filter((_, i) => on[i]);
+  return (
+    <div className="teach" data-testid="teach-form">
+      <label className="field col">
+        <span className="field-label">Title</span>
+        <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="e.g. Senator kaftan for Mr Bangura" data-testid="teach-title" />
+      </label>
+      <label className="field col">
+        <span className="field-label">Brief for the students</span>
+        <textarea rows={4} value={brief} onChange={(e) => setBrief(e.target.value)} placeholder="What to make, for whom, and anything they must keep to." data-testid="teach-brief" />
+      </label>
+      <label className="field">
+        <span className="field-label">Set by</span>
+        <input value={setBy} onChange={(e) => setSetBy(e.target.value)} placeholder="Your name" />
+      </label>
+      <h3>Checks (from this design)</h3>
+      {suggested.map((c, i) => (
+        <label key={i} className="check">
+          <input type="checkbox" checked={on[i] ?? false} onChange={(e) => setOn((x) => x.map((y, k) => (k === i ? e.target.checked : y)))} />
+          {describeCriterion(c, state.garment, state.unit)}
+        </label>
+      ))}
+      <h3>Students start from</h3>
+      <div className="seg">
+        <button className={startFrom === 'block' ? 'on' : ''} onClick={() => setStartFrom('block')} title="The plain block on this client's measurements: students make the design themselves">
+          The plain block
+        </button>
+        <button className={startFrom === 'design' ? 'on' : ''} onClick={() => setStartFrom('design')} title="This design as it is: for exercises like fixing a pattern">
+          This design
+        </button>
+      </div>
+      <div className="row">
+        <button
+          className="primary"
+          disabled={!title.trim() || !criteria.length}
+          onClick={() => (onMakeAssignment({ id: `as-${Date.now().toString(36)}`, title: title.trim(), brief: brief.trim(), setBy: setBy.trim() || undefined, criteria }, startFrom), onDone())}
+          data-testid="teach-save"
+        >
+          Save assignment file…
+        </button>
+        <button onClick={onDone}>Cancel</button>
+      </div>
     </div>
   );
 }

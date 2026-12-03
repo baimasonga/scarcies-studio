@@ -539,3 +539,26 @@ button.primary { background: var(--accent); color: var(--accent-ink); border-col
 .panel-strip .ps-learn.on { background: #f4c542; color: var(--ink); }
 .rail-more { margin-top: 4px; background: transparent; color: #d9e2ec; border: 1px dashed #ffffff40; border-radius: 8px; font-size: 10.5px; padding: 4px 0; }
 .statusbar .workroom { color: var(--muted); }
+.student-card { background: #f7f1e8; border-radius: 8px; padding: 6px 10px; margin-bottom: 10px; }
+.student-card input { width: 190px; }
+.assignment { border: 1px solid var(--accent); border-radius: 10px; padding: 10px 12px; background: #fffaf2; margin-bottom: 12px; }
+.as-head small { color: var(--accent); font-weight: 600; text-transform: uppercase; letter-spacing: 0.4px; font-size: 11px; }
+.as-head h2 { margin: 2px 0 6px; }
+.as-brief { margin: 4px 0 8px; line-height: 1.45; }
+.checks { list-style: none; padding: 0; margin: 6px 0; display: grid; gap: 6px; }
+.checks li { display: flex; gap: 8px; align-items: flex-start; }
+.checks .ck { flex: none; width: 18px; height: 18px; border-radius: 50%; display: grid; place-items: center; background: var(--line); font-size: 11px; font-weight: 700; }
+.checks li.ok .ck { background: var(--ok); color: #fff; }
+.checks li.bad .ck { background: var(--err); color: #fff; }
+.checks small { display: block; font-size: 12px; }
+.checks .ck-now { color: var(--muted); }
+.checks .ck-fb { color: var(--err); }
+.score { margin: 8px 0; font-size: 12px; }
+.exercise-list { list-style: none; padding: 0; margin: 6px 0 12px; display: grid; gap: 4px; }
+.exercise-list li { display: flex; align-items: center; gap: 8px; justify-content: space-between; border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; }
+.exercise-list li.on { border-color: var(--accent); }
+.exercise-list li div { display: grid; }
+.exercise-list small { color: var(--muted); font-size: 11.5px; }
+.teach .field.col { flex-direction: column; align-items: stretch; }
+.teach textarea { font: inherit; border: 1px solid var(--line); border-radius: 6px; padding: 4px 6px; resize: vertical; }
+.teach .check { align-items: flex-start; font-size: 12px; }

@@ -499,6 +499,8 @@ export interface LearnProgress {
   mode: 'beginner' | 'pro';
   /** the student has seen the Learn panel (the strip stops pointing at it) */
   seen?: boolean;
+  /** the student's name and class, filled in once for worksheets and assignments */
+  student?: { name: string; group: string };
 }
 
 export const EMPTY_PROGRESS: LearnProgress = { done: {}, mode: 'pro' };
@@ -533,7 +535,9 @@ export function parseProgress(text: string | null): LearnProgress {
     const done: Record<string, number[]> = {};
     if (raw && typeof raw.done === 'object')
       for (const [k, v] of Object.entries(raw.done)) if (Array.isArray(v)) done[k] = v.filter((x) => Number.isInteger(x) && x >= 0);
-    return { done, mode: raw?.mode === 'beginner' ? 'beginner' : 'pro', seen: !!raw?.seen };
+    const st = raw?.student;
+    const student = st && typeof st.name === 'string' ? { name: String(st.name).slice(0, 80), group: typeof st.group === 'string' ? st.group.slice(0, 80) : '' } : undefined;
+    return { done, mode: raw?.mode === 'beginner' ? 'beginner' : 'pro', seen: !!raw?.seen, ...(student ? { student } : {}) };
   } catch {
     return { ...EMPTY_PROGRESS };
   }

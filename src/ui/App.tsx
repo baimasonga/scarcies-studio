@@ -34,6 +34,10 @@ import { LearnPanel, LearnTab, TermProvider, CAP_ICON } from './Learn';
 import { LESSONS, LearnAction, LearnEvent, LearnProgress, parseProgress } from '../learn/lessons';
 import { learnState } from '../learn/state';
 import { termById } from '../learn/glossary';
+import { Assignment, Exercise, grade as gradeAssignment } from '../learn/assignments';
+import { exerciseProject } from '../learn/start';
+import { worksheet } from '../export/worksheet';
+import { buildPdf } from '../export/pdf';
 import { openImageFile, openText, saveBytes, isDesktop } from '../platform';
 import { LibraryBrowser, LibTab } from './LibraryBrowser';
 import { MATERIALS, materialById, PALETTES, Palette, Material, UserLibrary, findPalette, allPalettes, libraryColourway, allPrints, allMotifs } from '../library';
@@ -378,6 +382,7 @@ export function App() {
     replaceProject(loaded, `Opened ${name}`);
     setPath(p);
     setDirty(false);
+    if (loaded.assignment) openLearnRef.current('practice');
     setNotice(warnings.length ? { kind: 'warn', text: `Opened ${name} with warnings: ${warnings.join(' ')}` } : { kind: 'info', text: `Opened ${name}` });
   };
 
@@ -1784,6 +1789,83 @@ export function App() {
     () => (learnOpen ? learnState(project, { stage, tool, selection: selection.kind, seams: diagnostics.seams.length, seamProblems: diagnostics.problems.length, events: learnEvents }) : null),
     [learnOpen, project, stage, tool, selection.kind, diagnostics, learnEvents],
   );
+  // ---------- practice, assignments and the student worksheet ----------
+  /** an edit to the whole project (not one garment of an ensemble), as one History step */
+  const updateTop = (fn: (p: Project) => void, label: string, key?: string) => {
+    setHistory((h) => {
+      const cur = cloneProject(h.entries[h.index].state);
+      fn(cur);
+      return historyPush(h, cur, label, key);
+    });
+    setDirty(true);
+  };
+  const assignment = fullProject.assignment;
+  const studentNow = assignment?.student ?? progress.student ?? { name: '', group: '' };
+  const startExercise = (ex: Exercise) => {
+    replaceProject(exerciseProject(ex, BUNDLED_ASSETS, progress.student), `Exercise: ${ex.title}`);
+    setPath(null);
+    setDirty(false);
+    goStage(ex.criteria.some((c) => c.kind === 'measurement' || c.kind === 'unit') ? 'measure' : 'design');
+    openLearn('practice');
+    setNotice({ kind: 'info', text: `Exercise: ${ex.title}. Read the brief in the Learn panel, do the work, then press Check my work.` });
+  };
+  const setStudent = (st: { name: string; group: string }) => {
+    setProgress({ ...progress, student: st });
+    if (assignment && !assignment.submittedAt) updateTop((p) => (p.assignment!.student = { ...st }), 'Student name', 'student-name');
+  };
+  const saveWorksheet = async () => {
+    const lessonsDone = LESSONS.filter((l) => (progress.done[l.id]?.length ?? 0) >= l.steps.length).map((l) => l.title);
+    const g = assignment ? gradeAssignment(assignment, learnState(project, { stage, tool, selection: selection.kind, seams: diagnostics.seams.length, seamProblems: diagnostics.problems.length, events: learnEvents })) : undefined;
+    const sheet = worksheet({ project: { ...project, assignment }, pattern, grade: g, lessonsDone, student: studentNow, date: new Date().toISOString().slice(0, 10) });
+    const who = studentNow.name.replace(/[^\w\- ]+/g, '').trim();
+    const name = `${(assignment?.title ?? project.name).replace(/[^\w\- ,]+/g, '').trim() || 'worksheet'}${who ? ` - ${who}` : ''} - worksheet.pdf`;
+    try {
+      const written = await saveBytes(name, buildPdf([sheet], { title: `${assignment?.title ?? project.name}: student worksheet` }), { name: 'PDF', extensions: ['pdf'] }, 'application/pdf');
+      if (written) setNotice({ kind: 'info', text: `Saved the worksheet ${written}` });
+    } catch (e) {
+      setNotice({ kind: 'error', text: `Worksheet failed: ${(e as Error).message}` });
+    }
+  };
+  const handIn = async () => {
+    if (!assignment) return;
+    if (!studentNow.name.trim()) {
+      setNotice({ kind: 'warn', text: 'Type your name in the Learn panel before handing in, so your teacher knows whose work it is.' });
+      return;
+    }
+    const at = new Date().toISOString();
+    const next = cloneProject(fullProject);
+    next.assignment = { ...structuredClone(assignment), student: { ...studentNow }, submittedAt: at };
+    const file = `${assignment.title} - ${studentNow.name}`.replace(/[^\w\- ,]+/g, '').trim();
+    try {
+      const written = await saveBytes(`${file}.scarcies`, serializeProject(next, BUNDLED_ASSETS), PROJECT_FILTER, 'application/json', null);
+      if (!written) return;
+      setHistory((h) => historyPush(h, next, 'Handed in'));
+      if (isDesktop()) setPath(written);
+      setDirty(false);
+      setNotice({ kind: 'info', text: `Handed in: saved ${written}. Give this file to your teacher, with the worksheet PDF if they ask for one.`, action: { label: 'Worksheet PDF', run: saveWorksheet } });
+    } catch (e) {
+      setNotice({ kind: 'error', text: `Hand in failed: ${(e as Error).message}` });
+    }
+  };
+  const makeAssignment = async (a: Assignment, startFrom: 'block' | 'design') => {
+    const p = cloneProject(fullProject);
+    if (startFrom === 'block') {
+      p.garment = { ...garmentDef(p.template.garment).defaults, ...(BUNDLED_TEMPLATES.find((t) => t.id === p.template.id)?.garment ?? {}) };
+      p.alterations = [];
+      p.pieceFabrics = {};
+      for (const part of p.parts ?? []) part.alterations = [];
+    }
+    p.fittings = [];
+    p.assignment = a;
+    p.name = a.title;
+    const file = a.title.replace(/[^\w\- ,]+/g, '').trim() || 'assignment';
+    try {
+      const written = await saveBytes(`${file}.scarcies`, serializeProject(p, BUNDLED_ASSETS), PROJECT_FILTER, 'application/json', null);
+      if (written) setNotice({ kind: 'info', text: `Saved the assignment ${written}. Give it to your students: it opens with the brief and its ${a.criteria.length} checks in the Learn panel. Your own project is unchanged.` });
+    } catch (e) {
+      setNotice({ kind: 'error', text: `Saving the assignment failed: ${(e as Error).message}` });
+    }
+  };
   const beginner = progress.mode === 'beginner';
   const setMode = (mode: 'beginner' | 'pro') => {
     setProgress({ ...progress, mode });
@@ -1854,6 +1936,8 @@ export function App() {
     // Help
     { id: 'help.learn', group: 'Help', label: 'Learn: guided lessons…', keys: 'Ctrl+Shift+L', global: true, keywords: 'student lesson tutorial course teach school', hint: 'Short lessons you do in the app; each step checks your work', run: () => (learnOpen && learnTab === 'lessons' ? setLearnOpen(false) : openLearn('lessons')) },
     { id: 'help.glossary', group: 'Help', label: 'Glossary of tailoring terms…', keywords: 'words meaning definition ease dart grain student', run: () => openLearn('glossary') },
+    { id: 'help.practice', group: 'Help', label: 'Practice exercises and assignments…', keywords: 'student exercise homework class teacher marking', run: () => openLearn('practice') },
+    { id: 'file.worksheet', group: 'File', label: 'Student worksheet PDF…', keywords: 'student class teacher marking hand in', hint: 'One page with your name, the checks, measurements, alterations and lessons done', run: saveWorksheet },
     { id: 'help.beginner', group: 'Help', label: 'Beginner mode', checked: beginner, keywords: 'student simple learning fewer tools', hint: 'The main tools only, each explained as you pick it', run: () => setMode(beginner ? 'pro' : 'beginner') },
     ...LESSONS.map((l, i) => ({ id: `lesson.${l.id}`, group: 'Lessons', label: `Lesson ${i + 1}: ${l.title}`, hint: l.summary, keywords: 'learn student tutorial', browse: false, run: () => startLesson(l.id) })),
     { id: 'help.shortcuts', group: 'Help', label: 'Keyboard shortcuts', keys: 'F1, ?', run: () => setSheetOpen(true) },
@@ -1908,7 +1992,7 @@ export function App() {
   );
   const commandMap = new Map(commandList.map((c) => [c.id, c]));
   const MENUS: Menu[] = [
-    { id: 'file', label: 'File', mnemonic: 'F', items: ['file.new', 'file.open', '-', 'file.save', 'file.saveAs', 'file.saveBlock', '-', 'file.importFabric', '-', 'stage.print'] },
+    { id: 'file', label: 'File', mnemonic: 'F', items: ['file.new', 'file.open', '-', 'file.save', 'file.saveAs', 'file.saveBlock', '-', 'file.importFabric', '-', 'stage.print', 'file.worksheet'] },
     { id: 'edit', label: 'Edit', mnemonic: 'E', items: ['edit.undo', 'edit.redo', '-', 'edit.delete', '-', 'edit.newAlteration', 'edit.newFreehand', '-', 'app.palette'] },
     { id: 'garment', label: 'Garment', mnemonic: 'G', items: ['garment.client', 'garment.block', 'garment.fabric', '-', 'garment.parts', 'garment.outfits', { label: 'Wear with', items: PART_CHOICES.map((c) => `wear.${c.type}`) }, '-', 'garment.seams'] },
     { id: 'library', label: 'Library', mnemonic: 'L', items: LIB_NAMES.map(([t]) => `lib.${t}`) },
@@ -1919,7 +2003,7 @@ export function App() {
       mnemonic: 'V',
       items: ['stage.measure', 'stage.design', 'stage.fit', 'stage.print', '-', 'view.zoomIn', 'view.zoomOut', 'view.fit', '-', { label: 'Fitting mirror', items: ['mirror.window', 'mirror.float', 'mirror.dock', '-', 'mirror.front', 'mirror.side', 'mirror.back', '-', 'sim.pause'] }, 'view.ghost', '-', 'panel.inspector', 'panel.mirror', 'panel.layers', 'panel.history', 'panel.collapse', 'view.focus'],
     },
-    { id: 'help', label: 'Help', mnemonic: 'H', items: ['help.learn', 'help.glossary', 'help.beginner', '-', 'help.shortcuts', 'app.palette', '-', 'help.about'] },
+    { id: 'help', label: 'Help', mnemonic: 'H', items: ['help.learn', 'help.practice', 'help.glossary', 'help.beginner', '-', 'help.shortcuts', 'app.palette', '-', 'help.about'] },
   ];
   const overlayOpen = paletteOpen || newOpen || sheetOpen || !!libTab || !!partsTab;
   useHotkeys(commandList, overlayOpen, pushRecent);
@@ -2348,6 +2432,12 @@ export function App() {
           onPractice={practice}
           dirty={dirty}
           onClose={() => setLearnOpen(false)}
+          assignment={assignment}
+          onStartExercise={startExercise}
+          onStudent={setStudent}
+          onHandIn={handIn}
+          onWorksheet={saveWorksheet}
+          onMakeAssignment={makeAssignment}
         />
       )}
     </div>

@@ -869,6 +869,26 @@ try {
   await page.click('[data-testid=rail-more]');
   await page.click('[data-testid=mode-pro]');
   check('Learn: Beginner mode keeps the main tools on the rail, More… shows the rest, Pro shows them all', proTools.length === 10 && beginTools.length === 6 && !beginTools.includes('pen') && moreTools.length === 10 && (await tools()).length === 10, { proTools, beginTools, moreTools });
+  // practice exercise: start one, check the work, fix it, mark it, and save the worksheet PDF
+  await page.click('[data-testid=learn-tab-practice]');
+  await page.fill('[data-testid=student-name]', 'Ama Test');
+  await page.fill('[data-testid=student-group]', 'Year 1');
+  await page.click('[data-testid=exercise-ex-ease]');
+  await page.waitForSelector('[data-testid=assignment]');
+  await page.click('[data-testid=check-work]');
+  const before = await page.locator('[data-testid=assignment] .checks li.ok').count();
+  await page.click('[data-testid=stage-design]').catch(() => {});
+  await H(() => window.__scarcies.setProject((p) => ((p.garment.chestEase = 240), (p.garment.length = 1200), p)));
+  await page.waitForTimeout(300);
+  const after = await H(() => ({ ok: document.querySelectorAll('[data-testid=assignment] .checks li.ok').length, all: document.querySelectorAll('[data-testid=assignment] .checks li').length, score: document.querySelector('[data-testid=score]')?.textContent ?? '', who: document.querySelector('[data-testid=student-name]')?.value }));
+  const wsDl = page.waitForEvent('download');
+  await page.click('[data-testid=worksheet]');
+  const ws = await wsDl;
+  const wsPath = `${OUT}/student-worksheet.pdf`;
+  await ws.saveAs(wsPath);
+  const wsHead = readFileSync(wsPath).subarray(0, 5).toString();
+  check('Practice: an exercise is marked from the student\'s work (1 of 3 at the start, 3 of 3 when solved) and the worksheet PDF saves', before === 1 && after.ok === 3 && after.all === 3 && /3 of 3/.test(after.score) && after.who === 'Ama Test' && wsHead === '%PDF-' && ws.suggestedFilename().includes('Ama Test'), { before, after, file: ws.suggestedFilename(), wsHead });
+  await page.screenshot({ path: `${OUT}/learn-practice.png` });
   await page.keyboard.press('Control+Shift+L');
   check('Learn: Ctrl+Shift+L closes the Learn panel again', (await page.locator('[data-testid=learn-panel]').count()) === 0, {});
   check('no network requests outside the app (bundled assets only)', external.length === 0, { external });

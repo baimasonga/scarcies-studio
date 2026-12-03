@@ -18,6 +18,7 @@ import { bounds, round } from './geometry';
 import { Pattern, sewingLoop } from './pattern';
 import { Alteration, Fitting, PieceFabric, effectiveGarment, visibleShapes } from './layers';
 import { applyShapes } from './shape';
+import type { Assignment } from '../learn/assignments';
 
 export const PROJECT_FORMAT = 'scarcies-studio-project';
 // v2 (canvas UI): alteration layers, per-piece fabric fill, named fittings, hidden motifs.
@@ -25,7 +26,8 @@ export const PROJECT_FORMAT = 'scarcies-studio-project';
 // v4: more than one garment (template.garment names the block: kaftan, iro-buba, shirt, agbada, sokoto).
 // v5: an ensemble: `parts` holds garments worn under the main one, each with its own design.
 // v6: the "parts" garment (built from the garment parts library), and the blank canvas.
-export const PROJECT_FORMAT_VERSION = 6;
+// v7: `assignment`, a brief and its checks for a student (optional; nothing else changes).
+export const PROJECT_FORMAT_VERSION = 7;
 export const APP_VERSION = '0.1.0';
 
 export interface Asset {
@@ -119,6 +121,8 @@ export interface Project {
    * project's own template, block, layers, fabric and embellishments.
    */
   parts?: EnsemblePart[];
+  /** a class assignment or practice exercise: the brief, its checks, and who handed it in */
+  assignment?: Assignment;
 }
 
 /** One garment of an ensemble, other than the main one. */
