@@ -7,6 +7,7 @@ import { FabricPhysics, SimStats } from '../sim/solver';
 import { buildAvatarObject, disposeObject } from '../render/avatarMesh';
 import { BakedPiece } from '../render/texture';
 import type { FromWorker, ToWorker } from '../sim/worker';
+import { AppliedPiece, HeadwearShape, appliedPositions } from '../render/applied';
 
 export type ViewName = 'front' | 'side' | 'back';
 
@@ -20,6 +21,8 @@ export interface FittingRoomHandle {
   /** latest simulated vertex positions (mm, world), with the mesh they belong to */
   positions(): { positions: Float32Array; mesh: ClothMesh } | null;
   pause(paused: boolean): void;
+  /** ids of the sewn-on pieces and headwear shown (not simulated) */
+  appliedIds(): string[];
 }
 
 interface Props {
@@ -28,6 +31,10 @@ interface Props {
   body: BodyModel;
   fabric: FabricPhysics;
   baked: Map<string, BakedPiece>;
+  /** pieces sewn flat onto the cloth (pockets, yokes, placket strips): they follow it */
+  applied?: AppliedPiece[];
+  /** caps on the head: fixed shapes */
+  headwear?: HeadwearShape[];
   onStats?: (s: SimStats, msPerStep: number) => void;
 }
 
@@ -39,7 +46,7 @@ function viewPosition(v: ViewName, d = 4300) {
   return new THREE.Vector3(d, 1100, 0);
 }
 
-export const FittingRoom = forwardRef<FittingRoomHandle, Props>(function FittingRoom({ mesh, initial, body, fabric, baked, onStats }, ref) {
+export const FittingRoom = forwardRef<FittingRoomHandle, Props>(function FittingRoom({ mesh, initial, body, fabric, baked, applied = [], headwear = [], onStats }, ref) {
   const host = useRef<HTMLDivElement>(null);
   const three = useRef<{
     renderer: THREE.WebGLRenderer;
@@ -61,6 +68,9 @@ export const FittingRoom = forwardRef<FittingRoomHandle, Props>(function Fitting
   const meshRef = useRef(mesh);
   meshRef.current = mesh;
   const pieceMeshes = useRef<{ mesh: THREE.Mesh; start: number; count: number }[]>([]);
+  /** sewn-on pieces and headwear: their texture comes from `key`, their UVs from `rest2D` */
+  const extraMeshes = useRef<{ mesh: THREE.Mesh; key: string; rest2D: Float32Array; applied?: AppliedPiece }[]>([]);
+  const lastX = useRef<Float32Array | null>(null);
   const onStatsRef = useRef(onStats);
   onStatsRef.current = onStats;
   const [webglError, setWebglError] = useState<string | null>(null);
@@ -139,6 +149,15 @@ export const FittingRoom = forwardRef<FittingRoomHandle, Props>(function Fitting
       frameGen.current = m.generation;
       latest.current = m.stats;
       latestPos.current = { positions: m.positions, mesh: meshRef.current };
+      lastX.current = m.positions;
+      for (const em of extraMeshes.current) {
+        if (!em.applied) continue;
+        const attr = em.mesh.geometry.getAttribute('position') as THREE.BufferAttribute;
+        appliedPositions(em.applied, m.positions, 2.5, attr.array as Float32Array);
+        attr.needsUpdate = true;
+        em.mesh.geometry.computeVertexNormals();
+        em.mesh.geometry.computeBoundingSphere();
+      }
       for (const pm of pieceMeshes.current) {
         const attr = pm.mesh.geometry.getAttribute('position') as THREE.BufferAttribute;
         (attr.array as Float32Array).set(m.positions.subarray(pm.start * 3, (pm.start + pm.count) * 3));
@@ -213,6 +232,33 @@ export const FittingRoom = forwardRef<FittingRoomHandle, Props>(function Fitting
     worker.current?.postMessage({ type: 'fabric', fabric } satisfies ToWorker);
   }, [fabric]);
 
+  // sewn-on pieces and headwear: rebuilt with the garment
+  useEffect(() => {
+    const t = three.current;
+    if (!t) return;
+    for (const em of extraMeshes.current) {
+      t.garment.remove(em.mesh);
+      em.mesh.geometry.dispose();
+      (em.mesh.material as THREE.Material).dispose();
+    }
+    extraMeshes.current = [];
+    const add = (name: string, key: string, positions: Float32Array, rest2D: Float32Array, tris: Uint32Array, a?: AppliedPiece) => {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(positions, 3));
+      g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array((rest2D.length / 2) * 2), 2));
+      g.setIndex(Array.from(tris));
+      g.computeVertexNormals();
+      const m = new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.85, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+      m.name = name;
+      t.garment.add(m);
+      extraMeshes.current.push({ mesh: m, key, rest2D, applied: a });
+    };
+    for (const a of applied) add(a.id, a.id.split('@')[0], appliedPositions(a, lastX.current && lastX.current.length === mesh.vertexCount * 3 ? lastX.current : initial), a.rest2D, a.triangles, a);
+    for (const h of headwear) add(h.id, h.id, new Float32Array(h.positions), h.rest2D, h.triangles);
+    t.invalidate();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [applied, headwear]);
+
   // textures and UVs from baked pieces
   useEffect(() => {
     for (const pm of pieceMeshes.current) {
@@ -233,8 +279,22 @@ export const FittingRoom = forwardRef<FittingRoomHandle, Props>(function Fitting
       mat.map = tex;
       mat.needsUpdate = true;
     }
+    for (const em of extraMeshes.current) {
+      const b = baked.get(em.key);
+      if (!b) continue;
+      const mat = em.mesh.material as THREE.MeshStandardMaterial;
+      const uv = em.mesh.geometry.getAttribute('uv') as THREE.BufferAttribute;
+      for (let i = 0; i < uv.count; i++) uv.setXY(i, (em.rest2D[2 * i] - b.minX) / b.widthMm, 1 - (em.rest2D[2 * i + 1] - b.minY) / b.heightMm);
+      uv.needsUpdate = true;
+      const tex = new THREE.CanvasTexture(b.canvas);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.anisotropy = 4;
+      mat.map?.dispose();
+      mat.map = tex;
+      mat.needsUpdate = true;
+    }
     three.current?.invalidate();
-  }, [baked, mesh]);
+  }, [baked, mesh, applied, headwear]);
 
   useImperativeHandle(ref, () => ({
     setView(v) {
@@ -249,6 +309,7 @@ export const FittingRoom = forwardRef<FittingRoomHandle, Props>(function Fitting
     generation: () => latestGen.current,
     positions: () => latestPos.current,
     pause: (paused) => worker.current?.postMessage({ type: 'pause', paused } satisfies ToWorker),
+    appliedIds: () => extraMeshes.current.map((em) => em.mesh.name),
     renderViews(w, h) {
       const t = three.current!;
       const { renderer, scene, camera, floor } = t;

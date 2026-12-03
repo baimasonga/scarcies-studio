@@ -96,7 +96,9 @@ default.
 - Shawl collars, princess seams, the abeti aja (dog-ear) fila.
 - Where a gathered edge (peplum, ruffle) meets two side seams the drape leaves
   a gap of up to about 9 mm at that corner (tests allow 10 mm).
-- The applied yoke, placket strips and pockets are not shown in the 3D drape
-  (they are sewn flat onto the front).
+- In 3D, pockets, the applied yoke and placket strips are not simulated: each
+  is laid onto the draped piece it is sewn to and follows it (so it cannot
+  change the drape, as a heavy embroidered pocket would). The fila is a fixed
+  shape on the avatar's head; the gele is tied and is not shown.
 - As for the other blocks, no garment from parts has been sewn and fitted on
   a real client yet.

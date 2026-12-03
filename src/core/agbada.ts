@@ -153,6 +153,7 @@ export function draftAgbada(m: Measurements, params: GarmentParams): Pattern {
       mirror: 'single',
       labelAt: v(PW * 0.1, PD * 0.45),
       flatOnly: true,
+      appliedTo: { piece: 'front', places: [{ dx: Math.max(nw + 30, 150) + PW / 2, dy: p.pocketTop }] },
     });
   }
 

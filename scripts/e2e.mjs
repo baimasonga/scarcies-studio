@@ -754,6 +754,13 @@ try {
   const senator = await H(() => window.__waitFor(() => ({ pieces: window.__scarcies.getPattern().pieces.map((p) => p.id), parts: (window.__scarcies.getProject().parts ?? []).map((x) => x.id) }), (x) => x.pieces.includes('collar')));
   check('Parts: the senator outfit starts with collar, placket, cuffs and pocket, worn with sokoto', ['collar', 'placket', 'cuff#R', 'pocket'].every((x) => senator.pieces.includes(x)) && senator.parts.includes('sokoto'), senator);
 
+  const senApplied = await H(() => window.__waitFor(() => window.__scarcies.applied(), (x) => x.includes('pocket')));
+  check('3D: the senator chest pocket and placket strips are shown on the draped front', ['pocket', 'placket'].every((x) => senApplied.includes(x)), { senApplied });
+  await page.selectOption('select[aria-label="New from template"]', 'outfit:kaftan-placket');
+  const filaApplied = await H(() => window.__waitFor(() => window.__scarcies.applied(), (x) => x.includes('filaBand')));
+  check('3D: the kaftan outfit shows its fila on the head and its placket on the front', ['filaBand', 'filaCrown', 'placket'].every((x) => filaApplied.includes(x)), { filaApplied });
+  await page.waitForTimeout(1500);
+  await page.screenshot({ path: `${OUT}/parts-kaftan-fila-3d.png` });
   t = await simTime();
   await page.selectOption('select[aria-label="New from template"]', 'outfit:kaba-peplum');
   const kp = await H(() => window.__waitFor(() => window.__scarcies.getPattern().pieces.map((p) => p.id), (x) => x.includes('peplumFront')));

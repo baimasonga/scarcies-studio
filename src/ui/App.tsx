@@ -17,6 +17,7 @@ import { addDart, updateDart, removeDart, findDart, dartsOf, defaultDart, newDar
 import { ToolId, TOOLS, toolByKey, basePieceId, EDGE_NAMES } from '../core/tools';
 import { buildBody } from '../sim/body';
 import { dressLayers } from '../sim/ensemble';
+import { appliedPieces, headwearShapes } from '../render/applied';
 import { FABRIC_PRESETS, presetById, SimStats } from '../sim/solver';
 import { BakedPiece, bakePiece, loadAssetImages } from '../render/texture';
 import { CuttingMat, Selection, AlterDrag, ShapeFn } from './Canvas';
@@ -249,6 +250,9 @@ export function App() {
   const dressed = useMemo(() => dressLayers(simLayers, body), [simLayers, body]);
   const mesh = dressed.mesh;
   const initial = dressed.initial;
+  // pockets, yokes and placket strips sewn flat onto the draped cloth, and caps on the head
+  const applied = useMemo(() => appliedPieces(simLayers, mesh), [simLayers, mesh]);
+  const headwear = useMemo(() => headwearShapes(simLayers, body), [simLayers, body]);
   // the outer garment's fabric drapes the whole ensemble (one preset per drape)
   const fabricPhysics = useMemo(() => presetById(fullProject.fabric.presetId), [fullProject.fabric.presetId]);
 
@@ -837,6 +841,7 @@ export function App() {
         return { positions: Array.from(r.positions), pieces, rest2D: Array.from(r.mesh.rest2D) };
       },
       body: () => body,
+      applied: () => fitting.current?.appliedIds() ?? [],
       pauseSim: (paused: boolean) => fitting.current?.pause(paused),
       renderViews: (w: number, h: number) => {
         const v = fitting.current!.renderViews(w, h);
@@ -1751,7 +1756,7 @@ export function App() {
                 ))}
               </span>
             </header>
-            <FittingRoom ref={fitting} mesh={mesh} initial={initial} body={body} fabric={fabricPhysics} baked={bakedAll} onStats={(st, ms) => setSimInfo({ s: st, ms })} />
+            <FittingRoom ref={fitting} mesh={mesh} initial={initial} body={body} fabric={fabricPhysics} baked={bakedAll} applied={applied} headwear={headwear} onStats={(st, ms) => setSimInfo({ s: st, ms })} />
             <details className="approx">
               <summary>What the avatar and cloth approximate</summary>
               <p>

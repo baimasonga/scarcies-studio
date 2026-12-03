@@ -15,8 +15,9 @@
 // same frame as the bodice (y from the high point of shoulder), so they hang
 // below it on the avatar; a peplum (peplumFront, peplumBack) and a hem ruffle
 // (ruffleFront, ruffleBack) are drafted the same way. The applied yoke and
-// pockets are sewn flat onto the front: they are cut and printed but not
-// draped. Headwear (gele, fila) is cut and printed, not draped.
+// pockets are sewn flat onto the front: they are not simulated, the 3D view
+// lays them onto the draped front (appliedTo, render/applied.ts). Headwear is
+// not simulated either: the fila is shown on the head, the gele is not.
 //
 // All values in millimetres, y down, y = 0 at the high point of shoulder,
 // x = 0 at centre front or back.
@@ -688,6 +689,8 @@ export function draftParts(m: Measurements, params: GarmentParams): Pattern {
         mirror: 'single',
         labelAt: v(PW * 0.5, PL * 0.2),
         flatOnly: true,
+        // folded in half and overlapped at the slash, the two strips show as one band PW wide
+        appliedTo: { piece: 'front', places: [{ dx: 0, dy: openDepth, sx: 0.5 }] },
         marks: [
           { kind: 'slash', pts: [v(0, 0), v(0, PL)], label: 'Fold' },
           ...Array.from({ length: nB }, (_, i) => ({ kind: 'button' as const, pts: [v(-PW / 2, PL * ((i + 0.5) / nB))] })),
@@ -724,6 +727,7 @@ export function draftParts(m: Measurements, params: GarmentParams): Pattern {
         mirror: 'single',
         labelAt: v(sp * 0.45, (fd + yd) / 2),
         flatOnly: true,
+        appliedTo: { piece: 'front', places: [{ dx: 0, dy: 0 }] },
       });
       frontMarks.push({ kind: 'placement', pts: [v(-xr, yd), v(xr, yd)], label: 'Yoke line' });
       dims.yokeDepth = yd;
@@ -740,7 +744,7 @@ export function draftParts(m: Measurements, params: GarmentParams): Pattern {
       const y0 = s + AH * 0.35;
       if (W >= 60) {
         frontMarks.push({ kind: 'placement', pts: rect(x0, y0, x0 + W, y0 + p.pocketDepth), label: 'Chest pocket' });
-        pieces.push({ ...patchPiece('pocket', 'Chest pocket', W, p.pocketDepth, 1, SA, p.hemAllowance) });
+        pieces.push({ ...patchPiece('pocket', 'Chest pocket', W, p.pocketDepth, 1, SA, p.hemAllowance), appliedTo: { piece: 'front', places: [{ dx: x0 + W / 2, dy: y0 }] } });
       }
     }
   }
@@ -886,7 +890,7 @@ export function draftParts(m: Measurements, params: GarmentParams): Pattern {
     const W = p.pocketWidth;
     const y0 = yH - 40;
     target.push({ kind: 'placement', pts: rect(xc - W / 2, y0, xc + W / 2, y0 + p.pocketDepth), label: 'Hip pocket' }, { kind: 'placement', pts: rect(-xc - W / 2, y0, -xc + W / 2, y0 + p.pocketDepth), label: 'Hip pocket' });
-    pieces.push(patchPiece('hipPocket', 'Hip pocket', W, p.pocketDepth, 2, SA, p.hemAllowance));
+    pieces.push({ ...patchPiece('hipPocket', 'Hip pocket', W, p.pocketDepth, 2, SA, p.hemAllowance), appliedTo: { piece: lowerMarks ? 'skirtFront' : 'front', places: [{ dx: xc, dy: y0 }, { dx: -xc, dy: y0 }] } });
   }
   if (c.panel === 3 && peplumHem) {
     const mark: PieceMark = { kind: 'placement', pts: peplumHem.band, label: 'Hem embroidery band' };

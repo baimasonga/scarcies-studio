@@ -353,6 +353,7 @@ export function draftShirt(m: Measurements, params: GarmentParams): Pattern {
     mirror: 'single',
     labelAt: v(PW * 0.5, PL * 0.2),
     flatOnly: true,
+    appliedTo: { piece: 'front', places: [{ dx: 0, dy: fd, sx: 0.5 }] },
     marks: [
       { kind: 'slash', pts: [v(0, 0), v(0, PL)], label: 'Fold' },
       ...Array.from({ length: nB }, (_, i) => ({ kind: 'button' as const, pts: [v(-PW / 2, PL * ((i + 0.5) / nB))] })),

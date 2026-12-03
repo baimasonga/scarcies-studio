@@ -37,6 +37,12 @@ export interface PatternPiece {
   marks?: PieceMark[];
   /** sewn flat onto another piece (a placket strip); left out of the 3D drape */
   flatOnly?: boolean;
+  /**
+   * Where a piece sewn flat onto another sits on it, for the 3D view: each
+   * place maps a point q of this piece to (q.x * sx + dx, q.y + dy) on the
+   * piece it is sewn to (one place per piece cut: two hip pockets, two places).
+   */
+  appliedTo?: { piece: string; places: { dx: number; dy: number; sx?: number }[] };
 }
 
 export interface PieceMark {
