@@ -388,8 +388,8 @@ try {
     const d1 = await darts();
     check('Dart tool: clicking the side seam adds a dart there, mirrored on the other side seam', d1.R === 1 && d1.L === 1 && d1.layer.length === 2, d1);
     const pt = center(await page.locator('[data-testid="dart-front-sideR"] .dart-point').boundingBox());
-    // drag the point 80 mm inwards whatever the zoom (the mat's size depends on the panels around it)
-    await dragBy(pt, -80 * onSide.pxPerMm, 0);
+    // drag the point 50 mm inwards whatever the zoom (the mat's size depends on the panels around it)
+    await dragBy(pt, -50 * onSide.pxPerMm, 0);
     const d2 = await darts();
     await page.fill('[data-testid=dart-width]', '4');
     await page.keyboard.press('Enter');
