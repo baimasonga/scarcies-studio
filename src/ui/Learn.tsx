@@ -500,9 +500,12 @@ function TeachForm({ state, onMakeAssignment, onDone, defaultSetBy }: LearnPanel
   const [title, setTitle] = useState('');
   const [brief, setBrief] = useState('');
   const [setBy, setSetBy] = useState(defaultSetBy);
-  const [on, setOn] = useState<boolean[]>(() => suggested.map((c) => c.kind !== 'garment'));
+  // ticks are kept per check (its kind and line), so a design edit while the form is open never moves them to another check
+  const idOf = (c: Criterion) => `${c.kind}:${'key' in c ? c.key : ''}`;
+  const [picked, setPicked] = useState<Record<string, boolean>>({});
+  const isOn = (c: Criterion) => picked[idOf(c)] ?? c.kind !== 'garment';
   const [startFrom, setStartFrom] = useState<'block' | 'design'>('block');
-  const criteria: Criterion[] = suggested.filter((_, i) => on[i]);
+  const criteria: Criterion[] = suggested.filter(isOn);
   return (
     <div className="teach" data-testid="teach-form">
       <label className="field col">
@@ -518,9 +521,9 @@ function TeachForm({ state, onMakeAssignment, onDone, defaultSetBy }: LearnPanel
         <input value={setBy} onChange={(e) => setSetBy(e.target.value)} placeholder="Your name" />
       </label>
       <h3>Checks (from this design)</h3>
-      {suggested.map((c, i) => (
-        <label key={i} className="check">
-          <input type="checkbox" checked={on[i] ?? false} onChange={(e) => setOn((x) => x.map((y, k) => (k === i ? e.target.checked : y)))} />
+      {suggested.map((c) => (
+        <label key={idOf(c)} className="check">
+          <input type="checkbox" checked={isOn(c)} onChange={(e) => setPicked((x) => ({ ...x, [idOf(c)]: e.target.checked }))} />
           {describeCriterion(c, state.garment, state.unit)}
         </label>
       ))}
