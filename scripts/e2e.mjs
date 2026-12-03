@@ -380,7 +380,7 @@ try {
       const g = document.querySelector('[data-piece="front"]');
       const m = g.getScreenCTM();
       const pt = new DOMPoint(q.x, q.y).matrixTransform(m);
-      return { x: pt.x, y: pt.y };
+      return { x: pt.x, y: pt.y, pxPerMm: Math.hypot(m.a, m.b) };
     });
     await page.mouse.move(onSide.x, onSide.y);
     await page.mouse.click(onSide.x, onSide.y);
@@ -388,7 +388,8 @@ try {
     const d1 = await darts();
     check('Dart tool: clicking the side seam adds a dart there, mirrored on the other side seam', d1.R === 1 && d1.L === 1 && d1.layer.length === 2, d1);
     const pt = center(await page.locator('[data-testid="dart-front-sideR"] .dart-point').boundingBox());
-    await dragBy(pt, -25, 0);
+    // drag the point 80 mm inwards whatever the zoom (the mat's size depends on the panels around it)
+    await dragBy(pt, -80 * onSide.pxPerMm, 0);
     const d2 = await darts();
     await page.fill('[data-testid=dart-width]', '4');
     await page.keyboard.press('Enter');
@@ -827,12 +828,12 @@ try {
   await page.click('[data-testid=strip-layers]');
   await page.click('[data-testid=panels-collapse]');
   check('Panels: collapsed to icons the mat widens, and the Layers panel slides out from the strip', fly.insp <= 64 && fly.layersX > fly.w - 420 && fly.layersX < fly.w - 300 && fly.mat > 1400, fly);
-  t = await simTime();
   const popPromise = context.waitForEvent('page');
   await page.click('[data-testid=mirror-popout]');
   const pop = await popPromise;
   await pop.waitForSelector('.dock.mirror canvas');
-  const popStats = await waitSettled(t);
+  // the popped-out mirror is a new 3D view: its drape counts generations from the start again
+  const popStats = await waitSettled(-1);
   await pop.close();
   await page.waitForSelector('[data-testid=float-mirror] canvas');
   check('Panels: the mirror pops out to its own window, drapes there, and comes back when that window closes', popStats.phase === 'settled', { phase: popStats.phase });
