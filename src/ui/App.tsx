@@ -56,6 +56,16 @@ function useDebounced<T>(value: T, ms: number): T {
 }
 
 /** Copy for a history step. Assets (possibly large photos) are shared, never edited in place. */
+/** a number remembered on this computer (panel sizes), or the fallback */
+function storedNum(key: string, fallback: number): number {
+  try {
+    const v = Number(localStorage.getItem(key));
+    return Number.isFinite(v) && v > 0 ? v : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
 function cloneProject(p: Project): Project {
   const { assets, ...rest } = p;
   return { ...structuredClone(rest), assets: { ...assets } } as Project;
@@ -88,7 +98,13 @@ export function App() {
   const [dirty, setDirty] = useState(false);
   const [tab, setTab] = useState<'studio' | 'print'>('studio');
   const [workspace, setWorkspace] = useState<'measure' | 'design' | 'fit'>('design');
-  const [panels, setPanels] = useState({ inspector: true, mirror: true, layers: true, history: true });
+  // one panel dock on the right, like a photo editor: Properties (or the docked mirror) above, Layers | History below
+  const [dockShown, setDockShown] = useState(true);
+  const [mirrorHidden, setMirrorHidden] = useState(false);
+  const [topTab, setTopTab] = useState<'props' | 'mirror'>('props');
+  const [bottomTab, setBottomTab] = useState<'layers' | 'history'>('layers');
+  const [dockW, setDockW] = useState(() => storedNum('scarcies.dockW', typeof window !== 'undefined' && window.innerWidth < 1400 ? 260 : 300));
+  const [split, setSplit] = useState(() => storedNum('scarcies.dockSplit', 0.56));
   const [focusMode, setFocusMode] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [newOpen, setNewOpen] = useState(false);
@@ -127,8 +143,7 @@ export function App() {
     }
   });
   const [dockCollapsed, setDockCollapsed] = useState(false);
-  const [inspCollapsed, setInspCollapsed] = useState(false);
-  const [flyout, setFlyout] = useState<'inspector' | 'mirror' | 'layers' | 'history' | null>(null);
+  const [flyout, setFlyout] = useState(false);
   const [mirrorPos, setMirrorPos] = useState<{ x: number; y: number } | null>(null);
   const [notice, setNotice] = useState<{ kind: 'info' | 'warn' | 'error'; text: string; action?: { label: string; run(): void } } | null>(null);
   const [images, setImages] = useState<Map<string, HTMLImageElement>>(new Map());
@@ -1619,6 +1634,9 @@ export function App() {
     setWorkspace(s);
     if (s === 'measure') setSelection({ kind: 'client' });
     if (s === 'fit' && workspace !== 'fit') setTool('warp');
+    // Fit shows the mirror large in the dock; the other stages show Properties there
+    setTopTab(s === 'fit' ? 'mirror' : 'props');
+    if (s === 'fit') setDockCollapsed(false);
   };
   const seamProblems = diagnostics.problems.length;
   const cutCount = printablePieces(pattern).length;
@@ -1661,7 +1679,8 @@ export function App() {
   const setMirror = (m: 'float' | 'dock' | 'window') => {
     if (m === 'float' && stage === 'fit') setWorkspace('design');
     setMirrorMode(m);
-    setPanels((x) => ({ ...x, mirror: true }));
+    setMirrorHidden(false);
+    if (m === 'dock') setTopTab('mirror');
     if (m !== 'window') {
       try {
         localStorage.setItem('scarcies.mirror', m);
@@ -1689,42 +1708,72 @@ export function App() {
     window.addEventListener('pointerup', up);
     e.preventDefault();
   };
-  // a slid-out panel closes when you work somewhere else
+  // the slid-out dock closes when you work somewhere else
   useEffect(() => {
     if (!flyout) return;
-    const down = (e: MouseEvent) => !(e.target as HTMLElement).closest?.('.inspector, .dockcol, .panel-strip, .lib-overlay, .palette-overlay') && setFlyout(null);
-    const esc = (e: KeyboardEvent) => e.key === 'Escape' && setFlyout(null);
+    const down = (e: MouseEvent) => !(e.target as HTMLElement).closest?.('.dockcol, .panel-strip, .lib-overlay, .palette-overlay, .menu-pop') && setFlyout(false);
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && setFlyout(false);
     window.addEventListener('mousedown', down);
     window.addEventListener('keydown', esc);
     return () => (window.removeEventListener('mousedown', down), window.removeEventListener('keydown', esc));
   }, [flyout]);
-  const stripClick = (k: 'inspector' | 'mirror' | 'layers' | 'history') => {
+  const top: 'props' | 'mirror' = mirrorAt === 'dock' && topTab === 'mirror' ? 'mirror' : 'props';
+  type PaneId = 'props' | 'mirror' | 'layers' | 'history';
+  const paneOn = (k: PaneId) => dockShown && !focusMode && (k === 'props' || k === 'mirror' ? top === k : bottomTab === k);
+  /** bring a panel into view: its tab in the dock, sliding the dock out when it is collapsed */
+  const revealPane = (k: PaneId, toggle = false) => {
     setFocusMode(false);
-    if (!panels[k]) return setPanels((x) => ({ ...x, [k]: true }));
-    if (k === 'mirror' && mirrorAt !== 'dock') return mirrorAt === 'float' ? togglePanel('mirror') : undefined;
-    const collapsed = k === 'inspector' ? inspCollapsed : dockCollapsed;
-    if (collapsed) setFlyout((f) => (f === k ? null : k));
-    else setFlyout(null);
+    if (k === 'mirror' && mirrorAt !== 'dock') {
+      if (mirrorAt === 'float') setMirrorHidden((h) => (toggle ? !h : false));
+      return;
+    }
+    const wasOn = paneOn(k);
+    setDockShown(true);
+    if (k === 'props' || k === 'mirror') setTopTab(k);
+    else setBottomTab(k);
+    if (dockCollapsed) setFlyout((f) => !(toggle && f && wasOn));
   };
-  const showPanel = (k: keyof typeof panels) => panels[k] && !focusMode;
+  const dragSize = (e: React.PointerEvent, kind: 'width' | 'split') => {
+    const col = (e.currentTarget as HTMLElement).closest('.dockcol') as HTMLElement | null;
+    if (!col) return;
+    const r = col.getBoundingClientRect();
+    const x0 = e.clientX;
+    const w0 = r.width;
+    let last = kind === 'width' ? w0 : split;
+    const move = (ev: PointerEvent) => {
+      last = kind === 'width' ? Math.round(Math.min(Math.max(w0 + (x0 - ev.clientX), 220), Math.min(640, window.innerWidth * 0.5))) : Math.min(Math.max((ev.clientY - r.top) / r.height, 0.15), 0.85);
+      kind === 'width' ? setDockW(last) : setSplit(last);
+    };
+    const up = () => {
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      document.body.classList.remove('resizing');
+      try {
+        localStorage.setItem(kind === 'width' ? 'scarcies.dockW' : 'scarcies.dockSplit', String(last));
+      } catch {
+        // remembered for this session only
+      }
+    };
+    document.body.classList.add('resizing');
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    e.preventDefault();
+  };
+  const dockOpen = dockShown && !focusMode;
   const studioClass = [
     'studio',
     `stage-${workspace}`,
     tab === 'print' ? 'hidden' : '',
-    showPanel('inspector') ? '' : 'no-insp',
-    inspCollapsed ? 'insp-collapsed' : '',
+    dockOpen ? '' : 'no-dock',
     dockCollapsed ? 'dock-collapsed' : '',
-    flyout ? `fly-${flyout}` : '',
-    !(showPanel('mirror') && mirrorAt === 'dock') && !showPanel('layers') && !showPanel('history') ? 'no-dock' : '',
-    ...(['mirror', 'layers', 'history'] as const).filter((k) => !showPanel(k)).map((k) => `hide-${k}`),
+    dockCollapsed && flyout ? 'fly' : '',
+    mirrorHidden || focusMode ? 'hide-mirror' : '',
   ]
     .filter(Boolean)
     .join(' ');
+  const dockWidth = stage === 'fit' ? `max(${dockW}px, 40vw)` : `${dockW}px`;
+  const studioStyle = { ['--dock' as string]: !dockOpen || dockCollapsed ? '0px' : dockWidth, ['--dock-w' as string]: dockWidth } as React.CSSProperties;
   const zoomKey = (key: string) => window.dispatchEvent(new KeyboardEvent('keydown', { key }));
-  const togglePanel = (k: keyof typeof panels) => {
-    setFocusMode(false);
-    setPanels((x) => ({ ...x, [k]: focusMode ? true : !x[k] }));
-  };
   const mainAsset = project.assets[project.fabric.assetId] ?? BUNDLED_ASSETS.find((a) => a.id === project.fabric.assetId);
   const fillFabric = fabricAssets.find((a) => a.id === fillAsset);
   const LIB_NAMES: [LibTab, string, string?][] = [
@@ -1738,9 +1787,7 @@ export function App() {
   const focusMeasurement = (key: string) => {
     goStage('measure');
     // the field must be on screen to take the cursor
-    setFocusMode(false);
-    setPanels((x) => ({ ...x, inspector: true }));
-    if (inspCollapsed) setFlyout('inspector');
+    revealPane('props');
     setTimeout(() => {
       const el = document.querySelector(`[data-testid="m-${key}"]`);
       const input = (el?.tagName === 'INPUT' ? el : el?.querySelector('input')) as HTMLInputElement | null;
@@ -1778,7 +1825,7 @@ export function App() {
     const [kind, arg] = a.split(':') as [string, string];
     if (kind === 'stage') goStage(arg as StageId);
     else if (kind === 'tool') (goStage(stage === 'design' || stage === 'fit' ? stage : 'design'), setTool(arg as ToolId));
-    else if (kind === 'select') (goStage(arg === 'client' ? 'measure' : 'design'), setPanels((x) => ({ ...x, inspector: true })), inspCollapsed && setFlyout('inspector'), setSelection({ kind: arg as 'client' | 'block' | 'fabric' }));
+    else if (kind === 'select') (goStage(arg === 'client' ? 'measure' : 'design'), revealPane('props'), setSelection({ kind: arg as 'client' | 'block' | 'fabric' }));
     else if (kind === 'open' && arg === 'parts') setPartsTab('build');
     else if (kind === 'open' && arg === 'outfits') setPartsTab('outfits');
     else if (kind === 'open' && arg === 'library') setLibTab('material');
@@ -1924,11 +1971,12 @@ export function App() {
     { id: 'mirror.window', group: 'View', label: 'Mirror in its own window', checked: mirrorAt === 'window', keywords: 'pop out second screen 3d', run: () => setMirror(mirrorAt === 'window' ? 'float' : 'window') },
     { id: 'mirror.float', group: 'View', label: 'Mirror floating over the mat', checked: mirrorAt === 'float', keywords: '3d', run: () => setMirror('float') },
     { id: 'mirror.dock', group: 'View', label: 'Mirror docked in the panel column', checked: mirrorAt === 'dock', keywords: '3d', run: () => setMirror('dock') },
-    { id: 'panel.collapse', group: 'View', label: 'Collapse panels to icons', checked: inspCollapsed && dockCollapsed, keywords: 'slide out compact', run: () => { const c = !(inspCollapsed && dockCollapsed); setInspCollapsed(c); setDockCollapsed(c); setFlyout(null); } },
-    { id: 'panel.inspector', group: 'View', label: 'Properties panel', checked: showPanel('inspector'), keywords: 'inspector', run: () => togglePanel('inspector') },
-    { id: 'panel.mirror', group: 'View', label: 'Fitting mirror panel', checked: showPanel('mirror'), keywords: '3d', run: () => togglePanel('mirror') },
-    { id: 'panel.layers', group: 'View', label: 'Layers panel', checked: showPanel('layers'), run: () => togglePanel('layers') },
-    { id: 'panel.history', group: 'View', label: 'History panel', checked: showPanel('history'), run: () => togglePanel('history') },
+    { id: 'panel.dock', group: 'View', label: 'Panel dock', checked: dockOpen, keywords: 'panels sidebar', run: () => (setFocusMode(false), setDockShown((x) => (focusMode ? true : !x))) },
+    { id: 'panel.collapse', group: 'View', label: 'Collapse panels to icons', checked: dockCollapsed, keywords: 'slide out compact', run: () => (setDockCollapsed((c) => !c), setFlyout(false)) },
+    { id: 'panel.inspector', group: 'View', label: 'Properties', checked: paneOn('props'), keywords: 'inspector panel', run: () => revealPane('props') },
+    { id: 'panel.mirror', group: 'View', label: 'Fitting mirror', checked: mirrorAt === 'dock' ? paneOn('mirror') : mirrorAt === 'window' || !mirrorHidden, keywords: '3d panel', run: () => revealPane('mirror', true) },
+    { id: 'panel.layers', group: 'View', label: 'Layers', checked: paneOn('layers'), keywords: 'panel', run: () => revealPane('layers') },
+    { id: 'panel.history', group: 'View', label: 'History', checked: paneOn('history'), keywords: 'panel undo', run: () => revealPane('history') },
     {
       id: 'view.focus',
       group: 'View',
@@ -1983,7 +2031,7 @@ export function App() {
                   {mirrorAt === 'window' ? '⤓' : '⤢'}
                 </button>
                 {mirrorAt === 'float' && (
-                  <button className="mh-icon" onClick={() => togglePanel('mirror')} title="Hide the mirror (View > Fitting mirror panel brings it back)" aria-label="Hide the mirror">
+                  <button className="mh-icon" onClick={() => setMirrorHidden(true)} title="Hide the mirror (View > Fitting mirror brings it back)" aria-label="Hide the mirror">
                     ×
                   </button>
                 )}
@@ -2010,7 +2058,7 @@ export function App() {
       id: 'view',
       label: 'View',
       mnemonic: 'V',
-      items: ['stage.measure', 'stage.design', 'stage.fit', 'stage.print', '-', 'view.zoomIn', 'view.zoomOut', 'view.fit', '-', { label: 'Fitting mirror', items: ['mirror.window', 'mirror.float', 'mirror.dock', '-', 'mirror.front', 'mirror.side', 'mirror.back', '-', 'sim.pause'] }, 'view.ghost', '-', 'panel.inspector', 'panel.mirror', 'panel.layers', 'panel.history', 'panel.collapse', 'view.focus'],
+      items: ['stage.measure', 'stage.design', 'stage.fit', 'stage.print', '-', 'view.zoomIn', 'view.zoomOut', 'view.fit', '-', { label: 'Fitting mirror', items: ['mirror.window', 'mirror.float', 'mirror.dock', '-', 'mirror.front', 'mirror.side', 'mirror.back', '-', 'sim.pause'] }, 'view.ghost', '-', 'panel.inspector', 'panel.mirror', 'panel.layers', 'panel.history', '-', 'panel.dock', 'panel.collapse', 'view.focus'],
     },
     { id: 'help', label: 'Help', mnemonic: 'H', items: ['help.learn', 'help.practice', 'help.glossary', 'help.beginner', '-', 'help.shortcuts', 'app.palette', '-', 'help.about'] },
   ];
@@ -2120,10 +2168,7 @@ export function App() {
           </button>
         </div>
       )}
-      <main
-        className={studioClass}
-        data-testid="studio"
-      >
+      <main className={studioClass} style={studioStyle} data-testid="studio">
         <ToolRail
           tool={tool}
           onTool={setTool}
@@ -2139,39 +2184,13 @@ export function App() {
             onFill: () => setTool('fill'),
           }}
         />
-        <aside className="inspector" aria-label="Properties" data-testid="inspector">
-          {inspector()}
-        </aside>
         <section className="table">
           {mirrorAt === 'float' && (
             <div className="float-mirror" style={mirrorPos ? { left: mirrorPos.x, top: mirrorPos.y, right: 'auto', bottom: 'auto' } : undefined} data-testid="float-mirror">
               {mirrorPanel}
             </div>
           )}
-          <nav className="part-tabs" aria-label="Garments in this ensemble">
-            {worn.length > 1 &&
-              [...worn].reverse().map((w) => (
-                <span key={w.index} className={`part-tab-wrap ${w.index === active ? 'on' : ''}`}>
-                  <button className={`part-tab ${w.index === active ? 'on' : ''}`} aria-pressed={w.index === active} onClick={() => (setActivePart(w.index), setSelection({ kind: 'client' }))}>
-                    {w.index === 0 ? `${w.name} (outer)` : w.name}
-                  </button>
-                  {w.index > 0 && (
-                    <button className="part-x" onClick={() => takeOff(fullProject.parts![w.index - 1].id)} aria-label={`Remove ${w.name} from the ensemble`} title={`Remove ${w.name} from the ensemble (Undo brings it back)`} data-testid={`part-remove-${fullProject.parts![w.index - 1].id}`}>
-                      ×
-                    </button>
-                  )}
-                </span>
-              ))}
-            <select className="part-add" value="" onChange={(e) => e.target.value && wearWith(e.target.value as GarmentType)} aria-label="Wear another garment with this one" data-testid="add-part">
-              <option value="">+ Wear with…</option>
-              {PART_CHOICES.map((c) => (
-                <option key={c.type} value={c.type}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-            <span className="sub">{worn.length > 1 ? 'Each garment has its own design, layers, fabric and print. The fitting mirror shows them worn together.' : 'Add trousers, a buba or another garment to design an ensemble, fitted and draped together.'}</span>
-          </nav>
+          <div className="table-bar">
           <ToolOptions
             tool={tool}
             fabrics={fabricAssets}
@@ -2193,6 +2212,30 @@ export function App() {
             shapeOpts={shapeOpts}
             onShapeOpts={setShapeOpts}
           />
+          <nav className="part-tabs" aria-label="Garments in this ensemble">
+            {worn.length > 1 &&
+              [...worn].reverse().map((w) => (
+                <span key={w.index} className={`part-tab-wrap ${w.index === active ? 'on' : ''}`}>
+                  <button className={`part-tab ${w.index === active ? 'on' : ''}`} aria-pressed={w.index === active} onClick={() => (setActivePart(w.index), setSelection({ kind: 'client' }))}>
+                    {w.index === 0 ? `${w.name} (outer)` : w.name}
+                  </button>
+                  {w.index > 0 && (
+                    <button className="part-x" onClick={() => takeOff(fullProject.parts![w.index - 1].id)} aria-label={`Remove ${w.name} from the ensemble`} title={`Remove ${w.name} from the ensemble (Undo brings it back)`} data-testid={`part-remove-${fullProject.parts![w.index - 1].id}`}>
+                      ×
+                    </button>
+                  )}
+                </span>
+              ))}
+            <select className="part-add" value="" title={worn.length > 1 ? 'Each garment has its own design, layers, fabric and print. The fitting mirror shows them worn together.' : 'Add trousers, a buba or another garment to design an ensemble, fitted and draped together.'} onChange={(e) => e.target.value && wearWith(e.target.value as GarmentType)} aria-label="Wear another garment with this one" data-testid="add-part">
+              <option value="">+ Wear with…</option>
+              {PART_CHOICES.map((c) => (
+                <option key={c.type} value={c.type}>
+                  {c.name}
+                </option>
+              ))}
+            </select>
+          </nav>
+          </div>
           {pattern.pieces.length === 0 && (
             <div className="empty-mat" data-testid="empty-mat">
               <h2>{garment.id === 'parts' ? 'Blank canvas' : 'Nothing to cut yet'}</h2>
@@ -2251,73 +2294,111 @@ export function App() {
             onDart={(base, id, label, patch, dragId) => editDart(base, id, label, (s) => updateDart(s, base, id, patch), dragId)}
           />
         </section>
-        <aside className="dockcol">
-          {mirrorAt === 'dock' && mirrorPanel}
-          <LayersPanel
-            project={project}
-            selection={selection}
-            hiddenPieces={hiddenPieces}
-            fmtSigned={fs}
-            onSelect={setSelection}
-            onToggleAlteration={toggleAlteration}
-            onToggleMotif={(id) => setMotif(id, (m) => (m.hidden = !m.hidden), 'Motif visibility')}
-            onTogglePiece={togglePiece}
-            onNewAlteration={newAlteration}
-            onNewFreehand={newFreehandLayer}
-            pieces={printablePieces(pattern).map((pc) => [pc.id, pc.cutQuantity > 1 ? `${pc.name} ×${pc.cutQuantity}` : pc.name])}
-            garment={garment}
-          />
-          <HistoryPanel
-            history={history}
-            project={project}
-            onGo={(i) => (setHistory((h) => historyGo(h, i)), setDirty(true))}
-            onUndo={undo}
-            onRedo={redo}
-            onSaveFitting={(name) =>
-              update((p) => {
-                p.fittings.push({ id: newId('fit'), name, at: new Date().toISOString(), measurements: structuredClone(p.client.measurements), garment: structuredClone(p.garment), alterations: structuredClone(p.alterations) });
-                return p;
-              }, `Saved fitting "${name}"`)
-            }
-            onRestoreFitting={(id) => {
-              const fit = project.fittings.find((x) => x.id === id);
-              if (!fit) return;
-              update((p) => {
-                p.client.measurements = structuredClone(fit.measurements);
-                p.garment = structuredClone(fit.garment);
-                p.alterations = structuredClone(fit.alterations);
-                return p;
-              }, `Restored fitting "${fit.name}"`);
-            }}
-            onDeleteFitting={(id) => update((p) => ((p.fittings = p.fittings.filter((x) => x.id !== id)), p), 'Deleted fitting')}
-          />
+        <aside className="dockcol" aria-label="Panels">
+          <div className="dock-resize" onPointerDown={(e) => dragSize(e, 'width')} title="Drag to make the panels wider or narrower" aria-hidden />
+          <section className={`pgroup top ${top === 'mirror' ? 'with-mirror' : ''}`} style={{ flexBasis: `${Math.round(split * 100)}%` }}>
+            <nav className="ptabs" role="tablist" aria-label="Properties">
+              <button role="tab" aria-selected={top === 'props'} className={top === 'props' ? 'on' : ''} onClick={() => setTopTab('props')} data-testid="tab-properties">
+                Properties
+              </button>
+              {mirrorAt === 'dock' && (
+                <button role="tab" aria-selected={top === 'mirror'} className={top === 'mirror' ? 'on' : ''} onClick={() => setTopTab('mirror')} data-testid="tab-mirror">
+                  Fitting mirror
+                </button>
+              )}
+              <span className="ptabs-fill" />
+              <button className="ptabs-x" onClick={() => (dockCollapsed ? setFlyout(false) : setDockCollapsed(true))} title="Collapse the panels to icons" aria-label="Collapse the panels to icons">
+                »
+              </button>
+            </nav>
+            <div className={`inspector ${top === 'props' ? '' : 'pane-off'}`} role="tabpanel" aria-label="Properties" data-testid="inspector">
+              {inspector()}
+            </div>
+            {mirrorAt === 'dock' && <div className={`pane-mirror ${top === 'mirror' ? '' : 'pane-off'}`}>{mirrorPanel}</div>}
+          </section>
+          <div className="psplit" onPointerDown={(e) => dragSize(e, 'split')} title="Drag to share the height between the panels" aria-hidden />
+          <section className="pgroup bottom">
+            <nav className="ptabs" role="tablist" aria-label="Layers and history">
+              <button role="tab" aria-selected={bottomTab === 'layers'} className={bottomTab === 'layers' ? 'on' : ''} onClick={() => setBottomTab('layers')} data-testid="tab-layers">
+                Layers
+              </button>
+              <button role="tab" aria-selected={bottomTab === 'history'} className={bottomTab === 'history' ? 'on' : ''} onClick={() => setBottomTab('history')} data-testid="tab-history">
+                History
+              </button>
+            </nav>
+            <div className={`pane ${bottomTab === 'layers' ? '' : 'pane-off'}`}>
+              <LayersPanel
+                project={project}
+                selection={selection}
+                hiddenPieces={hiddenPieces}
+                fmtSigned={fs}
+                onSelect={setSelection}
+                onToggleAlteration={toggleAlteration}
+                onToggleMotif={(id) => setMotif(id, (m) => (m.hidden = !m.hidden), 'Motif visibility')}
+                onTogglePiece={togglePiece}
+                onNewAlteration={newAlteration}
+                onNewFreehand={newFreehandLayer}
+                pieces={printablePieces(pattern).map((pc) => [pc.id, pc.cutQuantity > 1 ? `${pc.name} ×${pc.cutQuantity}` : pc.name])}
+                garment={garment}
+              />
+            </div>
+            <div className={`pane ${bottomTab === 'history' ? '' : 'pane-off'}`}>
+              <HistoryPanel
+                history={history}
+                project={project}
+                onGo={(i) => (setHistory((h) => historyGo(h, i)), setDirty(true))}
+                onUndo={undo}
+                onRedo={redo}
+                onSaveFitting={(name) =>
+                  update((p) => {
+                    p.fittings.push({ id: newId('fit'), name, at: new Date().toISOString(), measurements: structuredClone(p.client.measurements), garment: structuredClone(p.garment), alterations: structuredClone(p.alterations) });
+                    return p;
+                  }, `Saved fitting "${name}"`)
+                }
+                onRestoreFitting={(id) => {
+                  const fit = project.fittings.find((x) => x.id === id);
+                  if (!fit) return;
+                  update((p) => {
+                    p.client.measurements = structuredClone(fit.measurements);
+                    p.garment = structuredClone(fit.garment);
+                    p.alterations = structuredClone(fit.alterations);
+                    return p;
+                  }, `Restored fitting "${fit.name}"`);
+                }}
+                onDeleteFitting={(id) => update((p) => ((p.fittings = p.fittings.filter((x) => x.id !== id)), p), 'Deleted fitting')}
+              />
+            </div>
+          </section>
         </aside>
         <nav className="panel-strip" aria-label="Panels">
-          <button className="ps-collapse" onClick={() => { const c = !(inspCollapsed || dockCollapsed); setInspCollapsed(c); setDockCollapsed(c); setFlyout(null); }} title={inspCollapsed || dockCollapsed ? 'Expand the panels' : 'Collapse the panels to icons'} aria-label={inspCollapsed || dockCollapsed ? 'Expand panels' : 'Collapse panels to icons'} data-testid="panels-collapse">
-            {inspCollapsed || dockCollapsed ? '«' : '»'}
+          <button className="ps-collapse" onClick={() => (setFocusMode(false), setDockShown(true), setDockCollapsed((c) => !c), setFlyout(false))} title={dockCollapsed ? 'Expand the panels' : 'Collapse the panels to icons'} aria-label={dockCollapsed ? 'Expand panels' : 'Collapse panels to icons'} data-testid="panels-collapse">
+            {dockCollapsed ? '«' : '»'}
           </button>
           {(
             [
-              ['inspector', 'Properties', 'M5 4h14v16H5zM8 8h8M8 12h8M8 16h5'],
+              ['props', 'Properties', 'M5 4h14v16H5zM8 8h8M8 12h8M8 16h5'],
               ['mirror', 'Fitting mirror', 'M12 3.5a2 2 0 110 4 2 2 0 110-4M7 9.5h10l-1.5 5h-2l.5 6h-4l.5-6h-2z'],
               ['layers', 'Layers', 'M12 4l9 4.5-9 4.5-9-4.5zM3 12.5l9 4.5 9-4.5M3 16.5l9 4.5 9-4.5'],
               ['history', 'History', 'M4 12a8 8 0 108-8 8 8 0 00-6 2.7M4 4v4h4M12 8v4l3 2'],
             ] as const
-          ).map(([k, label, d]) => (
-            <button
-              key={k}
-              className={`${showPanel(k) ? 'shown' : ''} ${flyout === k ? 'on' : ''}`}
-              onClick={() => stripClick(k)}
-              title={`${label}${k === 'mirror' && mirrorAt === 'window' ? ' (in its own window)' : ''}`}
-              aria-label={label}
-              aria-pressed={showPanel(k)}
-              data-testid={`strip-${k}`}
-            >
-              <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden>
-                <path d={d} fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
-              </svg>
-            </button>
-          ))}
+          ).map(([k, label, d]) => {
+            const shown = k === 'mirror' && mirrorAt !== 'dock' ? mirrorAt === 'window' || (!mirrorHidden && !focusMode) : paneOn(k) && (!dockCollapsed || flyout);
+            return (
+              <button
+                key={k}
+                className={`${shown ? 'shown' : ''} ${shown && dockCollapsed && flyout && k !== 'mirror' ? 'on' : ''}`}
+                onClick={() => revealPane(k, true)}
+                title={`${label}${k === 'mirror' && mirrorAt === 'window' ? ' (in its own window)' : ''}`}
+                aria-label={label}
+                aria-pressed={shown}
+                data-testid={`strip-${k === 'props' ? 'inspector' : k}`}
+              >
+                <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden>
+                  <path d={d} fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+              </button>
+            );
+          })}
           <button
             className={`ps-learn ${learnOpen ? 'on' : ''} ${!progress.seen ? 'new' : ''}`}
             onClick={() => (learnOpen ? setLearnOpen(false) : openLearn())}
