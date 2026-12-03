@@ -826,7 +826,10 @@ export function App() {
       loadProjectText: (text: string) => loadText(text, 'test', null),
       serialize: () => serializeProject(fullRef.current, BUNDLED_ASSETS),
       setActivePart: (i: number) => setActivePart(i),
-      simStats: () => fitting.current?.stats() ?? null,
+      simStats: () => {
+        const s = fitting.current?.stats();
+        return s ? { ...s, generation: fitting.current!.generation() } : null;
+      },
       garment: () => {
         const r = fitting.current?.positions();
         if (!r) return null;

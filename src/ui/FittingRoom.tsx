@@ -15,6 +15,8 @@ export interface FittingRoomHandle {
   /** renders front, side, back at the given pixel size; transparent background */
   renderViews(w: number, h: number): Record<ViewName, HTMLCanvasElement>;
   stats(): SimStats | null;
+  /** counts the drapes so far: it goes up each time the garment is sewn again (new pattern, body or fabric) */
+  generation(): number;
   /** latest simulated vertex positions (mm, world), with the mesh they belong to */
   positions(): { positions: Float32Array; mesh: ClothMesh } | null;
   pause(paused: boolean): void;
@@ -53,6 +55,8 @@ export const FittingRoom = forwardRef<FittingRoomHandle, Props>(function Fitting
   const worker = useRef<Worker | null>(null);
   const gen = useRef(0);
   const latest = useRef<SimStats | null>(null);
+  const latestGen = useRef(0);
+  const frameGen = useRef(-1);
   const latestPos = useRef<{ positions: Float32Array; mesh: ClothMesh } | null>(null);
   const meshRef = useRef(mesh);
   meshRef.current = mesh;
@@ -130,6 +134,9 @@ export const FittingRoom = forwardRef<FittingRoomHandle, Props>(function Fitting
     w.onmessage = (ev: MessageEvent<FromWorker>) => {
       const m = ev.data;
       if (m.type !== 'frame' || m.generation !== gen.current) return;
+      // a new drape: a new garment, or the same one re-sewn in another fabric (its time starts again)
+      if (m.generation !== frameGen.current || !latest.current || m.stats.time < latest.current.time) latestGen.current += 1;
+      frameGen.current = m.generation;
       latest.current = m.stats;
       latestPos.current = { positions: m.positions, mesh: meshRef.current };
       for (const pm of pieceMeshes.current) {
@@ -239,6 +246,7 @@ export const FittingRoom = forwardRef<FittingRoomHandle, Props>(function Fitting
       t.invalidate();
     },
     stats: () => latest.current,
+    generation: () => latestGen.current,
     positions: () => latestPos.current,
     pause: (paused) => worker.current?.postMessage({ type: 'pause', paused } satisfies ToWorker),
     renderViews(w, h) {

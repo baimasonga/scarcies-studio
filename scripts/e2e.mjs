@@ -40,11 +40,13 @@ page.on('console', (m) => consoleLines.push(`${m.type()}: ${m.text()}`.slice(0, 
 const H = (fn, arg) => page.evaluate(fn, arg);
 // slow CI machines render WebGL in software and share the CPU with the solver
 const SETTLE_TIMEOUT = Number(process.env.E2E_SETTLE_TIMEOUT_MS ?? 240000);
-async function waitSettled(prevTime = Infinity, timeoutMs = SETTLE_TIMEOUT) {
+async function waitSettled(prevGen = Infinity, timeoutMs = SETTLE_TIMEOUT) {
   const t0 = Date.now();
   let lastLog = t0;
-  // wait for a restart (sim time drops) when prevTime is given, then for 'settled'
-  let restarted = prevTime === Infinity;
+  // wait for a new drape (its generation goes up) when prevGen is given, then for 'settled'.
+  // (Watching for the sim time to drop missed a restart that happened before the
+  // previous drape's time was read.)
+  let restarted = prevGen === Infinity;
   while (Date.now() - t0 < timeoutMs) {
     const s = await H(() => window.__scarcies?.simStats());
     if (Date.now() - lastLog > 15000) {
@@ -53,14 +55,15 @@ async function waitSettled(prevTime = Infinity, timeoutMs = SETTLE_TIMEOUT) {
       console.log(`  waiting for settle: ${Math.round((Date.now() - t0) / 1000)} s, sim time ${s?.time?.toFixed(2) ?? 'none'}, status: ${status}`);
     }
     if (s) {
-      if (!restarted && s.time < prevTime) restarted = true;
+      if (!restarted && s.generation > prevGen) restarted = true;
       if (restarted && s.phase === 'settled') return s;
     }
     await page.waitForTimeout(300);
   }
   throw new Error('simulation did not settle in time');
 }
-const simTime = async () => (await H(() => window.__scarcies.simStats()))?.time ?? Infinity;
+/** the current drape's generation, to wait for the next one (name kept from when it was the sim time) */
+const simTime = async () => (await H(() => window.__scarcies.simStats()))?.generation ?? -1;
 
 /** Garment metrics from the live simulation. */
 async function garmentMetrics(chestY) {
