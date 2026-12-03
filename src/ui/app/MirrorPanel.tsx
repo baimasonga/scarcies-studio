@@ -3,6 +3,7 @@
 import type { ComponentPropsWithoutRef, PointerEvent, RefObject } from 'react';
 import { FittingRoom, FittingRoomHandle } from '../FittingRoom';
 import type { FittedMannequin } from '../../sim/mannequin';
+import { POSES, poseById } from '../../sim/pose';
 
 export type MirrorAt = 'float' | 'dock' | 'window';
 
@@ -15,6 +16,9 @@ export interface MirrorPanelProps {
   /** the realistic mannequin fitted to the client, or null for the simple shape */
   fit: FittedMannequin | null;
   armAngleDeg: number;
+  /** the mannequin's pose (only a realistic mannequin can take one) */
+  poseId: string;
+  onPose(id: string): void;
   onTogglePause(): void;
   onView(v: 'front' | 'side' | 'back'): void;
   onSetMirror(m: MirrorAt): void;
@@ -22,7 +26,8 @@ export interface MirrorPanelProps {
   onHeaderPointerDown(e: PointerEvent): void;
 }
 
-export function MirrorPanel({ mirrorAt, paused, fitting, room, fit, armAngleDeg, onTogglePause, onView, onSetMirror, onHide, onHeaderPointerDown }: MirrorPanelProps) {
+export function MirrorPanel({ mirrorAt, paused, fitting, room, fit, armAngleDeg, poseId, onPose, onTogglePause, onView, onSetMirror, onHide, onHeaderPointerDown }: MirrorPanelProps) {
+  const poseDef = poseById(poseId);
   return (
     <section className={`dock mirror at-${mirrorAt}`} aria-label="Fitting mirror" data-testid="mirror">
       <header onPointerDown={mirrorAt === 'float' ? onHeaderPointerDown : undefined}>
@@ -36,6 +41,21 @@ export function MirrorPanel({ mirrorAt, paused, fitting, room, fit, armAngleDeg,
               {v[0].toUpperCase() + v.slice(1)}
             </button>
           ))}
+          <select
+            className="pose-pick"
+            value={poseId}
+            onChange={(e) => onPose(e.target.value)}
+            disabled={!fit}
+            title={fit ? poseDef.hint : 'Poses need a realistic mannequin: pick a body type under Measure > Mannequin'}
+            aria-label="Mannequin pose"
+            data-testid="mirror-pose"
+          >
+            {POSES.map((ps) => (
+              <option key={ps.id} value={ps.id}>
+                {ps.label}
+              </option>
+            ))}
+          </select>
           <span className="mh-sep" />
           {mirrorAt !== 'window' && (
             <button className="mh-icon" onClick={() => onSetMirror(mirrorAt === 'float' ? 'dock' : 'float')} title={mirrorAt === 'float' ? 'Dock in the panel column' : 'Float over the cutting mat'} aria-label={mirrorAt === 'float' ? 'Dock the mirror' : 'Float the mirror'} data-testid="mirror-dock">
@@ -57,7 +77,7 @@ export function MirrorPanel({ mirrorAt, paused, fitting, room, fit, armAngleDeg,
         <summary>What the avatar and cloth approximate</summary>
         {fit ? (
           <p>
-            Mannequin: a {fit.figure.sex === 'female' ? 'woman' : 'man'}, {fit.figure.label.toLowerCase()} body type, from MakeHuman's open (CC0) human model with its African features. It is sized to the measurements: height, and a tape round the hip, waist and chest reads the entered girths; shoulder width, neck, arm length and head are matched too. The body type sets the shape (bust, seat, belly, posture); heights in between follow the body type's proportions. The cloth rests on this surface. Not modelled: asymmetry, soft tissue squashing under tight cloth. Arms are held out at {armAngleDeg}° so sleeves can settle.
+            Mannequin: a {fit.figure.sex === 'female' ? 'woman' : 'man'}, {fit.figure.label.toLowerCase()} body type, from MakeHuman's open (CC0) human model with its African features. It is sized to the measurements: height, and a tape round the hip, waist and chest reads the entered girths; shoulder width, neck, arm length and head are matched too. The body type sets the shape (bust, seat, belly, posture); heights in between follow the body type's proportions. The cloth rests on this surface. Not modelled: asymmetry, soft tissue squashing under tight cloth. Garments are sewn on with the arms held out at {armAngleDeg}° so sleeves can settle; the figure then moves into the chosen pose ({poseDef.label.toLowerCase()}) and the cloth goes with it, turning at the shoulders, elbows, wrists, hips, knees and ankles (the spine and head stay upright).
           </p>
         ) : (
           <p>

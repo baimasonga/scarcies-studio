@@ -49,7 +49,7 @@ export function StatusBar({ toolInfo, beginner, diagnostics, seamsOpen, setSeams
           'Nothing to drape yet'
         ) : simInfo ? (
           <>
-            <b>{simInfo.s.phase === 'sewing' ? 'Sewing panels…' : simInfo.s.phase === 'settling' ? 'Cloth settling…' : 'Settled'}</b> · seam gap {simInfo.s.maxSeamGap.toFixed(1)} mm · body contact {simInfo.s.maxPenetration < 1 ? 'clear' : `${simInfo.s.maxPenetration.toFixed(1)} mm inside`} · stretch {(simInfo.s.meanStretch * 100).toFixed(1)}% · {simInfo.ms.toFixed(0)} ms/step
+            <b>{simInfo.s.phase === 'sewing' ? 'Sewing panels…' : simInfo.s.posing ? 'Changing pose…' : simInfo.s.phase === 'settling' ? 'Cloth settling…' : 'Settled'}</b> · seam gap {simInfo.s.maxSeamGap.toFixed(1)} mm · body contact {simInfo.s.maxPenetration < 1 ? 'clear' : `${simInfo.s.maxPenetration.toFixed(1)} mm inside`} · stretch {(simInfo.s.meanStretch * 100).toFixed(1)}% · {simInfo.ms.toFixed(0)} ms/step
           </>
         ) : (
           'Starting simulation…'

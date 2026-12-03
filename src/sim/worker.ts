@@ -4,32 +4,52 @@
 import { ClothSolver, FabricPhysics, SimStats } from './solver';
 import { ClothMesh } from './clothMesh';
 import { BodyModel } from './body';
+import { PoseDriver, PosedBody } from './posing';
 
 export type ToWorker =
-  | { type: 'init'; generation: number; mesh: ClothMesh; positions: Float32Array; body: BodyModel; fabric: FabricPhysics }
+  | { type: 'init'; generation: number; mesh: ClothMesh; positions: Float32Array; body: BodyModel; fabric: FabricPhysics; pose: string }
   | { type: 'fabric'; fabric: FabricPhysics }
+  | { type: 'pose'; pose: string }
   | { type: 'pause'; paused: boolean };
 
-export type FromWorker = { type: 'frame'; generation: number; positions: Float32Array; stats: SimStats; msPerStep: number };
+export type FromWorker = {
+  type: 'frame';
+  generation: number;
+  positions: Float32Array;
+  stats: SimStats;
+  msPerStep: number;
+  /** the mannequin moved (a pose): its surface now, and how far it dropped */
+  body?: PosedBody;
+};
 
 let solver: ClothSolver | null = null;
+let driver: PoseDriver | null = null;
 /** flat starting positions of the current garment, for re-sewing */
 let start: Float32Array | null = null;
 let generation = 0;
 let paused = false;
+let pose = 'fitting';
 let timer: ReturnType<typeof setTimeout> | null = null;
+let bodyOut: PosedBody | undefined;
 
 function loop() {
   timer = null;
   if (!solver || paused) return;
   const t0 = performance.now();
+  const moved = driver?.beforeStep(solver);
+  if (moved) bodyOut = moved;
   solver.step(1 / 60);
   const ms = performance.now() - t0;
   const stats = solver.stats();
+  if (driver?.busy) stats.posing = true;
   const positions = new Float32Array(solver.x);
-  (self as unknown as Worker).postMessage({ type: 'frame', generation, positions, stats, msPerStep: ms } satisfies FromWorker, [positions.buffer]);
+  const transfer: Transferable[] = [positions.buffer];
+  const body = bodyOut;
+  if (body) transfer.push(body.positions.buffer);
+  bodyOut = undefined;
+  (self as unknown as Worker).postMessage({ type: 'frame', generation, positions, stats, msPerStep: ms, body } satisfies FromWorker, transfer);
   // once settled, keep simulating slowly (garment still reacts to fabric changes)
-  const delay = stats.phase === 'settled' ? 120 : Math.max(0, 16 - ms);
+  const delay = stats.phase === 'settled' && !driver?.busy ? 120 : Math.max(0, 16 - ms);
   timer = setTimeout(loop, delay);
 }
 
@@ -38,12 +58,23 @@ self.onmessage = (ev: MessageEvent<ToWorker>) => {
   if (msg.type === 'init') {
     generation = msg.generation;
     start = new Float32Array(msg.positions);
+    pose = msg.pose;
     solver = new ClothSolver(msg.mesh, msg.positions, msg.body, msg.fabric);
-  } else if (msg.type === 'fabric' && solver && start) {
+    driver = new PoseDriver(msg.body);
+    driver.setTarget(pose);
+    bodyOut = undefined;
+  } else if (msg.type === 'fabric' && solver && start && driver) {
     // Re-sew from the flat start with the new fabric. Changing the fabric on a
     // garment already at rest barely moves it (cloth resting on the body and on
     // itself stays put), which hides the real difference between fabrics.
-    solver = new ClothSolver(solver.mesh, start, solver.body, msg.fabric);
+    // Sewing happens in the fitting pose; the figure moves to the pose again after.
+    solver = new ClothSolver(solver.mesh, start, driver.restBody, msg.fabric);
+    if (driver.rig) bodyOut = { positions: new Float32Array(driver.restBody.surface!.positions), lift: 0 };
+    driver.reset();
+    driver.setTarget(pose);
+  } else if (msg.type === 'pose') {
+    pose = msg.pose;
+    driver?.setTarget(pose);
   } else if (msg.type === 'pause') {
     paused = msg.paused;
   }

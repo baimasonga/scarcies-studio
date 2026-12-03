@@ -916,6 +916,22 @@ try {
   });
   check('Mannequin: a curvy woman with umber skin and a puff, sized from the measurements; the kaftan drapes on her surface', mqStats.phase === 'settled' && mqStats.maxPenetration < 2 && mqBody.surface && mqBody.verts > 10000 && mqBody.figure === 'f-curvy' && mqBody.skin === 'umber' && mqBody.hair === 'puff', { phase: mqStats.phase, pen: mqStats.maxPenetration, ...mqBody });
   await page.screenshot({ path: `${OUT}/mannequin-curvy.png` });
+  // --- poses: hands down; the sewn kaftan goes with the figure (same drape, not sewn again) ---
+  const widthNow = () => H(() => { const P = window.__scarcies.garment().positions; let w = 0; for (let i = 0; i < P.length; i += 3) w = Math.max(w, Math.abs(P[i])); return w; });
+  const outWidth = await widthNow();
+  const genPose = (await H(() => window.__scarcies.simStats()))?.generation ?? 0;
+  await page.selectOption('[data-testid=mirror-pose]', 'down');
+  let poseSeen = false;
+  let poseStats = null;
+  for (const t0 = Date.now(); Date.now() - t0 < SETTLE_TIMEOUT; ) {
+    const s = await H(() => window.__scarcies.simStats());
+    if (s?.posing) poseSeen = true;
+    if (poseSeen && s && !s.posing && s.phase === 'settled') { poseStats = s; break; }
+    await page.waitForTimeout(300);
+  }
+  const downWidth = await widthNow();
+  check('Poses: hands down moves the curvy mannequin and the kaftan with her (sleeves come in to her sides), without sewing again', poseStats && poseStats.generation === genPose && poseStats.maxPenetration < 3 && downWidth < outWidth - 150 && (await H(() => window.__scarcies.getProject().avatar.pose)) === 'down', { outWidth: Math.round(outWidth), downWidth: Math.round(downWidth), pen: poseStats?.maxPenetration, gen: [genPose, poseStats?.generation] });
+  await page.screenshot({ path: `${OUT}/mannequin-hands-down.png` });
   check('no network requests outside the app (bundled assets only)', external.length === 0, { external });
   check('no page errors', errors.length === 0, { errors });
 } catch (e) {

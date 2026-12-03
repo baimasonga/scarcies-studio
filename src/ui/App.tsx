@@ -40,6 +40,7 @@ import { recolourAsset, loadUserLibrary, storeUserLibrary, loadBlocks, storeBloc
 import { BlockLibrary, projectFromBlock } from '../core/blocks';
 import { useDrape } from './app/useDrape';
 import { MirrorPanel } from './app/MirrorPanel';
+import { POSES, poseById } from '../sim/pose';
 import { AppHeader } from './app/AppHeader';
 import { LIB_NAMES, MENUS } from './app/menus';
 import { StatusBar } from './app/StatusBar';
@@ -258,6 +259,11 @@ export function App() {
     return { ...d, problems: [...shapeProblems, ...d.problems] };
   }, [pattern, shapeProblems]);
   const { mannequins, figured, body, mannequinView, mesh, initial, applied, headwear, fabricPhysics } = useDrape(fullProject, worn);
+  const poseId = poseById(project.avatar.pose).id;
+  const setPose = (id: string) => {
+    if (id === poseId) return;
+    update((p) => ((p.avatar = { ...p.avatar, pose: id }), p), `Pose: ${poseById(id).label}`);
+  };
 
   const { baked, bakedUrls, bakedAll } = useBakedPieces(project, pattern, worn, active);
 
@@ -917,7 +923,7 @@ export function App() {
       label: 'Fit',
       keys: 'Ctrl+3',
       tone: mesh.vertexCount === 0 ? 'idle' : paused ? 'idle' : !simInfo || simInfo.s.phase !== 'settled' ? 'busy' : 'ok',
-      status: mesh.vertexCount === 0 ? 'Nothing to drape' : paused ? 'Paused' : !simInfo ? 'Starting…' : simInfo.s.phase === 'settled' ? 'Draped on the avatar' : simInfo.s.phase === 'sewing' ? 'Sewing…' : 'Settling…',
+      status: mesh.vertexCount === 0 ? 'Nothing to drape' : paused ? 'Paused' : !simInfo ? 'Starting…' : simInfo.s.phase === 'sewing' ? 'Sewing…' : simInfo.s.posing ? 'Changing pose…' : simInfo.s.phase === 'settled' ? 'Draped on the avatar' : 'Settling…',
       hint: 'A big fitting mirror, with Fit Warp to pin in or let out where it drapes wrong.',
     },
     {
@@ -1215,6 +1221,7 @@ export function App() {
     { id: 'view.zoomOut', group: 'View', label: 'Zoom out', keys: '-', bind: false, enabled: tab === 'studio', run: () => zoomKey('-') },
     { id: 'view.fit', group: 'View', label: 'Fit pattern to window', keys: '0', bind: false, enabled: tab === 'studio', run: () => zoomKey('0') },
     ...(['front', 'side', 'back'] as const).map((vw) => ({ id: `mirror.${vw}`, group: 'View', label: `Mirror: ${vw} view`, keywords: '3d avatar camera', run: () => viewMirror(vw) })),
+    ...POSES.map((ps) => ({ id: `pose.${ps.id}`, group: 'View', label: `Pose: ${ps.label}`, checked: poseId === ps.id, hint: ps.hint, keywords: 'mannequin avatar stance arms hands down walking 3d', run: () => setPose(ps.id) })),
     { id: 'sim.pause', group: 'View', label: 'Pause the drape', checked: paused, keywords: 'simulation cloth 3d', run: () => { const next = !paused; setPaused(next); fitting.current?.pause(next); } },
     { id: 'view.ghost', group: 'View', label: 'Show the original block', checked: showGhost, keywords: 'ghost outline', run: () => setShowGhost((x) => !x) },
     { id: 'mirror.window', group: 'View', label: 'Mirror in its own window', checked: mirrorAt === 'window', keywords: 'pop out second screen 3d', run: () => setMirror(mirrorAt === 'window' ? 'float' : 'window') },
@@ -1262,9 +1269,11 @@ export function App() {
       mirrorAt={mirrorAt}
       paused={paused}
       fitting={fitting}
-      room={{ mesh, initial, body, mannequin: mannequinView, fabric: fabricPhysics, baked: bakedAll, applied, headwear, paused, onStats: (st, ms) => setSimInfo({ s: st, ms }) }}
+      room={{ mesh, initial, body, mannequin: mannequinView, pose: figured.fit ? poseId : 'fitting', fabric: fabricPhysics, baked: bakedAll, applied, headwear, paused, onStats: (st, ms) => setSimInfo({ s: st, ms }) }}
       fit={figured.fit}
       armAngleDeg={project.avatar.armAngleDeg}
+      poseId={poseId}
+      onPose={setPose}
       onTogglePause={() => { const next = !paused; setPaused(next); fitting.current?.pause(next); }}
       onView={viewMirror}
       onSetMirror={setMirror}
