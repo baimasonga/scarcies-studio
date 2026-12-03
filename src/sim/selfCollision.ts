@@ -262,6 +262,12 @@ export class SelfCollider {
   private maxEdge: number;
   private pairCount = 0;
   private pass = 0;
+  /** positions at the last collection, to see how fast the cloth is moving */
+  private collectedAt: Float32Array | null = null;
+  /** per vertex, how far it moved between the last two collections */
+  private moved: Float32Array;
+  /** per triangle, the most any of its corners moved */
+  private triMoved: Float32Array;
   /** rebuild the candidate pairs every this many passes */
   rebuildEvery = 16;
   /** extra reach of the broad phase, mm: covers motion between rebuilds */
@@ -296,6 +302,8 @@ export class SelfCollider {
     }
     this.maxEdge = maxEdge * 1.1;
     this.stamp = new Int32Array(nt);
+    this.moved = new Float32Array(mesh.vertexCount);
+    this.triMoved = new Float32Array(nt);
     // cells as large as the search reach, so each vertex looks at its 27 neighbouring cells
     this.grid = new VertexGrid(mesh.vertexCount, this.thickness + this.margin + this.maxEdge);
     this.visited = new Int32Array(this.grid.size).fill(-1);
@@ -471,7 +479,20 @@ export class SelfCollider {
     const inv = 1 / grid.cell;
     const R = this.thickness + this.margin + this.maxEdge;
     const R2 = R * R;
-    const near2 = (this.thickness + this.margin) * (this.thickness + this.margin);
+    // a triangle is kept when its box comes within the contact reach of the
+    // vertex, grown by how far the vertex and the triangle's corners moved
+    // since the last collection (twice over): cloth being sewn or swinging
+    // keeps a wide reach, cloth at rest a narrow one
+    const P = this.collectedAt;
+    const mv = this.moved;
+    if (P) for (let i = 0, k = 0; i < mv.length; i++, k += 3) mv[i] = Math.sqrt((L[k] - P[k]) ** 2 + (L[k + 1] - P[k + 1]) ** 2 + (L[k + 2] - P[k + 2]) ** 2);
+    else mv.fill(R);
+    const tm = this.triMoved;
+    const T = this.mesh.triangles;
+    for (let t = 0; t < tm.length; t++) tm[t] = Math.max(mv[T[3 * t]], mv[T[3 * t + 1]], mv[T[3 * t + 2]]);
+    if (!this.collectedAt) this.collectedAt = new Float32Array(L.length);
+    this.collectedAt.set(L);
+    const base = this.thickness + this.margin;
     // same-piece pairs closer than this on the flat are mesh neighbours
     const ring2 = 1.4 * this.maxEdge * (1.4 * this.maxEdge);
     const rest = this.mesh.rest2D;
@@ -529,7 +550,8 @@ export class SelfCollider {
                 const gx = Math.max(Math.min(L[A], L[B], L[C]) - px, 0, px - Math.max(L[A], L[B], L[C]));
                 const gy = Math.max(Math.min(L[A + 1], L[B + 1], L[C + 1]) - py, 0, py - Math.max(L[A + 1], L[B + 1], L[C + 1]));
                 const gz = Math.max(Math.min(L[A + 2], L[B + 2], L[C + 2]) - pz, 0, pz - Math.max(L[A + 2], L[B + 2], L[C + 2]));
-                if (gx * gx + gy * gy + gz * gz > near2) continue;
+                const nearR = base + 2 * (mv[v] + tm[t]);
+                if (gx * gx + gy * gy + gz * gz > nearR * nearR) continue;
                 if (adjacent(this.topo, v, tr[3 * t], tr[3 * t + 1], tr[3 * t + 2])) continue;
                 if (2 * count + 2 > this.pairs.length) {
                   const grown = new Uint32Array(this.pairs.length * 2);

@@ -179,15 +179,15 @@ Template "Agbada ensemble": the agbada robe worn over a buba (a kaftan: 800 mm l
 
 ## Faster draping for ensembles
 
-Draping four garments at once spent about three quarters of each frame on cloth-to-cloth contact. Two changes, neither of which changes what the solver does:
+Draping four garments at once spent about three quarters of each frame on cloth-to-cloth contact. The changes below leave the drape the same (the headless ensemble runs give the same seam gaps frame for frame as before, for every fabric tried); they only skip work that cannot produce a contact:
 
-- **Broad phase.** A vertex used to take every triangle round any nearby vertex as a contact candidate (about 1 million pairs with four garments). It now keeps only triangles whose box comes within the contact reach (thickness plus margin), about 160 thousand pairs.
-- **Narrow phase.** The side a vertex came from is only worked out for pairs within two thicknesses of the triangle's plane; the rest are skipped first.
+- **Broad phase.** A vertex used to take every triangle round any nearby vertex as a contact candidate (about 1 million pairs with four garments). It now keeps a triangle only when the triangle's box comes within the contact reach of the vertex, grown by twice how far the vertex and the triangle's corners moved since the last collection. Cloth that is being sewn or swinging keeps a wide reach; cloth at rest a narrow one. About 210 thousand pairs remain. (A fixed reach without the movement term was tried first: it was faster but missed contacts while sewing, and seam gaps doubled on Ankara and Bazin.)
+- **Narrow phase.** The side a vertex came from is only worked out for pairs within two thicknesses of the triangle's plane.
 - **Body collisions** no longer allocate a function per vertex per substep, and skip limbs whose bounding box the point is outside.
 
-Headless, 300 frames (Node, this container): agbada, buba, shirt and sokoto went from 660 to about 260 ms per frame (2.5 times faster); the three-garment agbada ensemble from about 170 to 140 ms.
+Headless, 300 frames (Node, this container): agbada, buba, shirt and sokoto went from 660 to about 300 ms per frame (2.2 times faster).
 
-Limit found while measuring: a shirt worn together with a buba tangles at the sleeves while sewing (a set-in sleeve inside a drop-shoulder sleeve: several hundred crossings, seam gaps 5 to 7 mm). That is a layering problem, not speed, so the browser check still drapes three garments.
+Limit found while measuring: a shirt worn together with a buba tangles at the sleeves while sewing (a set-in sleeve inside a drop-shoulder sleeve: several hundred crossings, seam gaps 5 to 7 mm), before and after this change. That is a layering problem, not speed, so the browser check still drapes three garments.
 
 ## Workshop blocks
 
