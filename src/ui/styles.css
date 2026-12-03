@@ -602,7 +602,6 @@ body.resizing, body.resizing * { cursor: col-resize !important; user-select: non
 .pgroup .pane > .dock > header h2, .pgroup .pane-mirror > .dock > header h2 { display: none; }
 .pgroup .pane > .dock > header, .pgroup .pane-mirror > .dock > header { justify-content: flex-end; padding: 4px 8px; }
 .pgroup .pane-off { display: none !important; }
-.studio.stage-fit .pgroup.top.with-mirror { flex-basis: 72% !important; }
 /* collapsed: the dock slides out over the mat from the icon strip */
 .studio.dock-collapsed > .dockcol { display: flex; position: absolute; grid-column: 2 / 4; grid-row: 1 / 2; right: 0; top: 0; bottom: 0; width: var(--dock-w, 300px); z-index: 12; transform: translateX(105%); visibility: hidden; transition: transform 0.18s ease, visibility 0.18s; box-shadow: -6px 0 24px #0003; background: var(--panel); }
 .studio.dock-collapsed.fly > .dockcol { transform: none; visibility: visible; }

@@ -105,6 +105,8 @@ export function App() {
   const [bottomTab, setBottomTab] = useState<'layers' | 'history'>('layers');
   const [dockW, setDockW] = useState(() => storedNum('scarcies.dockW', typeof window !== 'undefined' && window.innerWidth < 1400 ? 260 : 300));
   const [split, setSplit] = useState(() => storedNum('scarcies.dockSplit', 0.56));
+  // the Fit stage keeps its own split, mirror-heavy by default
+  const [fitSplit, setFitSplit] = useState(() => storedNum('scarcies.dockSplitFit', 0.72));
   const [focusMode, setFocusMode] = useState(false);
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [newOpen, setNewOpen] = useState(false);
@@ -1728,6 +1730,7 @@ export function App() {
       return;
     }
     const wasOn = paneOn(k);
+    if (k === 'mirror') setMirrorHidden(false);
     setDockShown(true);
     if (k === 'props' || k === 'mirror') setTopTab(k);
     else setBottomTab(k);
@@ -1739,17 +1742,19 @@ export function App() {
     const r = col.getBoundingClientRect();
     const x0 = e.clientX;
     const w0 = r.width;
-    let last = kind === 'width' ? w0 : split;
+    const fitMirror = workspace === 'fit' && top === 'mirror';
+    const setS = fitMirror ? setFitSplit : setSplit;
+    let last = kind === 'width' ? w0 : fitMirror ? fitSplit : split;
     const move = (ev: PointerEvent) => {
       last = kind === 'width' ? Math.round(Math.min(Math.max(w0 + (x0 - ev.clientX), 220), Math.min(640, window.innerWidth * 0.5))) : Math.min(Math.max((ev.clientY - r.top) / r.height, 0.15), 0.85);
-      kind === 'width' ? setDockW(last) : setSplit(last);
+      kind === 'width' ? setDockW(last) : setS(last);
     };
     const up = () => {
       window.removeEventListener('pointermove', move);
       window.removeEventListener('pointerup', up);
       document.body.classList.remove('resizing');
       try {
-        localStorage.setItem(kind === 'width' ? 'scarcies.dockW' : 'scarcies.dockSplit', String(last));
+        localStorage.setItem(kind === 'width' ? 'scarcies.dockW' : fitMirror ? 'scarcies.dockSplitFit' : 'scarcies.dockSplit', String(last));
       } catch {
         // remembered for this session only
       }
@@ -1767,7 +1772,7 @@ export function App() {
     dockOpen ? '' : 'no-dock',
     dockCollapsed ? 'dock-collapsed' : '',
     dockCollapsed && flyout ? 'fly' : '',
-    mirrorHidden || focusMode ? 'hide-mirror' : '',
+    (mirrorHidden && mirrorAt !== 'dock') || focusMode ? 'hide-mirror' : '',
   ]
     .filter(Boolean)
     .join(' ');
@@ -2296,7 +2301,7 @@ export function App() {
         </section>
         <aside className="dockcol" aria-label="Panels">
           <div className="dock-resize" onPointerDown={(e) => dragSize(e, 'width')} title="Drag to make the panels wider or narrower" aria-hidden />
-          <section className={`pgroup top ${top === 'mirror' ? 'with-mirror' : ''}`} style={{ flexBasis: `${Math.round(split * 100)}%` }}>
+          <section className={`pgroup top ${top === 'mirror' ? 'with-mirror' : ''}`} style={{ flexBasis: `${Math.round((workspace === 'fit' && top === 'mirror' ? fitSplit : split) * 100)}%` }}>
             <nav className="ptabs" role="tablist" aria-label="Properties">
               <button role="tab" aria-selected={top === 'props'} className={top === 'props' ? 'on' : ''} onClick={() => setTopTab('props')} data-testid="tab-properties">
                 Properties
