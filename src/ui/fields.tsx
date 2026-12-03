@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { Unit, toDisplay, fromDisplay } from '../core/measurements';
+import { TermText } from './Learn';
 
 interface NumFieldProps {
   label: string;
@@ -43,7 +44,9 @@ export function NumField({ label, mm, unit, onChange, min, max, step, help, test
   return (
     <label className="field">
       <span className="field-label">
-        {label}
+        <span>
+          <TermText text={label} />
+        </span>
         {help && (
           <span className="help" title={help} aria-label={help}>
             ?

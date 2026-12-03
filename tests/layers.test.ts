@@ -48,7 +48,7 @@ describe('alteration layers', () => {
     p.fittings.push({ id: 'f1', name: 'First fitting', at: '2026-12-01', measurements: p.client.measurements, garment: p.garment, alterations: [] });
     const text = serializeProject(p, fakeAssets);
     const raw = JSON.parse(text);
-    expect(raw.formatVersion).toBe(6);
+    expect(raw.formatVersion).toBe(7);
     expect(Object.keys(raw.assets)).toContain('fabric:indigo-resist');
     expect(raw.patternSnapshot.dimensions.length).toBe(1350);
     const back = parseProject(text);

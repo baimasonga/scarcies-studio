@@ -16,12 +16,14 @@ interface Props {
   fitting: RefObject<FittingRoomHandle>;
   baked: Map<string, BakedPiece>;
   onNotice(text: string, kind?: 'info' | 'warn' | 'error'): void;
+  /** a pattern or tech sheet was saved (the Learn panel ticks a step) */
+  onExported?(what: 'pattern' | 'techsheet'): void;
 }
 
 const today = () => new Date().toISOString().slice(0, 10);
 const slug = (s: string) => s.replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '-').toLowerCase() || 'kaftan';
 
-export function PrintDesk({ project, pattern, fitting, onNotice }: Props) {
+export function PrintDesk({ project, pattern, fitting, onNotice, onExported }: Props) {
   const meta: PatternMeta = { projectName: project.name, clientName: project.client.name, garment: projectGarment(project).name, draftVersion: pattern.draftVersion, date: today(), units: project.client.unit };
   const tiled = useMemo(() => tiledSheets(pattern, meta), [pattern, project.name, project.client.name]);
   const plotter = useMemo(() => plotterSheet(pattern, meta), [pattern, project.name, project.client.name]);
@@ -47,7 +49,11 @@ export function PrintDesk({ project, pattern, fitting, onNotice }: Props) {
     setBusy(label);
     try {
       const name = await fn();
-      if (name) onNotice(`Exported ${name}`);
+      if (name) {
+        onNotice(`Exported ${name}`);
+        if (/^tech/i.test(label)) onExported?.('techsheet');
+        else if (/^(tiled|plotter|svg)/i.test(label)) onExported?.('pattern');
+      }
     } catch (e) {
       onNotice(`${label} failed: ${(e as Error).message}`, 'error');
     } finally {
