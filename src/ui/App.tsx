@@ -18,6 +18,7 @@ import { ToolId, TOOLS, toolByKey, basePieceId, EDGE_NAMES } from '../core/tools
 import { buildBody } from '../sim/body';
 import { fitFigure, loadMannequins, mannequinBody, MannequinData, resolveFigure, resolveLook } from '../sim/mannequin';
 import { MannequinPanel } from './MannequinPanel';
+import { POSES, poseById } from '../sim/pose';
 import { dressLayers } from '../sim/ensemble';
 import { appliedPieces, headwearShapes } from '../render/applied';
 import { FABRIC_PRESETS, presetById, SimStats } from '../sim/solver';
@@ -345,6 +346,12 @@ export function App() {
     return { body: mannequinBody(b, fit, mannequins, simInputs.m), fit };
   }, [simInputs, mannequins]);
   const body = figured.body;
+  const poseId = poseById(project.avatar.pose).id;
+  const poseDef = poseById(poseId);
+  const setPose = (id: string) => {
+    if (id === poseId) return;
+    update((p) => ((p.avatar = { ...p.avatar, pose: id }), p), `Pose: ${poseById(id).label}`);
+  };
   const lookKey = JSON.stringify(resolveLook(fullProject.avatar, simInputs.f));
   const mannequinView = useMemo(
     () => (figured.fit && mannequins ? { fit: figured.fit, data: mannequins, look: JSON.parse(lookKey) } : null),
@@ -1697,7 +1704,7 @@ export function App() {
       label: 'Fit',
       keys: 'Ctrl+3',
       tone: mesh.vertexCount === 0 ? 'idle' : paused ? 'idle' : !simInfo || simInfo.s.phase !== 'settled' ? 'busy' : 'ok',
-      status: mesh.vertexCount === 0 ? 'Nothing to drape' : paused ? 'Paused' : !simInfo ? 'Starting…' : simInfo.s.phase === 'settled' ? 'Draped on the avatar' : simInfo.s.phase === 'sewing' ? 'Sewing…' : 'Settling…',
+      status: mesh.vertexCount === 0 ? 'Nothing to drape' : paused ? 'Paused' : !simInfo ? 'Starting…' : simInfo.s.phase === 'sewing' ? 'Sewing…' : simInfo.s.posing ? 'Changing pose…' : simInfo.s.phase === 'settled' ? 'Draped on the avatar' : 'Settling…',
       hint: 'A big fitting mirror, with Fit Warp to pin in or let out where it drapes wrong.',
     },
     {
@@ -2004,6 +2011,7 @@ export function App() {
     { id: 'view.zoomOut', group: 'View', label: 'Zoom out', keys: '-', bind: false, enabled: tab === 'studio', run: () => zoomKey('-') },
     { id: 'view.fit', group: 'View', label: 'Fit pattern to window', keys: '0', bind: false, enabled: tab === 'studio', run: () => zoomKey('0') },
     ...(['front', 'side', 'back'] as const).map((vw) => ({ id: `mirror.${vw}`, group: 'View', label: `Mirror: ${vw} view`, keywords: '3d avatar camera', run: () => viewMirror(vw) })),
+    ...POSES.map((ps) => ({ id: `pose.${ps.id}`, group: 'View', label: `Pose: ${ps.label}`, checked: poseId === ps.id, hint: ps.hint, keywords: 'mannequin avatar stance arms hands down walking 3d', run: () => setPose(ps.id) })),
     { id: 'sim.pause', group: 'View', label: 'Pause the drape', checked: paused, keywords: 'simulation cloth 3d', run: () => { const next = !paused; setPaused(next); fitting.current?.pause(next); } },
     { id: 'view.ghost', group: 'View', label: 'Show the original block', checked: showGhost, keywords: 'ghost outline', run: () => setShowGhost((x) => !x) },
     { id: 'mirror.window', group: 'View', label: 'Mirror in its own window', checked: mirrorAt === 'window', keywords: 'pop out second screen 3d', run: () => setMirror(mirrorAt === 'window' ? 'float' : 'window') },
@@ -2059,6 +2067,21 @@ export function App() {
                     {v[0].toUpperCase() + v.slice(1)}
                   </button>
                 ))}
+                <select
+                  className="pose-pick"
+                  value={poseId}
+                  onChange={(e) => setPose(e.target.value)}
+                  disabled={!figured.fit}
+                  title={figured.fit ? poseDef.hint : 'Poses need a realistic mannequin: pick a body type under Measure > Mannequin'}
+                  aria-label="Mannequin pose"
+                  data-testid="mirror-pose"
+                >
+                  {POSES.map((ps) => (
+                    <option key={ps.id} value={ps.id}>
+                      {ps.label}
+                    </option>
+                  ))}
+                </select>
                 <span className="mh-sep" />
                 {mirrorAt !== 'window' && (
                   <button className="mh-icon" onClick={() => setMirror(mirrorAt === 'float' ? 'dock' : 'float')} title={mirrorAt === 'float' ? 'Dock in the panel column' : 'Float over the cutting mat'} aria-label={mirrorAt === 'float' ? 'Dock the mirror' : 'Float the mirror'} data-testid="mirror-dock">
@@ -2075,12 +2098,12 @@ export function App() {
                 )}
               </span>
             </header>
-            <FittingRoom ref={fitting} mesh={mesh} initial={initial} body={body} mannequin={mannequinView} fabric={fabricPhysics} baked={bakedAll} applied={applied} headwear={headwear} paused={paused} onStats={(st, ms) => setSimInfo({ s: st, ms })} />
+            <FittingRoom ref={fitting} mesh={mesh} initial={initial} body={body} mannequin={mannequinView} pose={figured.fit ? poseId : 'fitting'} fabric={fabricPhysics} baked={bakedAll} applied={applied} headwear={headwear} paused={paused} onStats={(st, ms) => setSimInfo({ s: st, ms })} />
             <details className="approx">
               <summary>What the avatar and cloth approximate</summary>
               {figured.fit ? (
                 <p>
-                  Mannequin: a {figured.fit.figure.sex === 'female' ? 'woman' : 'man'}, {figured.fit.figure.label.toLowerCase()} body type, from MakeHuman's open (CC0) human model with its African features. It is sized to the measurements: height, and a tape round the hip, waist and chest reads the entered girths; shoulder width, neck, arm length and head are matched too. The body type sets the shape (bust, seat, belly, posture); heights in between follow the body type's proportions. The cloth rests on this surface. Not modelled: asymmetry, soft tissue squashing under tight cloth. Arms are held out at {project.avatar.armAngleDeg}° so sleeves can settle.
+                  Mannequin: a {figured.fit.figure.sex === 'female' ? 'woman' : 'man'}, {figured.fit.figure.label.toLowerCase()} body type, from MakeHuman's open (CC0) human model with its African features. It is sized to the measurements: height, and a tape round the hip, waist and chest reads the entered girths; shoulder width, neck, arm length and head are matched too. The body type sets the shape (bust, seat, belly, posture); heights in between follow the body type's proportions. The cloth rests on this surface. Not modelled: asymmetry, soft tissue squashing under tight cloth. Garments are sewn on with the arms held out at {project.avatar.armAngleDeg}° so sleeves can settle; the figure then moves into the chosen pose ({poseDef.label.toLowerCase()}) and the cloth goes with it, turning at the shoulders, elbows, wrists, hips, knees and ankles (the spine and head stay upright).
                 </p>
               ) : (
                 <p>
@@ -2102,7 +2125,7 @@ export function App() {
       id: 'view',
       label: 'View',
       mnemonic: 'V',
-      items: ['stage.measure', 'stage.design', 'stage.fit', 'stage.print', '-', 'view.zoomIn', 'view.zoomOut', 'view.fit', '-', { label: 'Fitting mirror', items: ['mirror.window', 'mirror.float', 'mirror.dock', '-', 'mirror.front', 'mirror.side', 'mirror.back', '-', 'sim.pause'] }, 'view.ghost', '-', 'panel.inspector', 'panel.mirror', 'panel.layers', 'panel.history', '-', 'panel.dock', 'panel.collapse', 'view.focus'],
+      items: ['stage.measure', 'stage.design', 'stage.fit', 'stage.print', '-', 'view.zoomIn', 'view.zoomOut', 'view.fit', '-', { label: 'Fitting mirror', items: ['mirror.window', 'mirror.float', 'mirror.dock', '-', 'mirror.front', 'mirror.side', 'mirror.back', '-', 'sim.pause'] }, { label: 'Mannequin pose', items: POSES.map((ps) => `pose.${ps.id}`) }, 'view.ghost', '-', 'panel.inspector', 'panel.mirror', 'panel.layers', 'panel.history', '-', 'panel.dock', 'panel.collapse', 'view.focus'],
     },
     { id: 'help', label: 'Help', mnemonic: 'H', items: ['help.learn', 'help.practice', 'help.glossary', 'help.beginner', '-', 'help.shortcuts', 'app.palette', '-', 'help.about'] },
   ];
@@ -2487,7 +2510,7 @@ export function App() {
               'Nothing to drape yet'
             ) : simInfo ? (
               <>
-                <b>{simInfo.s.phase === 'sewing' ? 'Sewing panels…' : simInfo.s.phase === 'settling' ? 'Cloth settling…' : 'Settled'}</b> · seam gap {simInfo.s.maxSeamGap.toFixed(1)} mm · body contact {simInfo.s.maxPenetration < 1 ? 'clear' : `${simInfo.s.maxPenetration.toFixed(1)} mm inside`} · stretch {(simInfo.s.meanStretch * 100).toFixed(1)}% · {simInfo.ms.toFixed(0)} ms/step
+                <b>{simInfo.s.phase === 'sewing' ? 'Sewing panels…' : simInfo.s.posing ? 'Changing pose…' : simInfo.s.phase === 'settling' ? 'Cloth settling…' : 'Settled'}</b> · seam gap {simInfo.s.maxSeamGap.toFixed(1)} mm · body contact {simInfo.s.maxPenetration < 1 ? 'clear' : `${simInfo.s.maxPenetration.toFixed(1)} mm inside`} · stretch {(simInfo.s.meanStretch * 100).toFixed(1)}% · {simInfo.ms.toFixed(0)} ms/step
               </>
             ) : (
               'Starting simulation…'
