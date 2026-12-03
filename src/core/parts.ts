@@ -15,8 +15,9 @@
 // same frame as the bodice (y from the high point of shoulder), so they hang
 // below it on the avatar; a peplum (peplumFront, peplumBack) and a hem ruffle
 // (ruffleFront, ruffleBack) are drafted the same way. The applied yoke and
-// pockets are sewn flat onto the front: they are cut and printed but not
-// draped. Headwear (gele, fila) is cut and printed, not draped.
+// pockets are sewn flat onto the front: they are not simulated, the 3D view
+// lays them onto the draped front (appliedTo, render/applied.ts). Headwear is
+// not simulated either: the fila is shown on the head, the gele is not.
 //
 // All values in millimetres, y down, y = 0 at the high point of shoulder,
 // x = 0 at centre front or back.
