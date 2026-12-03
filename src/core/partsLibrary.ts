@@ -5,14 +5,14 @@
 // the canvas tools. Outfits are recipes: a set of parts plus the garments
 // worn with them (sokoto trousers under a senator, for example).
 //
-// Headwear (gele head tie, fila cap) and shawls (ipele, iborun) are part of
-// these outfits but are tied or blocked rather than drafted from the body, so
-// they are noted with the outfits and not drafted here.
+// Headwear is drafted too: the gele is a hemmed length of stiff cloth sized
+// for the tie, the fila a cap drafted from the head measurement. Shawls
+// (ipele, iborun) are plain lengths of cloth and are noted with the outfits.
 
 import { GarmentParams, GarmentType } from './garment';
 import { DEFAULT_PARTS } from './parts';
 
-export type PartCategory = 'body' | 'length' | 'neckline' | 'collar' | 'opening' | 'sleeve' | 'cuff' | 'skirt' | 'hem' | 'yoke' | 'panel' | 'pocket';
+export type PartCategory = 'body' | 'length' | 'neckline' | 'collar' | 'opening' | 'sleeve' | 'cuff' | 'skirt' | 'peplum' | 'ruffle' | 'hem' | 'yoke' | 'panel' | 'pocket' | 'headwear';
 
 export const PART_CATEGORIES: { id: PartCategory; name: string; hint: string }[] = [
   { id: 'body', name: 'Body', hint: 'Start here: the front and back the other parts are sewn to' },
@@ -23,10 +23,13 @@ export const PART_CATEGORIES: { id: PartCategory; name: string; hint: string }[]
   { id: 'sleeve', name: 'Sleeves', hint: 'Sleeve length and shape' },
   { id: 'cuff', name: 'Sleeve finish', hint: 'Hemmed or a buttoned cuff band' },
   { id: 'skirt', name: 'Skirt or wrapper', hint: 'Sewn on at the waist for a dress, or a wrapper tied over' },
+  { id: 'peplum', name: 'Peplum', hint: 'A short flared or gathered skirt sewn to a top at the waist' },
+  { id: 'ruffle', name: 'Ruffles', hint: 'A gathered strip sewn to the hem or the sleeve ends' },
   { id: 'hem', name: 'Hem and slits', hint: 'Straight, curved or high-low; slits; flare' },
   { id: 'yoke', name: 'Yoke', hint: 'A shaped panel across the shoulders, often in contrast or embroidered' },
   { id: 'panel', name: 'Embroidery panel', hint: 'Where the embroidery goes, marked on the pattern' },
   { id: 'pocket', name: 'Pockets', hint: 'Patch pockets, marked and cut' },
+  { id: 'headwear', name: 'Headwear', hint: 'Gele head tie or fila cap, cut from the same cloth or a contrast' },
 ];
 
 export interface GarmentPart {
@@ -91,6 +94,17 @@ export const GARMENT_PARTS: GarmentPart[] = [
   part('sk-gathered', 'skirt', 'Gathered skirt', { skirt: 2, skirtLength: 700, skirtGather: 600, skirtFlare: 40 }, 'Cut much wider than the waist and gathered onto the bodice.', ['Ankara dress', 'Children\'s dress']),
   part('sk-mermaid', 'skirt', 'Mermaid skirt', { skirt: 3, skirtLength: 1050, skirtFlare: 380, flareFrom: 560 }, 'Close over the hips to the knee, then flaring out. The aso-ebi party gown skirt.', ['Mermaid gown', 'Aso-ebi']),
   part('sk-wrapper', 'skirt', 'Wrapper (iro, pagne)', { skirt: 4, wrapperWidth: 1800, wrapperLength: 1000 }, 'One length of cloth hemmed all round and tied at the waist, not sewn on.', ['Iro and buba', 'Boubou', 'Kaba and slit']),
+  // peplum
+  part('pep-none', 'peplum', 'No peplum', { peplum: 0 }, 'The top ends at its own hem.', []),
+  part('pep-flared', 'peplum', 'Flared peplum', { peplum: 1, peplumLength: 200, peplumFlare: 160 }, 'A short skirt cut as part of a ring and sewn to the top at the waist, so it flares without gathers. The classic kaba peplum, worn over a slit or a wrapper.', ['Kaba', 'Peplum top']),
+  part('pep-circle', 'peplum', 'Full (circular) peplum', { peplum: 1, peplumLength: 220, peplumFlare: 345 }, 'Cut as a full circle, so it falls in deep waves round the hips.', ['Kaba', 'Party tops']),
+  part('pep-gathered', 'peplum', 'Gathered peplum', { peplum: 2, peplumLength: 180, peplumGather: 300, peplumFlare: 40 }, 'A straight strip cut wider than the waist and gathered onto it.', ['Kaba', 'Blouses']),
+  // ruffles
+  part('ru-none', 'ruffle', 'No ruffles', { ruffle: 0 }, '', []),
+  part('ru-hem', 'ruffle', 'Hem ruffle', { ruffle: 1, ruffleDepth: 150, ruffleFullness: 80 }, 'A strip gathered onto the lowest hem: the skirt, the peplum or the top. Its side seams close any slits.', ['Gowns', 'Kaba', 'Children\'s dress']),
+  part('ru-flounce', 'ruffle', 'Deep flounce', { ruffle: 1, ruffleDepth: 300, ruffleFullness: 100 }, 'A deep, very full ruffle at the hem of a gown, often on a mermaid skirt.', ['Mermaid gown', 'Aso-ebi']),
+  part('ru-sleeve', 'ruffle', 'Sleeve ruffles', { ruffle: 2, sleeveRuffleDepth: 80, ruffleFullness: 80, cuff: 0 }, 'A gathered frill at each sleeve end, sewn on instead of a hem.', ['Kaba', 'Blouses']),
+  part('ru-both', 'ruffle', 'Hem and sleeve ruffles', { ruffle: 3, ruffleDepth: 120, sleeveRuffleDepth: 80, ruffleFullness: 80, cuff: 0 }, 'Both.', ['Kaba', 'Children\'s dress']),
   // hem
   part('hem-straight', 'hem', 'Straight hem', { hemCurveFront: 0, hemCurveBack: 0 }, 'Level all round.', ['Kaftan', 'Buba']),
   part('hem-curved', 'hem', 'Curved hem', { hemCurveFront: 60, hemCurveBack: 60 }, 'Longer at centre front and back than at the sides, like a shirt tail.', ['Shirt', 'Dashiki']),
@@ -111,6 +125,12 @@ export const GARMENT_PARTS: GarmentPart[] = [
   part('pk-chest', 'pocket', 'Chest pocket', { pockets: 1, pocketWidth: 140, pocketDepth: 160 }, 'A patch pocket on the left chest.', ['Senator', 'Agbada', 'Ronko']),
   part('pk-hip', 'pocket', 'Hip pockets', { pockets: 2, pocketWidth: 160, pocketDepth: 180 }, 'Two patch pockets at the hip.', ['Smock', 'Dresses']),
   part('pk-both', 'pocket', 'Chest and hip pockets', { pockets: 3, pocketWidth: 150, pocketDepth: 170 }, 'All three.', ['Ronko', 'Work smock']),
+  // headwear
+  part('hw-none', 'headwear', 'No headwear', { headwear: 0 }, '', []),
+  part('hw-gele', 'headwear', 'Gele (head tie)', { headwear: 1, geleLength: 1900, geleWidth: 460 }, 'A length of stiff cloth (aso-oke, sego or damask) hemmed all round, tied and pleated round the head. Cut, not sewn into shape.', ['Iro and buba', 'Aso-ebi', 'Kaba and slit']),
+  part('hw-gele-large', 'headwear', 'Large gele (party)', { headwear: 1, geleLength: 2300, geleWidth: 560 }, 'A longer, wider gele for the tall, fanned ties worn at celebrations.', ['Aso-ebi', 'Weddings']),
+  part('hw-fila', 'headwear', 'Fila: round cap (kufi)', { headwear: 2, filaHeight: 100, filaEase: 15 }, 'A band sewn into a ring and closed by a round crown, interfaced and lined. Drafted from the head measurement.', ['Kaftan', 'Buba and sokoto', 'Grand boubou']),
+  part('hw-gobi', 'headwear', 'Fila: gobi', { headwear: 3, filaHeight: 280, filaEase: 15 }, 'A tall tube closed flat across the top, worn folded over to one side or the front. The Yoruba gobi cap.', ['Agbada', 'Buba and sokoto']),
 ];
 
 export interface Outfit {
@@ -138,10 +158,10 @@ export const OUTFITS: Outfit[] = [
     who: 'men',
     region: 'Across West Africa',
     note: 'Ankle-length drop-shoulder tunic with long sleeves, side slits and a buttoned front placket, embroidered round the neck.',
-    parts: ['body-drop', 'len-ankle', 'neck-round', 'collar-none', 'open-placket', 'sl-long', 'cuff-hem', 'hem-straight', 'hem-slits', 'panel-neck'],
+    parts: ['body-drop', 'len-ankle', 'neck-round', 'collar-none', 'open-placket', 'sl-long', 'cuff-hem', 'hem-straight', 'hem-slits', 'panel-neck', 'hw-fila'],
     extra: { chestEase: 200, cuffWidth: 320, neckWidth: 180, frontNeckDepth: 80 },
     wearWith: ['sokoto'],
-    accessories: 'Fila cap',
+    accessories: 'Fila cap (drafted with it)',
   },
   {
     id: 'senator',
@@ -168,10 +188,10 @@ export const OUTFITS: Outfit[] = [
     who: 'men',
     region: 'Yoruba, Nigeria',
     note: 'A loose hip-length buba with a round neck and long sleeves, over drawstring sokoto trousers. Add an agbada over it for the full three-piece.',
-    parts: ['body-drop', 'len-hip', 'neck-round', 'collar-none', 'open-none', 'sl-long', 'cuff-hem', 'hem-straight'],
+    parts: ['body-drop', 'len-hip', 'neck-round', 'collar-none', 'open-none', 'sl-long', 'cuff-hem', 'hem-straight', 'hw-gobi'],
     extra: { chestEase: 180, length: 800, cuffWidth: 300 },
     wearWith: ['sokoto'],
-    accessories: 'Fila cap; an agbada over it for occasions',
+    accessories: 'Gobi cap (drafted with it); an agbada over it for occasions',
   },
   {
     id: 'grand-boubou',
@@ -179,10 +199,10 @@ export const OUTFITS: Outfit[] = [
     who: 'men',
     region: 'Senegal, Mali, Guinea (babban riga in Hausa)',
     note: 'A very wide robe to the ankle, open at the arms, with an embroidered bib down the front and a chest pocket, worn over a tunic and trousers.',
-    parts: ['body-robe', 'len-ankle', 'neck-round', 'collar-none', 'sl-none', 'hem-straight', 'hem-closed', 'panel-bib', 'pk-chest'],
+    parts: ['body-robe', 'len-ankle', 'neck-round', 'collar-none', 'sl-none', 'hem-straight', 'hem-closed', 'panel-bib', 'pk-chest', 'hw-fila'],
     extra: { neckWidth: 200, frontNeckDepth: 110 },
     wearWith: ['sokoto'],
-    accessories: 'Kufi or fila cap',
+    accessories: 'Fila cap (drafted with it)',
   },
   {
     id: 'fugu',
@@ -209,9 +229,9 @@ export const OUTFITS: Outfit[] = [
     who: 'women',
     region: 'Yoruba, Nigeria',
     note: 'A loose blouse with a boat neck and elbow sleeves over a wrapper tied at the waist.',
-    parts: ['body-drop', 'len-hip', 'neck-boat', 'collar-none', 'open-none', 'sl-elbow', 'cuff-hem', 'hem-straight', 'sk-wrapper'],
+    parts: ['body-drop', 'len-hip', 'neck-boat', 'collar-none', 'open-none', 'sl-elbow', 'cuff-hem', 'hem-straight', 'sk-wrapper', 'hw-gele'],
     extra: { chestEase: 200, length: 650, sideSlit: 100 },
-    accessories: 'Gele head tie and ipele (shawl over the shoulder)',
+    accessories: 'Gele head tie (drafted with it) and ipele (shawl over the shoulder)',
   },
   {
     id: 'kaba-slit',
@@ -239,9 +259,29 @@ export const OUTFITS: Outfit[] = [
     who: 'women',
     region: 'Nigeria and Ghana, for celebrations',
     note: 'A fitted bodice with a sweetheart neck and cap sleeves on a mermaid skirt, zipped at the back.',
-    parts: ['body-fitted', 'neck-sweetheart', 'collar-none', 'open-none', 'sl-cap', 'cuff-hem', 'sk-mermaid'],
+    parts: ['body-fitted', 'neck-sweetheart', 'collar-none', 'open-none', 'sl-cap', 'cuff-hem', 'sk-mermaid', 'hw-gele-large'],
     extra: { chestEase: 60, waistEase: 40, hipEase: 60 },
-    accessories: 'Gele',
+    accessories: 'Large gele (drafted with it)',
+  },
+  {
+    id: 'flounce-gown',
+    name: 'Flounce gown (aso-ebi)',
+    who: 'women',
+    region: 'Nigeria and Ghana, for celebrations',
+    note: 'A fitted bodice with a square neck and short sleeves on a close mermaid skirt finished with a deep, full flounce at the hem; a gele in the same cloth.',
+    parts: ['body-fitted', 'neck-square', 'collar-none', 'open-none', 'sl-cap', 'cuff-hem', 'sk-mermaid', 'ru-flounce', 'hw-gele-large'],
+    extra: { chestEase: 60, waistEase: 40, hipEase: 60, skirtLength: 850, skirtFlare: 150 },
+    accessories: 'Large gele (drafted with it)',
+  },
+  {
+    id: 'kaba-peplum',
+    name: 'Kaba with peplum',
+    who: 'women',
+    region: 'Ghana and Togo',
+    note: 'A fitted kaba top with a sweetheart neck, puff sleeves with ruffled ends and a flared peplum, worn over a wrapper in the same cloth, with a gele.',
+    parts: ['body-fitted', 'neck-sweetheart', 'collar-none', 'open-none', 'sl-puff', 'cuff-hem', 'sk-wrapper', 'pep-flared', 'ru-sleeve', 'hw-gele'],
+    extra: { chestEase: 70, waistEase: 50, hipEase: 80 },
+    accessories: 'Gele (drafted with it)',
   },
   {
     id: 'kaftan-dress',
@@ -272,7 +312,7 @@ export function outfitParams(o: Outfit): GarmentParams {
   return { ...out, ...(o.extra ?? {}) };
 }
 
-const STYLE_KEYS = ['body', 'neckline', 'collar', 'placket', 'sleeve', 'cuff', 'skirt', 'yoke', 'panel', 'pockets'];
+const STYLE_KEYS = ['body', 'neckline', 'collar', 'placket', 'sleeve', 'cuff', 'skirt', 'yoke', 'panel', 'pockets', 'peplum', 'ruffle', 'headwear'];
 
 /** An outfit put onto a garment: every part reset to the outfit's, the seam allowances kept. */
 export function outfitDesign(current: GarmentParams, o: Outfit): GarmentParams {
@@ -297,7 +337,7 @@ export function partInUse(design: GarmentParams, category: PartCategory): Garmen
     const keys = Object.keys(x.sets);
     const style = keys.filter((k) => STYLE_KEYS.includes(k));
     // a part about one kind (a sleeve) may also switch off another (a keyhole turns off the placket); only its own kind counts
-    const own = style.filter((k) => ({ body: 'body', neckline: 'neckline', collar: 'collar', placket: 'opening', sleeve: 'sleeve', cuff: 'cuff', skirt: 'skirt', yoke: 'yoke', panel: 'panel', pockets: 'pocket' })[k] === category);
+    const own = style.filter((k) => ({ body: 'body', neckline: 'neckline', collar: 'collar', placket: 'opening', sleeve: 'sleeve', cuff: 'cuff', skirt: 'skirt', yoke: 'yoke', panel: 'panel', pockets: 'pocket', peplum: 'peplum', ruffle: 'ruffle', headwear: 'headwear' } as Record<string, string>)[k] === category);
     if (!own.every((k) => Math.round(design[k] ?? NaN) === Math.round(x.sets[k]))) continue;
     const nums = keys.filter((k) => !STYLE_KEYS.includes(k));
     const hits = nums.filter((k) => Math.abs((design[k] ?? NaN) - x.sets[k]) < 0.5).length;
@@ -318,5 +358,11 @@ export function withPart(design: GarmentParams, x: GarmentPart): GarmentParams {
   const out = { ...design, ...x.sets };
   // a keyhole is its own opening; a placket replaces it
   if (x.category === 'opening' && x.sets.placket === 1 && out.neckline === 4) out.neckline = 0;
+  // a peplum goes on a top: it takes the place of a skirt sewn on at the waist (a wrapper stays)
+  if (x.category === 'peplum' && out.peplum > 0 && out.skirt >= 1 && out.skirt <= 3) out.skirt = 0;
+  // a skirt sewn on at the waist replaces a peplum (a peplum top is worn over a separate skirt or wrapper)
+  if (x.category === 'skirt' && out.skirt >= 1 && out.skirt <= 3) out.peplum = 0;
+  // a cuff band replaces sleeve ruffles
+  if (x.category === 'cuff' && out.cuff === 1 && out.ruffle >= 2) out.ruffle -= 2;
   return out;
 }

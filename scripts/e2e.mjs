@@ -754,6 +754,13 @@ try {
   const senator = await H(() => window.__waitFor(() => ({ pieces: window.__scarcies.getPattern().pieces.map((p) => p.id), parts: (window.__scarcies.getProject().parts ?? []).map((x) => x.id) }), (x) => x.pieces.includes('collar')));
   check('Parts: the senator outfit starts with collar, placket, cuffs and pocket, worn with sokoto', ['collar', 'placket', 'cuff#R', 'pocket'].every((x) => senator.pieces.includes(x)) && senator.parts.includes('sokoto'), senator);
 
+  t = await simTime();
+  await page.selectOption('select[aria-label="New from template"]', 'outfit:kaba-peplum');
+  const kp = await H(() => window.__waitFor(() => window.__scarcies.getPattern().pieces.map((p) => p.id), (x) => x.includes('peplumFront')));
+  const kpStats = await waitSettled(t);
+  const kp3d = await H(() => window.__scarcies.garment().pieces.map((p) => p.id));
+  check('Parts: kaba with peplum has a peplum, sleeve ruffles and a gele; it drapes with the peplum and ruffles, the gele is cut only', ['peplumFront', 'peplumBack', 'sleeveRuffle#R', 'gele', 'wrapper'].every((x) => kp.includes(x)) && kp3d.includes('peplumFront') && kp3d.includes('sleeveRuffle#R') && !kp3d.includes('gele') && kpStats.maxSeamGap < 10, { kp, kp3d, stats: kpStats });
+  await page.screenshot({ path: `${OUT}/parts-kaba-peplum.png` });
   check('no network requests outside the app (bundled assets only)', external.length === 0, { external });
   check('no page errors', errors.length === 0, { errors });
 } catch (e) {

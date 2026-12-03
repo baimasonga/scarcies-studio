@@ -11,7 +11,7 @@ import type { PartCategory } from '../core/partsLibrary';
 const path = (pts: Vec2[], close = true) => pts.map((q, i) => `${i ? 'L' : 'M'}${q.x.toFixed(1)} ${q.y.toFixed(1)}`).join(' ') + (close ? ' Z' : '');
 
 /** The sleeve laid out from the armhole, front half only, arm held out. */
-function sleeveShape(front: PatternPiece, sleeve: PatternPiece, cuff: PatternPiece | undefined, side: 1 | -1, armholeDepth: number) {
+function sleeveShape(front: PatternPiece, sleeve: PatternPiece, cuff: PatternPiece | undefined, side: 1 | -1, armholeDepth: number, ruffleDepth = 0) {
   const sh = front.edges.find((e) => e.id === 'shoulderR')!.points[1];
   const arm = front.edges.find((e) => e.id === 'armholeR')!.points;
   const U = arm[arm.length - 1];
@@ -32,8 +32,18 @@ function sleeveShape(front: PatternPiece, sleeve: PatternPiece, cuff: PatternPie
     const CD = Math.max(...sewingLoop(cuff).map((q) => q.y));
     band = [v(-half, SL), v(0, SL), v(0, SL + CD), v(-half, SL + CD)].map(map);
   }
+  let ruffle: Vec2[] | null = null;
+  if (ruffleDepth > 0) {
+    // a frill beyond the sleeve end, flaring out, its edge waved
+    const end = sleeve.edges.find((e) => e.id === 'cuff')!.points;
+    const half = Math.abs(end[0].x - end[1].x) / 2;
+    const SL = end[0].y;
+    const n = 6;
+    const edge = Array.from({ length: n + 1 }, (_, i) => v(-half * 1.35 * (1 - i / n) + half * 0.35 * (i / n), SL + ruffleDepth * (i % 2 ? 0.8 : 1)));
+    ruffle = [v(-half, SL), v(0, SL), ...edge.reverse()].map(map);
+  }
   void armholeDepth;
-  return { outline, band };
+  return { outline, band, ruffle };
 }
 
 export function FlatSketch({ pattern, highlight, size = 120, label }: { pattern: Pattern; highlight?: PartCategory; size?: number; label?: string }) {
@@ -45,15 +55,44 @@ export function FlatSketch({ pattern, highlight, size = 120, label }: { pattern:
   const cuff = piece('cuff#R');
   const collar = piece('collar');
   const yoke = piece('yoke');
+  const peplum = piece('peplumFront');
+  const ruffleF = piece('ruffleFront');
+  const sleeveRuffle = piece('sleeveRuffle#R');
   const D = pattern.dimensions;
   const all: Vec2[] = [];
   const keep = (pts: Vec2[]) => (all.push(...pts), pts);
   const hi = (cats: PartCategory[]) => (highlight && cats.includes(highlight) ? 'hi' : '');
 
-  const sleeves = front && sleeve ? ([1, -1] as const).map((sd) => sleeveShape(front, sleeve, cuff, sd, D.armholeDepth)) : [];
-  sleeves.forEach((x) => (keep(x.outline), x.band && keep(x.band)));
+  const sleeves = front && sleeve ? ([1, -1] as const).map((sd) => sleeveShape(front, sleeve, cuff, sd, D.armholeDepth, sleeveRuffle ? D.sleeveRuffleDepth ?? 80 : 0)) : [];
+  sleeves.forEach((x) => (keep(x.outline), x.band && keep(x.band), x.ruffle && keep(x.ruffle)));
   const body = front ? keep(sewingLoop(front)) : null;
   const skirt = sf ? keep(sewingLoop(sf)) : null;
+  const pep = peplum ? keep(sewingLoop(peplum)) : null;
+  // the hem ruffle drawn gathered: as wide as the hem it is sewn to, its lower edge waved
+  let ruffle: Vec2[] | null = null;
+  if (ruffleF) {
+    const top = ruffleF.edges.find((e) => e.id === 'top')!.points;
+    const y0 = top[0].y;
+    const RD = D.ruffleDepth ?? 120;
+    const target = [sf, peplum, front].find((x) => x?.edges.some((e) => e.id === 'hem' && Math.abs(e.points[0].y - y0) < 1));
+    const hem = target?.edges.find((e) => e.id === 'hem')!.points ?? top;
+    const hw = Math.max(...hem.map((q) => Math.abs(q.x)));
+    const n = 12;
+    const wave = Array.from({ length: n + 1 }, (_, i) => v(hw * 1.08 - (2 * hw * 1.08 * i) / n, y0 + RD * (i % 2 ? 0.85 : 1)));
+    ruffle = keep([v(-hw, y0), v(hw, y0), ...wave]);
+  }
+  // headwear above the neck: the cap at its size, or a gele tied in a fan
+  let hat: Vec2[] | null = null;
+  if (pattern.pieces.some((x) => x.id === 'gele')) {
+    const w = 260;
+    hat = keep([v(-w * 0.45, -175), v(-w * 0.75, -330), v(-w * 0.3, -300), v(0, -380), v(w * 0.3, -300), v(w * 0.75, -330), v(w * 0.45, -175)]);
+  } else if (D.headRound) {
+    const w = (D.headRound / Math.PI) * 1.05;
+    const H = D.filaHeight ?? 100;
+    hat = pattern.pieces.some((x) => x.id === 'gobiFront')
+      ? keep([v(-w / 2, -175), v(-w / 2, -175 - H * 0.55), v(w * 0.9, -175 - H * 0.4), v(w / 2, -175)])
+      : keep([v(-w / 2, -175), v(-w / 2, -175 - H), v(w / 2, -175 - H), v(w / 2, -175)]);
+  }
   let wrap: Vec2[] | null = null;
   if (wrapper) {
     const hw = D.wrapperFrontHalf ?? 300;
@@ -67,7 +106,7 @@ export function FlatSketch({ pattern, highlight, size = 120, label }: { pattern:
     collarBand = keep([...neck, ...[...neck].reverse().map((q) => v(q.x, q.y - H * (1 - Math.min(1, q.y / 120)) - 4))]);
   }
   const neckLine = front ? front.edges.filter((e) => e.kind === 'neck').flatMap((e) => e.points) : null;
-  const marks = [...(front?.marks ?? []), ...(sf?.marks ?? [])];
+  const marks = [...(front?.marks ?? []), ...(sf?.marks ?? []), ...(peplum?.marks ?? [])];
   if (!all.length)
     return (
       <svg className="sketch empty" viewBox="0 0 100 120" width={size} height={size} role="img" aria-label={label ?? 'Empty mat'}>
@@ -94,6 +133,10 @@ export function FlatSketch({ pattern, highlight, size = 120, label }: { pattern:
         </g>
       ))}
       {skirt && <path d={path(skirt)} className={`pc ${hi(['skirt'])}`} />}
+      {pep && <path d={path(pep)} className={`pc ${hi(['peplum'])}`} />}
+      {ruffle && <path d={path(ruffle)} className={`pc ${hi(['ruffle'])}`} />}
+      {sleeves.map((x, i) => x.ruffle && <path key={`r${i}`} d={path(x.ruffle)} className={`pc ${hi(['ruffle'])}`} />)}
+      {hat && <path d={path(hat)} className={`pc ${hi(['headwear'])}`} />}
       {body && <path d={path(body)} className={`pc ${hi(['body', 'length', 'hem'])}`} />}
       {yoke && <path d={path(sewingLoop(yoke))} className={`pc yoke ${hi(['yoke'])}`} />}
       {collarBand && <path d={path(collarBand)} className={`pc ${hi(['collar'])}`} />}
