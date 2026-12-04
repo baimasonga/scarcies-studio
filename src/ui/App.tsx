@@ -39,6 +39,7 @@ import { PALETTES, Palette, Material, UserLibrary, findPalette, allPalettes, lib
 import { recolourAsset, loadUserLibrary, storeUserLibrary, loadBlocks, storeBlocks } from '../library/browser';
 import { BlockLibrary, projectFromBlock } from '../core/blocks';
 import { useDrape } from './app/useDrape';
+import { useClientBook } from './app/useClientBook';
 import { MirrorPanel, CLOTH_VIEWS } from './app/MirrorPanel';
 import type { ClothView } from './FittingRoom';
 import { POSES, poseById } from '../sim/pose';
@@ -161,6 +162,8 @@ export function App() {
     setHistory(historyStart(p, label));
     setSelection({ kind: 'client' });
   };
+  // the client book and the fabric and price calculator (Clients menu)
+  const cbook = useClientBook({ project: fullProject, update, setNotice });
   // ensemble: wear another garment with this one, or take one off (both undoable)
   const wearWith = (type: GarmentType) => {
     const cur = history.entries[history.index].state;
@@ -831,7 +834,7 @@ export function App() {
         saveProject(e.shiftKey);
         return;
       }
-      if (typing || tab !== 'studio' || libTab || partsTab || paletteOpen || newOpen || sheetOpen) return;
+      if (typing || tab !== 'studio' || libTab || partsTab || paletteOpen || newOpen || sheetOpen || cbook.open) return;
       if (mod && e.key.toLowerCase() === 'z') {
         e.preventDefault();
         e.shiftKey ? redo() : undo();
@@ -946,6 +949,7 @@ export function App() {
     setShapeOpts,
     setEdgeAnchor,
     changeBlocks,
+    clientBook: { linkedName: cbook.linked?.name, open: cbook.openBook, save: cbook.saveToBook, quote: cbook.openQuote },
     newProject,
     importFabric,
     findAsset,
@@ -1296,6 +1300,8 @@ export function App() {
     { id: 'garment.outfits', group: 'Garment', label: 'Outfits from parts…', keywords: 'senator kaba boubou', run: () => setPartsTab('outfits') },
     ...PART_CHOICES.map((c) => ({ id: `wear.${c.type}`, group: 'Garment', label: `Wear with ${c.name.toLowerCase()}`, keywords: 'ensemble add layer', run: () => wearWith(c.type) })),
     { id: 'garment.seams', group: 'Garment', label: seamProblems ? `Seam check (${seamProblems} problem${seamProblems > 1 ? 's' : ''})` : 'Seam check', keywords: 'match length', run: () => setSeamsOpen(true) },
+    // Clients
+    ...cbook.commands,
     // Library
     ...LIB_NAMES.map(([t, label, keys]) => ({ id: `lib.${t}`, group: 'Library', label, keys, run: () => setLibTab(t) })),
     // Tools
@@ -1379,7 +1385,7 @@ export function App() {
     />
   );
   const commandMap = new Map(commandList.map((c) => [c.id, c]));
-  const overlayOpen = paletteOpen || newOpen || sheetOpen || !!libTab || !!partsTab;
+  const overlayOpen = paletteOpen || newOpen || sheetOpen || !!libTab || !!partsTab || cbook.open;
   useHotkeys(commandList, overlayOpen, pushRecent);
   const initials = project.client.name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('') || '?';
 
@@ -1679,6 +1685,7 @@ export function App() {
         />
       )}
       {recovery && <RecoveryDialog recovery={recovery} onRestore={() => restoreRecovery(recovery)} onDiscard={discardRecovery} />}
+      {cbook.dialogs}
       {sheetOpen && (
         <ShortcutSheet
           menus={MENUS}
@@ -1689,7 +1696,7 @@ export function App() {
           onClose={() => setSheetOpen(false)}
         />
       )}
-      {tab === 'print' && <PrintDesk project={project} pattern={pattern} fitting={fitting} baked={baked} onNotice={(t, k) => setNotice({ kind: k ?? 'info', text: t })} onExported={(what) => learned(what === 'pattern' ? 'print:pattern' : 'print:techsheet')} />}
+      {tab === 'print' && <PrintDesk project={project} pattern={pattern} fitting={fitting} baked={baked} onNotice={(t, k) => setNotice({ kind: k ?? 'info', text: t })} onExported={(what) => learned(what === 'pattern' ? 'print:pattern' : 'print:techsheet')} onQuote={cbook.openQuote} />}
       {learnOpen && learnNow && (
         <LearnPanel
           tab={learnTab}

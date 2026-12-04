@@ -18,12 +18,14 @@ interface Props {
   onNotice(text: string, kind?: 'info' | 'warn' | 'error'): void;
   /** a pattern or tech sheet was saved (the Learn panel ticks a step) */
   onExported?(what: 'pattern' | 'techsheet'): void;
+  /** open the fabric and price calculator */
+  onQuote?(): void;
 }
 
 const today = () => new Date().toISOString().slice(0, 10);
 const slug = (s: string) => s.replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '-').toLowerCase() || 'kaftan';
 
-export function PrintDesk({ project, pattern, fitting, onNotice, onExported }: Props) {
+export function PrintDesk({ project, pattern, fitting, onNotice, onExported, onQuote }: Props) {
   const meta: PatternMeta = { projectName: project.name, clientName: project.client.name, garment: projectGarment(project).name, draftVersion: pattern.draftVersion, date: today(), units: project.client.unit };
   const tiled = useMemo(() => tiledSheets(pattern, meta), [pattern, project.name, project.client.name]);
   const plotter = useMemo(() => plotterSheet(pattern, meta), [pattern, project.name, project.client.name]);
@@ -152,6 +154,18 @@ export function PrintDesk({ project, pattern, fitting, onNotice, onExported }: P
           </button>
         </div>
       </section>
+
+      {onQuote && (
+        <section className="card">
+          <h2>Cloth to buy and price</h2>
+          <p className="sub">How many yards or metres of each cloth the pieces take at the bolt's width, laid open or folded, then trims, labour and margin to a price and deposit for the client.</p>
+          <div className="row">
+            <button onClick={onQuote} data-testid="print-quote">
+              Fabric and price…
+            </button>
+          </div>
+        </section>
+      )}
     </main>
   );
 }
