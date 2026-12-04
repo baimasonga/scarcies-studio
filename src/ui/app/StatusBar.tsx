@@ -14,9 +14,11 @@ export interface StatusBarProps {
   /** whether there is any cloth to drape */
   draping: boolean;
   simInfo: { s: SimStats; ms: number } | null;
+  /** "Unsaved · autosaved 10:42" while there is unsaved work */
+  saveState?: string | null;
 }
 
-export function StatusBar({ toolInfo, beginner, diagnostics, seamsOpen, setSeamsOpen, f, draping, simInfo }: StatusBarProps) {
+export function StatusBar({ toolInfo, beginner, diagnostics, seamsOpen, setSeamsOpen, f, draping, simInfo, saveState }: StatusBarProps) {
   return (
     <footer className="statusbar">
       <span className="hint" data-testid="tool-hint">
@@ -44,6 +46,11 @@ export function StatusBar({ toolInfo, beginner, diagnostics, seamsOpen, setSeams
           </div>
         )}
       </span>
+      {saveState && (
+        <span className="save-state" data-testid="save-state" title="Unsaved work is copied every few seconds, so a power cut loses almost nothing. Save to keep it in your project file.">
+          {saveState}
+        </span>
+      )}
       <span className="sim-status" data-testid="sim-status">
         {!draping ? (
           'Nothing to drape yet'

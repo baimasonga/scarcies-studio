@@ -257,7 +257,7 @@ function LessonView(props: LearnPanelProps & { lesson: Lesson }) {
         <div className="learn-note" data-testid="lesson-practice">
           This lesson uses the lines of a {GARMENT_WORD[lesson.needs!] ?? lesson.needs}. You are working on something else now.
           <button className="wide" onClick={() => onPractice(lesson.needs!)} data-testid="lesson-practice-open">
-            {dirty ? `Open a practice ${GARMENT_WORD[lesson.needs!]} (your unsaved changes are lost)` : `Open a practice ${GARMENT_WORD[lesson.needs!]}`}
+            {dirty ? `Open a practice ${GARMENT_WORD[lesson.needs!]} (asks to save your changes first)` : `Open a practice ${GARMENT_WORD[lesson.needs!]}`}
           </button>
         </div>
       )}
@@ -394,7 +394,7 @@ function Practice(props: LearnPanelProps) {
       <StudentCard {...props} />
       {assignment && <AssignmentCard {...props} assignment={assignment} />}
       <h3>Practice exercises</h3>
-      <p className="sub">A brief to work to, marked by the app with a comment on anything that is not right yet. Each one starts a new project{dirty ? ' (save your work first)' : ''}.</p>
+      <p className="sub">A brief to work to, marked by the app with a comment on anything that is not right yet. Each one starts a new project{dirty ? ' (you will be asked to save your work first)' : ''}.</p>
       <ol className="exercise-list">
         {EXERCISES.map((ex) => (
           <li key={ex.id} className={assignment?.id === ex.id ? 'on' : ''}>
