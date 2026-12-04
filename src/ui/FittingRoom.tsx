@@ -11,6 +11,11 @@ import type { FromWorker, ToWorker } from '../sim/worker';
 import { AppliedPiece, HeadwearShape, appliedPositions } from '../render/applied';
 import type { PosedBody } from '../sim/posing';
 import { poseAvatar } from '../render/avatarMesh';
+import { FitMapKind, MAP_LEGEND, mapColor } from '../sim/fitMap';
+import { checkerCanvas, CHECK_TILE_MM } from '../render/checker';
+
+/** how the cloth is shown: its print, a test check, or a fit reading as colours */
+export type ClothView = 'print' | 'check' | FitMapKind;
 
 export type ViewName = 'front' | 'side' | 'back';
 
@@ -28,6 +33,10 @@ export interface FittingRoomHandle {
   pause(paused: boolean): void;
   /** ids of the sewn-on pieces and headwear shown (not simulated) */
   appliedIds(): string[];
+  /** sew the garment again from flat, undoing any pulling of the cloth */
+  resew(): void;
+  /** pull the cloth: press at screen point (px, relative to the mirror), drag to, release (tests and tools) */
+  pullCloth(from: [number, number], to: [number, number], holdMs?: number): Promise<boolean>;
 }
 
 interface Props {
@@ -47,6 +56,10 @@ interface Props {
   mannequin?: { fit: FittedMannequin; data: MannequinData; look: MannequinLook } | null;
   /** the realistic mannequin's pose (src/sim/pose.ts); the garment is sewn in the fitting pose, then the figure moves */
   pose?: string;
+  /** print, test check, stretch map or ease map */
+  view?: ClothView;
+  /** pressing on the cloth takes hold of it (drag to refine the drape); elsewhere still turns the view */
+  pull?: boolean;
 }
 
 const TARGET = new THREE.Vector3(0, 1050, 0);
@@ -57,7 +70,7 @@ function viewPosition(v: ViewName, d = 4300) {
   return new THREE.Vector3(d, 1100, 0);
 }
 
-export const FittingRoom = forwardRef<FittingRoomHandle, Props>(function FittingRoom({ mesh, initial, body, fabric, baked, applied = [], headwear = [], onStats, paused = false, mannequin = null, pose = 'fitting' }, ref) {
+export const FittingRoom = forwardRef<FittingRoomHandle, Props>(function FittingRoom({ mesh, initial, body, fabric, baked, applied = [], headwear = [], onStats, paused = false, mannequin = null, pose = 'fitting', view = 'print', pull = false }, ref) {
   const host = useRef<HTMLDivElement>(null);
   const three = useRef<{
     renderer: THREE.WebGLRenderer;
@@ -90,6 +103,13 @@ export const FittingRoom = forwardRef<FittingRoomHandle, Props>(function Fitting
   const bodyPose = useRef<PosedBody | null>(null);
   pausedRef.current = paused;
   onStatsRef.current = onStats;
+  const viewRef = useRef(view);
+  viewRef.current = view;
+  const pullRef = useRef(pull);
+  pullRef.current = pull;
+  /** the cloth held by the pointer: the drag plane goes through `point`, facing the camera */
+  const held = useRef<{ pointerId: number; plane: THREE.Plane } | null>(null);
+  const [holding, setHolding] = useState(false);
   const [webglError, setWebglError] = useState<string | null>(null);
 
   // renderer setup once
@@ -181,7 +201,14 @@ export const FittingRoom = forwardRef<FittingRoomHandle, Props>(function Fitting
         em.mesh.geometry.computeVertexNormals();
         em.mesh.geometry.computeBoundingSphere();
       }
+      const map = m.map && m.map.kind === viewRef.current ? m.map : null;
       for (const pm of pieceMeshes.current) {
+        if (map) {
+          const col = pm.mesh.geometry.getAttribute('color') as THREE.BufferAttribute;
+          const arr = col.array as Float32Array;
+          for (let i = 0; i < pm.count; i++) mapColor(map.kind, map.values[pm.start + i], arr, 3 * i);
+          col.needsUpdate = true;
+        }
         const attr = pm.mesh.geometry.getAttribute('position') as THREE.BufferAttribute;
         (attr.array as Float32Array).set(m.positions.subarray(pm.start * 3, (pm.start + pm.count) * 3));
         attr.needsUpdate = true;
@@ -236,6 +263,7 @@ export const FittingRoom = forwardRef<FittingRoomHandle, Props>(function Fitting
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.BufferAttribute(initial.slice(pr.start * 3, (pr.start + pr.count) * 3), 3));
       g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(pr.count * 2), 2));
+      g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(pr.count * 3).fill(0.8), 3));
       const idx: number[] = [];
       for (let k = pr.triStart * 3; k < (pr.triStart + pr.triCount) * 3; k++) idx.push(mesh.triangles[k] - pr.start);
       g.setIndex(idx);
@@ -263,6 +291,10 @@ export const FittingRoom = forwardRef<FittingRoomHandle, Props>(function Fitting
   useEffect(() => {
     worker.current?.postMessage({ type: 'pose', pose } satisfies ToWorker);
   }, [pose]);
+
+  useEffect(() => {
+    worker.current?.postMessage({ type: 'map', kind: view === 'stretch' || view === 'ease' ? view : null } satisfies ToWorker);
+  }, [view]);
 
   // sewn-on pieces and headwear: rebuilt with the garment
   useEffect(() => {
@@ -293,42 +325,119 @@ export const FittingRoom = forwardRef<FittingRoomHandle, Props>(function Fitting
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [applied, headwear]);
 
-  // textures and UVs from baked pieces
+  // textures and UVs: the baked print, the test check, or plain colours for a map
   useEffect(() => {
+    const mapView = view === 'stretch' || view === 'ease';
+    const check = view === 'check' ? checkerCanvas() : null;
+    const texture = (c: HTMLCanvasElement, repeat: boolean) => {
+      const tex = new THREE.CanvasTexture(c);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.anisotropy = 4;
+      if (repeat) tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+      return tex;
+    };
     for (const pm of pieceMeshes.current) {
       const b = baked.get(pm.mesh.name);
       const mat = pm.mesh.material as THREE.MeshStandardMaterial;
-      if (!b) continue;
       const uv = pm.mesh.geometry.getAttribute('uv') as THREE.BufferAttribute;
-      for (let i = 0; i < pm.count; i++) {
-        const x = mesh.rest2D[2 * (pm.start + i)];
-        const y = mesh.rest2D[2 * (pm.start + i) + 1];
-        uv.setXY(i, (x - b.minX) / b.widthMm, 1 - (y - b.minY) / b.heightMm);
+      mat.map?.dispose();
+      mat.map = null;
+      mat.vertexColors = mapView;
+      if (check) {
+        // the check is laid on the cut piece at its real size, along the grain
+        for (let i = 0; i < pm.count; i++) uv.setXY(i, mesh.rest2D[2 * (pm.start + i)] / CHECK_TILE_MM, -mesh.rest2D[2 * (pm.start + i) + 1] / CHECK_TILE_MM);
+        mat.map = texture(check, true);
+      } else if (b && !mapView) {
+        for (let i = 0; i < pm.count; i++) {
+          const x = mesh.rest2D[2 * (pm.start + i)];
+          const y = mesh.rest2D[2 * (pm.start + i) + 1];
+          uv.setXY(i, (x - b.minX) / b.widthMm, 1 - (y - b.minY) / b.heightMm);
+        }
+        mat.map = texture(b.canvas, false);
       }
       uv.needsUpdate = true;
-      const tex = new THREE.CanvasTexture(b.canvas);
-      tex.colorSpace = THREE.SRGBColorSpace;
-      tex.anisotropy = 4;
-      mat.map?.dispose();
-      mat.map = tex;
       mat.needsUpdate = true;
     }
     for (const em of extraMeshes.current) {
+      // pockets and caps would hide the reading under them
+      em.mesh.visible = !mapView;
       const b = baked.get(em.key);
       if (!b) continue;
       const mat = em.mesh.material as THREE.MeshStandardMaterial;
       const uv = em.mesh.geometry.getAttribute('uv') as THREE.BufferAttribute;
       for (let i = 0; i < uv.count; i++) uv.setXY(i, (em.rest2D[2 * i] - b.minX) / b.widthMm, 1 - (em.rest2D[2 * i + 1] - b.minY) / b.heightMm);
       uv.needsUpdate = true;
-      const tex = new THREE.CanvasTexture(b.canvas);
-      tex.colorSpace = THREE.SRGBColorSpace;
-      tex.anisotropy = 4;
       mat.map?.dispose();
-      mat.map = tex;
+      mat.map = texture(b.canvas, false);
       mat.needsUpdate = true;
     }
     three.current?.invalidate();
-  }, [baked, mesh, applied, headwear]);
+  }, [baked, mesh, applied, headwear, view]);
+
+  // pulling the cloth: press on the fabric, drag, let go
+  useEffect(() => {
+    const t = three.current;
+    const el = host.current;
+    if (!t || !el) return;
+    const ray = new THREE.Raycaster();
+    const ndc = (ev: { clientX: number; clientY: number }) => {
+      const r = t.renderer.domElement.getBoundingClientRect();
+      return new THREE.Vector2(((ev.clientX - r.left) / r.width) * 2 - 1, -((ev.clientY - r.top) / r.height) * 2 + 1);
+    };
+    const onPoint = (ev: { clientX: number; clientY: number }) => {
+      ray.setFromCamera(ndc(ev), t.camera);
+      return ray.ray;
+    };
+    const down = (ev: PointerEvent) => {
+      if (!pullRef.current || ev.button !== 0 || held.current) return;
+      const st = latest.current;
+      if (!st || st.phase === 'sewing' || pausedRef.current) return;
+      ray.setFromCamera(ndc(ev), t.camera);
+      const hit = ray.intersectObjects(pieceMeshes.current.map((pm) => pm.mesh), false)[0];
+      if (!hit || !hit.face) return;
+      const pm = pieceMeshes.current.find((p) => p.mesh === hit.object)!;
+      const pos = pm.mesh.geometry.getAttribute('position') as THREE.BufferAttribute;
+      // the corner of the hit triangle nearest the hand
+      let best = hit.face.a, bd = Infinity;
+      for (const k of [hit.face.a, hit.face.b, hit.face.c]) {
+        const d = hit.point.distanceToSquared(new THREE.Vector3().fromBufferAttribute(pos, k));
+        if (d < bd) (bd = d), (best = k);
+      }
+      // the cloth is held at the hit point, so it does not jump to the hand
+      ev.stopPropagation();
+      ev.preventDefault();
+      const normal = t.camera.getWorldDirection(new THREE.Vector3()).negate();
+      held.current = { pointerId: ev.pointerId, plane: new THREE.Plane().setFromNormalAndCoplanarPoint(normal, hit.point) };
+      setHolding(true);
+      t.controls.enabled = false;
+      worker.current?.postMessage({ type: 'grab', vertex: pm.start + best, target: [hit.point.x, hit.point.y, hit.point.z] } satisfies ToWorker);
+    };
+    const move = (ev: PointerEvent) => {
+      const h = held.current;
+      if (!h || ev.pointerId !== h.pointerId) return;
+      const p = onPoint(ev).intersectPlane(h.plane, new THREE.Vector3());
+      if (p) worker.current?.postMessage({ type: 'drag', target: [p.x, p.y, p.z] } satisfies ToWorker);
+    };
+    const up = (ev: PointerEvent) => {
+      const h = held.current;
+      if (!h || ev.pointerId !== h.pointerId) return;
+      held.current = null;
+      setHolding(false);
+      t.controls.enabled = true;
+      worker.current?.postMessage({ type: 'release' } satisfies ToWorker);
+    };
+    // capture: seen before the orbit controls on the canvas, so a press on cloth does not turn the view
+    el.addEventListener('pointerdown', down, { capture: true });
+    window.addEventListener('pointermove', move);
+    window.addEventListener('pointerup', up);
+    window.addEventListener('pointercancel', up);
+    return () => {
+      el.removeEventListener('pointerdown', down, { capture: true });
+      window.removeEventListener('pointermove', move);
+      window.removeEventListener('pointerup', up);
+      window.removeEventListener('pointercancel', up);
+    };
+  }, []);
 
   useImperativeHandle(ref, () => ({
     setView(v) {
@@ -344,6 +453,23 @@ export const FittingRoom = forwardRef<FittingRoomHandle, Props>(function Fitting
     positions: () => latestPos.current,
     pause: (paused) => worker.current?.postMessage({ type: 'pause', paused } satisfies ToWorker),
     appliedIds: () => extraMeshes.current.map((em) => em.mesh.name),
+    resew: () => worker.current?.postMessage({ type: 'resew' } satisfies ToWorker),
+    async pullCloth(from, to, holdMs = 600) {
+      const el = host.current?.querySelector('canvas');
+      if (!el) return false;
+      const r = el.getBoundingClientRect();
+      const ev = (type: string, [x, y]: [number, number]) => new PointerEvent(type, { clientX: r.left + x, clientY: r.top + y, pointerId: 7, button: 0, bubbles: true });
+      const wait = (ms: number) => new Promise((res) => setTimeout(res, ms));
+      el.dispatchEvent(ev('pointerdown', from));
+      if (!held.current) return false;
+      for (let k = 1; k <= 10; k++) {
+        window.dispatchEvent(ev('pointermove', [from[0] + ((to[0] - from[0]) * k) / 10, from[1] + ((to[1] - from[1]) * k) / 10]));
+        await wait(60);
+      }
+      await wait(holdMs);
+      window.dispatchEvent(ev('pointerup', to));
+      return true;
+    },
     renderViews(w, h) {
       const t = three.current!;
       const { renderer, scene, camera, floor } = t;
@@ -414,8 +540,38 @@ export const FittingRoom = forwardRef<FittingRoomHandle, Props>(function Fitting
   }));
 
   return (
-    <div className="fitting-host" ref={host}>
+    <div className={`fitting-host${pull ? ' pulling' : ''}${holding ? ' holding' : ''}`} ref={host}>
       {webglError && <div className="webgl-error">{webglError}</div>}
+      {(view === 'stretch' || view === 'ease') && <MapLegend kind={view} />}
+      {view === 'check' && <div className="map-legend check-note">Test check: squares are 2.5 cm, bold lines every 10 cm. Stretched cloth shows longer squares, sheared cloth leaning ones.</div>}
     </div>
   );
 });
+
+function MapLegend({ kind }: { kind: FitMapKind }) {
+  const L = MAP_LEGEND[kind];
+  const max = L.stops[L.stops.length - 1].at;
+  const rgb = (v: number) => {
+    const c = [0, 0, 0];
+    mapColor(kind, v, c);
+    return `rgb(${c.map((x) => Math.round(x * 255)).join(',')})`;
+  };
+  const grad = L.stops.map((s) => `${rgb(s.at)} ${(s.at / max) * 100}%`).join(', ');
+  return (
+    <div className="map-legend" data-testid="map-legend">
+      <b>{L.title}</b>
+      <div className="map-bar" style={{ background: `linear-gradient(to right, ${grad})` }} />
+      <div className="map-ticks">
+        {L.stops.map((s) => (
+          <span key={s.at} style={{ left: `${(s.at / max) * 100}%` }}>
+            {s.label}
+          </span>
+        ))}
+      </div>
+      <div className="map-ends">
+        <span>{L.low}</span>
+        <span>{L.high}</span>
+      </div>
+    </div>
+  );
+}

@@ -950,6 +950,46 @@ try {
   const downWidth = await widthNow();
   check('Poses: hands down moves the curvy mannequin and the kaftan with her (sleeves come in to her sides), without sewing again', poseStats && poseStats.generation === genPose && poseStats.maxPenetration < 3 && downWidth < outWidth - 150 && (await H(() => window.__scarcies.getProject().avatar.pose)) === 'down', { outWidth: Math.round(outWidth), downWidth: Math.round(downWidth), pen: poseStats?.maxPenetration, gen: [genPose, poseStats?.generation] });
   await page.screenshot({ path: `${OUT}/mannequin-hands-down.png` });
+  // --- cloth tools: stretch and ease maps, test check, pulling the cloth, drape again, seam lengths ---
+  await page.selectOption('[data-testid=mirror-cloth-view]', 'stretch');
+  await page.waitForTimeout(800);
+  const legendStretch = await H(() => document.querySelector('[data-testid=map-legend]')?.textContent ?? '');
+  await page.screenshot({ path: `${OUT}/cloth-stretch-map.png` });
+  await page.selectOption('[data-testid=mirror-cloth-view]', 'ease');
+  await page.waitForTimeout(800);
+  const legendEase = await H(() => document.querySelector('[data-testid=map-legend]')?.textContent ?? '');
+  await page.screenshot({ path: `${OUT}/cloth-ease-map.png` });
+  await page.selectOption('[data-testid=mirror-cloth-view]', 'check');
+  await page.waitForTimeout(500);
+  check('Cloth views: stretch and ease maps show their scales, and the test check can be laid on the cloth', /Stretch/.test(legendStretch) && /Room to the body/.test(legendEase) && (await page.locator('.check-note').count()) === 1, { legendStretch, legendEase });
+  await page.click('[data-testid=mirror-pull]');
+  const pullBefore = await H(() => window.__scarcies.garment().positions);
+  const mirrorBox = await page.locator('[data-testid=mirror] .fitting-host canvas').boundingBox();
+  let clothPulled = false;
+  // look for the garment under the hand, down the middle of the mirror
+  for (const fy of [0.55, 0.5, 0.6, 0.45, 0.65, 0.4]) {
+    const from = [mirrorBox.width * 0.5, mirrorBox.height * fy];
+    clothPulled = await H(([from, to]) => window.__scarcies.pullCloth(from, to, 800), [from, [from[0] + mirrorBox.width * 0.18, from[1] - mirrorBox.height * 0.05]]);
+    if (clothPulled) break;
+  }
+  const pullDuring = await H(() => window.__scarcies.garment().positions);
+  let pullMoved = 0;
+  for (let i = 0; i < pullBefore.length; i += 3) pullMoved = Math.max(pullMoved, Math.hypot(pullDuring[i] - pullBefore[i], pullDuring[i + 1] - pullBefore[i + 1], pullDuring[i + 2] - pullBefore[i + 2]));
+  await page.screenshot({ path: `${OUT}/cloth-pulled-check.png` });
+  const genResew = (await H(() => window.__scarcies.simStats()))?.generation ?? 0;
+  await page.click('[data-testid=mirror-resew]');
+  const resewStats = await waitSettled(genResew);
+  check('Pull cloth: pressing on the garment and dragging moves the fabric; Drape again sews it on afresh and it settles', clothPulled && pullMoved > 40 && resewStats.phase === 'settled' && resewStats.maxPenetration < 3, { pulled: clothPulled, moved: Math.round(pullMoved), pen: resewStats.maxPenetration });
+  await page.click('[data-testid=mirror-pull]');
+  await page.selectOption('[data-testid=mirror-cloth-view]', 'print');
+  await page.click('[data-testid=menu-view]');
+  await page.click('[data-testid="cmd-view.seamLengths"]');
+  await page.waitForTimeout(300);
+  const seamLabels = await H(() => ({ groups: document.querySelectorAll('[data-testid^=seam-lengths-]').length, ok: document.querySelectorAll('.seam-len.ok').length, bad: document.querySelectorAll('.seam-len.bad').length }));
+  await page.screenshot({ path: `${OUT}/seam-lengths.png` });
+  check('Seam lengths: every piece on the mat shows its edge lengths, and the kaftan seams all match their partners', seamLabels.groups > 2 && seamLabels.ok > 4 && seamLabels.bad === 0, seamLabels);
+  await page.click('[data-testid=menu-view]');
+  await page.click('[data-testid="cmd-view.seamLengths"]');
   check('no network requests outside the app (bundled assets only)', external.length === 0, { external });
   check('no page errors', errors.length === 0, { errors });
 } catch (e) {
