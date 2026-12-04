@@ -49,6 +49,8 @@ import { PanelStrip, PaneId } from './app/PanelStrip';
 import { EmptyMat } from './app/EmptyMat';
 import { renderInspector, InspectorCtx } from './inspector';
 import { useBakedPieces } from './app/useBakedPieces';
+import { textureActions } from './app/textureActions';
+import { MirrorTextures } from './app/MirrorTextures';
 import { PROJECT_FILTER, storedNum, cloneProject, startValue, PIECE_NAMES, isLeftTwin, BEGINNER_HIDDEN, trimSpotsOf, embroideryPlacesOf } from './app/helpers';
 
 export function App() {
@@ -125,6 +127,9 @@ export function App() {
   /** how the mirror shows the cloth, whether pressing on it pulls it, and seam lengths on the mat */
   const [clothView, setClothView] = useState<ClothView>('print');
   const [pullCloth, setPullCloth] = useState(false);
+  // the mirror's texture layer drawer, and the piece it shows when nothing on a piece is selected
+  const [texDrawer, setTexDrawer] = useState(false);
+  const [texPieceState, setTexPiece] = useState('front');
   const [seamLengths, setSeamLengths] = useState(false);
   const [shapeOpts, setShapeOpts] = useState<ShapeOptions>({ mirror: true, link: true });
   const [edgeAnchor, setEdgeAnchor] = useState<'start' | 'end'>('start');
@@ -734,9 +739,12 @@ export function App() {
     setSelection({ kind: 'alteration', id });
   };
 
+  const tex = textureActions(update, setSelection, projectRef, findAsset, () => fabricAssets.find((a) => a.id !== projectRef.current.fabric.assetId) ?? fabricAssets[0]);
+
   const deleteSelected = () => {
     const s = selectionRef.current;
-    if (s.kind === 'alteration') {
+    if (s.kind === 'texture') tex.remove(s.id);
+    else if (s.kind === 'alteration') {
       update((p) => ((p.alterations = p.alterations.filter((x) => x.id !== s.id)), p), 'Deleted alteration');
       setSelection({ kind: 'block' });
     } else if (s.kind === 'motif') {
@@ -822,6 +830,10 @@ export function App() {
       },
       renderAt: (w: number, h: number, at: [number, number, number], from: [number, number, number]) => fitting.current!.renderAt(w, h, at, from).toDataURL('image/png'),
       history: () => ({ index: history.index, labels: history.entries.map((e) => e.label) }),
+      baked: (key: string) => {
+        const b = bakedAll.get(key);
+        return b ? { relief: !!b.relief, rough: !!b.rough, w: b.canvas.width, h: b.canvas.height } : null;
+      },
     };
   });
 
@@ -894,6 +906,7 @@ export function App() {
     setAlteration,
     setMotif,
     deleteSelected,
+    tex,
     shapeOnce,
     editDart,
     addDartOn,
@@ -1218,7 +1231,7 @@ export function App() {
     // Edit
     { id: 'edit.undo', group: 'Edit', label: history.index > 0 ? `Undo ${history.entries[history.index].label}` : 'Undo', keys: 'Ctrl+Z', bind: false, enabled: canUndo(history), run: undo },
     { id: 'edit.redo', group: 'Edit', label: canRedo(history) ? `Redo ${history.entries[history.index + 1].label}` : 'Redo', keys: 'Ctrl+Y', bind: false, enabled: canRedo(history), run: redo },
-    { id: 'edit.delete', group: 'Edit', label: 'Delete selected', keys: 'Delete', bind: false, enabled: ['alteration', 'motif', 'trim', 'dart', 'node'].includes(selection.kind), keywords: 'remove', run: deleteSelected },
+    { id: 'edit.delete', group: 'Edit', label: 'Delete selected', keys: 'Delete', bind: false, enabled: ['alteration', 'motif', 'trim', 'texture', 'dart', 'node'].includes(selection.kind), keywords: 'remove', run: deleteSelected },
     { id: 'edit.newAlteration', group: 'Edit', label: 'New alteration layer', keywords: 'layer', run: () => (goStage('design'), newAlteration()) },
     { id: 'edit.newFreehand', group: 'Edit', label: 'New freehand layer', keywords: 'layer shape draw', run: () => (goStage('design'), newFreehandLayer()) },
     { id: 'app.palette', group: 'Edit', label: 'Find a command…', keys: 'Ctrl+K, Ctrl+Shift+P', global: true, palette: false, keywords: 'search palette', run: () => setPaletteOpen(true) },
@@ -1248,6 +1261,7 @@ export function App() {
     { id: 'view.ghost', group: 'View', label: 'Show the original block', checked: showGhost, keywords: 'ghost outline', run: () => setShowGhost((x) => !x) },
     { id: 'view.seamLengths', group: 'View', label: 'Seam lengths on the pattern', checked: seamLengths, keywords: 'measure edge length walk seams match', hint: 'Every edge shows its length; seams turn green when they match the piece they are sewn to, red when not', run: () => setSeamLengths((x) => !x) },
     { id: 'mirror.pull', group: 'Fitting mirror', label: 'Pull the cloth', checked: pullCloth, keywords: 'drag fabric drape hand grab adjust', hint: 'Press on the garment in the mirror and drag to move the cloth; let go and it settles', run: () => setPullCloth((x) => !x) },
+    { id: 'mirror.layers', group: 'Fitting mirror', label: 'Texture layers in the mirror', checked: texDrawer, keywords: 'texture layer print dye colour topstitch stitching embroidery trim opacity blend relief shine', hint: 'Edit the prints, dyes, topstitching, motifs and trims of each piece beside the 3D garment', run: () => (revealPane('mirror'), setTexDrawer((x) => !x)) },
     { id: 'mirror.resew', group: 'Fitting mirror', label: 'Drape again from flat', keywords: 'reset resew simulation', hint: 'Sews the garment on again, undoing any pulling', run: () => fitting.current?.resew() },
     ...CLOTH_VIEWS.map((cv) => ({ id: `cloth.${cv.id}`, group: 'Fitting mirror', label: `Show cloth: ${cv.label.toLowerCase()}`, checked: clothView === cv.id, keywords: `cloth view ${cv.keywords}`, hint: cv.hint, run: () => setClothView(cv.id) })),
     { id: 'mirror.window', group: 'View', label: 'Mirror in its own window', checked: mirrorAt === 'window', keywords: 'pop out second screen 3d', run: () => setMirror(mirrorAt === 'window' ? 'float' : 'window') },
@@ -1290,12 +1304,35 @@ export function App() {
     ...printablePieces(pattern).map((pc) => ({ id: `piece.${pc.id}`, group: 'Pieces', label: `Select ${pc.name.toLowerCase()}`, keywords: 'piece pattern', browse: false, run: () => (goStage('design'), setSelection({ kind: 'piece', id: pc.id })) })),
     ...project.alterations.map((a) => ({ id: `layer.${a.id}`, group: 'Layers', label: `Select layer ${a.name}`, keywords: 'layer alteration', browse: false, run: () => (goStage('design'), setSelection({ kind: 'alteration', id: a.id })) })),
   ];
+  const cutPieces: [string, string][] = printablePieces(pattern).map((pc) => [pc.id, pc.name]);
+  const selPiece =
+    selection.kind === 'piece'
+      ? selection.id
+      : selection.kind === 'texture'
+        ? project.textureLayers?.find((x) => x.id === selection.id)?.pieceId
+        : selection.kind === 'motif'
+          ? project.motifs.find((x) => x.id === selection.id)?.pieceId
+          : selection.kind === 'trim'
+            ? project.trims.find((x) => x.id === selection.id)?.pieceId
+            : undefined;
+  const texPiece = [selPiece, texPieceState].map((x) => x && basePieceId(x)).find((x) => x && cutPieces.some(([id]) => id === x)) ?? cutPieces[0]?.[0] ?? 'front';
+  const showTexPiece = (id: string) => (setTexPiece(id), setSelection({ kind: 'piece', id }));
+  // a click on the garment in the mirror: that piece's layers (switching to its garment in an ensemble)
+  const pickInMirror = (key: string) => {
+    const at = key.indexOf(':');
+    const w = at > 0 ? worn.find((x) => x.prefix === key.slice(0, at + 1)) : worn.find((x) => x.index === 0);
+    const id = basePieceId(at > 0 ? key.slice(at + 1) : key);
+    if (w && w.index !== active) setActivePart(w.index);
+    setTexPiece(id);
+    setSelection({ kind: 'piece', id });
+    setTexDrawer(true);
+  };
   const mirrorPanel = (
     <MirrorPanel
       mirrorAt={mirrorAt}
       paused={paused}
       fitting={fitting}
-      room={{ mesh, initial, body, mannequin: mannequinView, pose: figured.fit ? poseId : 'fitting', fabric: fabricPhysics, baked: bakedAll, applied, headwear, paused, view: clothView, pull: pullCloth, onStats: (st, ms) => setSimInfo({ s: st, ms }) }}
+      room={{ mesh, initial, body, mannequin: mannequinView, pose: figured.fit ? poseId : 'fitting', fabric: fabricPhysics, baked: bakedAll, applied, headwear, paused, view: clothView, pull: pullCloth, onPickPiece: pickInMirror, onStats: (st, ms) => setSimInfo({ s: st, ms }) }}
       fit={figured.fit}
       armAngleDeg={project.avatar.armAngleDeg}
       poseId={poseId}
@@ -1310,6 +1347,8 @@ export function App() {
       pull={pullCloth}
       onPull={setPullCloth}
       onResew={() => fitting.current?.resew()}
+      textures={texDrawer ? <MirrorTextures ctx={inspectorCtx} selection={selection} pieceId={texPiece} pieces={cutPieces} onPiece={showTexPiece} onClose={() => setTexDrawer(false)} /> : null}
+      onTextures={(open) => (setTexDrawer(open), open && setSelection({ kind: 'piece', id: texPiece }))}
     />
   );
   const commandMap = new Map(commandList.map((c) => [c.id, c]));
@@ -1495,6 +1534,7 @@ export function App() {
                 onSelect={setSelection}
                 onToggleAlteration={toggleAlteration}
                 onToggleMotif={(id) => setMotif(id, (m) => (m.hidden = !m.hidden), 'Motif visibility')}
+                onToggleEntry={(kind, id, hidden) => tex.look({ kind, id }, { hidden }, hidden ? 'Hid a layer' : 'Showed a layer')}
                 onTogglePiece={togglePiece}
                 onNewAlteration={newAlteration}
                 onNewFreehand={newFreehandLayer}

@@ -14,6 +14,7 @@ import type { FABRIC_PRESETS } from '../../sim/solver';
 import type { Selection, ShapeFn } from '../Canvas';
 import type { LibTab } from '../LibraryBrowser';
 import type { Notice, TrimSpot } from '../app/helpers';
+import type { TextureActions } from '../app/textureActions';
 
 export interface InspectorCtx {
   project: Project;
@@ -69,6 +70,8 @@ export interface InspectorCtx {
   setAlteration: (id: string, fn: (a: Alteration) => void, label: string, key?: string) => void;
   setMotif: (id: string, fn: (m: Motif) => void, label?: string, key?: string) => void;
   deleteSelected: () => void;
+  /** the texture layer stacks: add, change, reorder, delete */
+  tex: TextureActions;
   shapeOnce: (label: string, fn: ShapeFn, key?: string) => void;
   editDart: (base: string, id: string, label: string, fn: (s: ShapeEdits | undefined) => ShapeEdits, key?: string) => void;
   addDartOn: (base: string, edgeId: string, t?: number) => void;

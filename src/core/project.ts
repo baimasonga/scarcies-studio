@@ -19,6 +19,7 @@ import { bounds, round } from './geometry';
 import { Pattern, sewingLoop } from './pattern';
 import { Alteration, Fitting, PieceFabric, effectiveGarment, visibleShapes } from './layers';
 import { applyShapes } from './shape';
+import { BlendMode, TextureLayer, usedLayerAssets } from './textureLayers';
 import type { Assignment } from '../learn/assignments';
 
 export const PROJECT_FORMAT = 'scarcies-studio-project';
@@ -85,6 +86,11 @@ export interface Motif {
   rotationDeg: number;
   /** hidden in the layers panel: not drawn on the fabric or exports */
   hidden?: boolean;
+  /** texture layer look (src/core/textureLayers.ts); defaults when absent */
+  opacity?: number;
+  blend?: BlendMode;
+  relief?: number;
+  shine?: number;
 }
 
 export interface Trim {
@@ -93,6 +99,13 @@ export interface Trim {
   pieceId: string;
   edgeId: string;
   widthMm: number;
+  /** hidden in the layers panel: not drawn on the fabric or exports */
+  hidden?: boolean;
+  /** texture layer look (src/core/textureLayers.ts); defaults when absent */
+  opacity?: number;
+  blend?: BlendMode;
+  relief?: number;
+  shine?: number;
 }
 
 export interface Project {
@@ -112,6 +125,10 @@ export interface Project {
   pieceFabrics: Record<string, PieceFabric>;
   motifs: Motif[];
   trims: Trim[];
+  /** texture layers: prints, dyes and topstitching over pieces (src/core/textureLayers.ts) */
+  textureLayers?: TextureLayer[];
+  /** stacking order of each piece's trims, motifs and texture layers, bottom first */
+  layerOrder?: Record<string, string[]>;
   fittings: Fitting[];
   /**
    * The fitting mannequin: arm angle, and its look (src/sim/mannequin.ts).
@@ -142,6 +159,10 @@ export interface EnsemblePart {
   pieceFabrics: Record<string, PieceFabric>;
   motifs: Motif[];
   trims: Trim[];
+  /** texture layers: prints, dyes and topstitching over pieces (src/core/textureLayers.ts) */
+  textureLayers?: TextureLayer[];
+  /** stacking order of each piece's trims, motifs and texture layers, bottom first */
+  layerOrder?: Record<string, string[]>;
 }
 
 export interface PatternSnapshot {
@@ -394,11 +415,12 @@ export function fabricFor(p: Project, pieceId: string): FabricSettings {
 }
 
 export function usedAssetIds(p: Project): string[] {
-  const one = (x: { fabric: FabricSettings; pieceFabrics?: Record<string, PieceFabric>; motifs: Motif[]; trims: Trim[] }) => [
+  const one = (x: { fabric: FabricSettings; pieceFabrics?: Record<string, PieceFabric>; motifs: Motif[]; trims: Trim[]; textureLayers?: TextureLayer[] }) => [
     x.fabric.assetId,
     ...Object.values(x.pieceFabrics ?? {}).map((f) => f.assetId),
     ...x.motifs.map((m) => m.assetId),
     ...x.trims.map((t) => t.assetId),
+    ...usedLayerAssets(x),
   ];
   return [...one(p), ...(p.parts ?? []).flatMap(one)];
 }
@@ -418,6 +440,8 @@ export function partView(p: Project, index: number): Project {
     pieceFabrics: part.pieceFabrics,
     motifs: part.motifs,
     trims: part.trims,
+    textureLayers: part.textureLayers ?? [],
+    layerOrder: part.layerOrder ?? {},
   };
 }
 
@@ -428,7 +452,7 @@ export function writePartView(full: Project, index: number, view: Project): Proj
   const parts = [...(view.parts ?? full.parts ?? [])];
   const at = parts.findIndex((x) => x.id === part.id);
   if (at >= 0)
-    parts[at] = { ...parts[at], garmentType: view.template.garment, garment: view.garment, alterations: view.alterations, fabric: view.fabric, pieceFabrics: view.pieceFabrics, motifs: view.motifs, trims: view.trims };
+    parts[at] = { ...parts[at], garmentType: view.template.garment, garment: view.garment, alterations: view.alterations, fabric: view.fabric, pieceFabrics: view.pieceFabrics, motifs: view.motifs, trims: view.trims, textureLayers: view.textureLayers, layerOrder: view.layerOrder };
   return {
     ...view,
     template: full.template,
@@ -438,6 +462,8 @@ export function writePartView(full: Project, index: number, view: Project): Proj
     pieceFabrics: full.pieceFabrics,
     motifs: full.motifs,
     trims: full.trims,
+    textureLayers: full.textureLayers,
+    layerOrder: full.layerOrder,
     parts,
   };
 }
