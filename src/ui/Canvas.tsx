@@ -24,6 +24,7 @@ export type Selection =
   | { kind: 'alteration'; id: string }
   | { kind: 'motif'; id: string }
   | { kind: 'trim'; id: string }
+  | { kind: 'texture'; id: string }
   | { kind: 'edge'; piece: string; edge: string }
   | { kind: 'node'; piece: string; key: string }
   | { kind: 'dart'; piece: string; id: string };

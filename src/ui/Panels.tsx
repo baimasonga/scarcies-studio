@@ -6,6 +6,8 @@ import { GarmentDef } from '../core/garment';
 import { TOOLS, ToolId, EDGE_NAMES } from '../core/tools';
 import { ShapeOptions } from '../core/shape';
 import { Selection } from './Canvas';
+import { TEXTURE_KINDS } from '../core/textureLayers';
+import { PIECE_NAMES } from './app/helpers';
 
 // ---------- tool rail ----------
 
@@ -105,7 +107,7 @@ export function ToolRail({ tool, onTool, swatches, hidden, onMore, moreShown }: 
 
 // ---------- layers ----------
 
-const Eye = ({ on, onClick, label }: { on: boolean; onClick(): void; label: string }) => (
+export const Eye = ({ on, onClick, label }: { on: boolean; onClick(): void; label: string }) => (
   <button
     className={`eye ${on ? '' : 'off'}`}
     onClick={(e) => {
@@ -136,6 +138,8 @@ interface LayersProps {
   onSelect(s: Selection): void;
   onToggleAlteration(id: string): void;
   onToggleMotif(id: string): void;
+  /** show or hide a trim or texture layer */
+  onToggleEntry(kind: 'trim' | 'layer', id: string, hidden: boolean): void;
   onTogglePiece(id: string): void;
   onNewAlteration(): void;
   onNewFreehand(): void;
@@ -202,7 +206,7 @@ export function LayersPanel(p: LayersProps) {
           row(
             { kind: 'trim', id: t.id },
             <>
-              <span className="eye-space" />
+              <Eye on={!t.hidden} onClick={() => p.onToggleEntry('trim', t.id, !t.hidden)} label={assetName(t.assetId)} />
               <span className="lname">
                 {assetName(t.assetId)}
                 <small>
@@ -212,7 +216,23 @@ export function LayersPanel(p: LayersProps) {
             </>,
           ),
         )}
-        {project.motifs.length + project.trims.length === 0 && <li className="empty">Use Motif Stamp to place a motif.</li>}
+        {(project.textureLayers ?? []).map((l) =>
+          row(
+            { kind: 'texture', id: l.id },
+            <>
+              <Eye on={l.visible} onClick={() => p.onToggleEntry('layer', l.id, l.visible)} label={l.name} />
+              <span className="lname">
+                {l.name}
+                <small>
+                  {TEXTURE_KINDS.find((k) => k.id === l.kind)?.label.toLowerCase()} on {(PIECE_NAMES[l.pieceId] ?? l.pieceId).toLowerCase()}
+                </small>
+              </span>
+            </>,
+            `layer-tex-${l.id}`,
+            l.visible ? '' : 'hidden',
+          ),
+        )}
+        {project.motifs.length + project.trims.length + (project.textureLayers?.length ?? 0) === 0 && <li className="empty">Use Motif Stamp to place a motif, or select a piece to add texture layers.</li>}
         <li className="group">Fabric</li>
         {row(
           { kind: 'fabric' },

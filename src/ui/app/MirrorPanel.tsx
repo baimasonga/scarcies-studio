@@ -1,6 +1,6 @@
 // The fitting mirror: the 3D view of the garment on the client, with its view
 // buttons. It floats over the mat, sits in the panel dock or has its own window.
-import type { ComponentPropsWithoutRef, PointerEvent, RefObject } from 'react';
+import type { ComponentPropsWithoutRef, PointerEvent, ReactNode, RefObject } from 'react';
 import { ClothView, FittingRoom, FittingRoomHandle } from '../FittingRoom';
 import type { FittedMannequin } from '../../sim/mannequin';
 import { POSES, poseById } from '../../sim/pose';
@@ -39,9 +39,12 @@ export interface MirrorPanelProps {
   onPull(on: boolean): void;
   /** drape again from flat, undoing pulls */
   onResew(): void;
+  /** the texture layer drawer, when open */
+  textures: ReactNode;
+  onTextures(open: boolean): void;
 }
 
-export function MirrorPanel({ mirrorAt, paused, fitting, room, fit, armAngleDeg, poseId, onPose, onTogglePause, onView, onSetMirror, onHide, onHeaderPointerDown, clothView, onClothView, pull, onPull, onResew }: MirrorPanelProps) {
+export function MirrorPanel({ mirrorAt, paused, fitting, room, fit, armAngleDeg, poseId, onPose, onTogglePause, onView, onSetMirror, onHide, onHeaderPointerDown, clothView, onClothView, pull, onPull, onResew, textures, onTextures }: MirrorPanelProps) {
   const poseDef = poseById(poseId);
   return (
     <section className={`dock mirror at-${mirrorAt}`} aria-label="Fitting mirror" data-testid="mirror">
@@ -94,6 +97,9 @@ export function MirrorPanel({ mirrorAt, paused, fitting, room, fit, armAngleDeg,
         <button onClick={onResew} title="Drape again from flat (undoes any pulling)" data-testid="mirror-resew">
           ↺ Drape again
         </button>
+        <button className={textures ? 'on' : ''} aria-pressed={!!textures} onClick={() => onTextures(!textures)} title="Texture layers: prints, dyes, topstitching, motifs and trims on each piece. Click a piece on the garment to edit its layers." data-testid="mirror-tex">
+          ▤ Layers
+        </button>
         <label>
           Show
           <select value={clothView} onChange={(e) => onClothView(e.target.value as ClothView)} title={CLOTH_VIEWS.find((c) => c.id === clothView)?.hint} aria-label="Show the cloth as" data-testid="mirror-cloth-view">
@@ -105,7 +111,10 @@ export function MirrorPanel({ mirrorAt, paused, fitting, room, fit, armAngleDeg,
           </select>
         </label>
       </div>
-      <FittingRoom ref={fitting} {...room} />
+      <div className="mirror-stage">
+        <FittingRoom ref={fitting} {...room} />
+        {textures}
+      </div>
       <details className="approx">
         <summary>What the avatar and cloth approximate</summary>
         {fit ? (
