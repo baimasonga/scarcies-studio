@@ -34,6 +34,9 @@ await context.route('**/*', (route) => {
 const page = await context.newPage();
 const errors = [];
 page.on('pageerror', (e) => errors.push(e.message));
+// leaving the page with unsaved work shows the browser's leave prompt: accept it (the e2e reload)
+const leavePrompts = [];
+page.on('dialog', (d) => (leavePrompts.push(d.type()), d.type() === 'beforeunload' ? d.accept() : d.dismiss()));
 const consoleLines = [];
 page.on('console', (m) => consoleLines.push(`${m.type()}: ${m.text()}`.slice(0, 300)));
 
@@ -45,6 +48,12 @@ async function newFrom(value) {
   if (value.startsWith('outfit:')) await page.click('[data-testid=new-tab-outfits]');
   if (value.startsWith('block:')) await page.click('[data-testid=new-tab-blocks]');
   await page.click(`[data-testid="new-${value}"]`);
+  await skipSave();
+}
+// starting another project over unsaved work asks "Save changes?" first: answer Don't save
+async function skipSave() {
+  await page.waitForTimeout(150);
+  if (await page.locator('[data-testid=save-changes]').count()) await page.click('[data-testid=save-changes-discard]');
 }
 // slow CI machines render WebGL in software and share the CPU with the solver
 const ENSEMBLE_GAP = 6.5;
@@ -61,7 +70,7 @@ async function waitSettled(prevGen = Infinity, timeoutMs = SETTLE_TIMEOUT) {
     if (Date.now() - lastLog > 15000) {
       lastLog = Date.now();
       const status = await H(() => document.querySelector('[data-testid=sim-status]')?.textContent ?? '(no status)');
-      console.log(`  waiting for settle: ${Math.round((Date.now() - t0) / 1000)} s, sim time ${s?.time?.toFixed(2) ?? 'none'}, status: ${status}`);
+      console.log(`  waiting for settle: ${Math.round((Date.now() - t0) / 1000)} s, sim time ${s?.time?.toFixed(2) ?? 'none'}, phase ${s?.phase}, gen ${s?.generation}, status: ${status}`);
     }
     if (s) {
       if (!restarted && s.generation > prevGen) restarted = true;
@@ -203,8 +212,34 @@ try {
   // --- save, reload, reopen ---
   const saved = await H(() => window.__scarcies.serialize());
   writeFileSync(`${OUT}/e2e-project.scarcies`, saved);
+  // unsaved work survives the reload (as it would a power cut): the app offers it back
+  await page.waitForTimeout(2500); // autosave writes ~2 s after the last change
   await page.reload();
   await page.waitForFunction(() => !!window.__scarcies);
+  const recoveryShown = await page.waitForSelector('[data-testid=recovery]', { timeout: 10000 }).then(() => true, () => false);
+  const recoveryText = await H(() => document.querySelector('[data-testid=recovery]')?.textContent ?? '');
+  await page.screenshot({ path: `${OUT}/autosave-restore-prompt.png` });
+  if (recoveryShown) await page.click('[data-testid=recovery-restore]');
+  await page.waitForTimeout(300);
+  const restored = await H(() => window.__scarcies.getPattern().dimensions.length);
+  const restoredState = await H(() => ({ title: document.title, status: document.querySelector('[data-testid=save-state]')?.textContent ?? '' }));
+  check('Autosave: after the page goes away with unsaved work, the next start offers it back and restores the +50 mm length, still marked unsaved', recoveryShown && Math.abs(restored - (p0 + 50)) < 1e-6 && restoredState.title.startsWith('* ') && /Unsaved/.test(restoredState.status), { recoveryShown, recoveryText: recoveryText.slice(0, 160), restored, expected: p0 + 50, ...restoredState, leavePrompts });
+  // Save changes? before File > New replaces the unsaved work; Cancel keeps it
+  await page.click('[data-testid=menu-file]');
+  await page.click('[data-testid="cmd-file.new"]');
+  await page.click('[data-testid="new-iro-buba"]');
+  const askShown = await page.waitForSelector('[data-testid=save-changes]', { timeout: 5000 }).then(() => true, () => false);
+  await page.screenshot({ path: `${OUT}/autosave-save-changes.png` });
+  if (askShown) await page.click('[data-testid=save-changes-cancel]');
+  const kept = await H(() => ({ garment: window.__scarcies.getPattern().garment, len: window.__scarcies.getPattern().dimensions.length }));
+  check('Save changes?: starting a new project over unsaved work asks first, and Cancel keeps the work', askShown && kept.garment === 'kaftan' && Math.abs(kept.len - (p0 + 50)) < 1e-6, { askShown, ...kept });
+  // and Don't save lets the new project replace it (a fresh kaftan, so reopening the saved file below changes the drape again)
+  await page.click('[data-testid=menu-file]');
+  await page.click('[data-testid="cmd-file.new"]');
+  await page.click('[data-testid="new-kaftan-classic"]');
+  await page.click('[data-testid=save-changes-discard]');
+  const fresh = await H(() => ({ len: window.__scarcies.getPattern().dimensions.length, title: document.title }));
+  check("Save changes?: Don't save starts the new project and it is not marked unsaved", Math.abs(fresh.len - p0) < 1e-6 && !fresh.title.startsWith('* '), fresh);
   await waitSettled();
   t = await simTime();
   await H((text) => window.__scarcies.loadProjectText(text), saved);
@@ -710,6 +745,7 @@ try {
   await page.click('[data-testid="cmd-file.new"]');
   await page.click('[data-testid=new-tab-blocks]');
   await page.locator('.new-card', { hasText: 'House agbada, short' }).click();
+  await skipSave();
   await page.waitForTimeout(500);
   const blkAfter = await H(() => { const p = window.__scarcies.getProject(); return { template: p.template.id, garment: p.template.garment, alterations: p.alterations.length, trims: p.trims.length, length: window.__scarcies.getPattern().dimensions.length }; });
   check('Workshop blocks: a design saved as a block is kept on this computer and starts a new project with the same cut', blkStored.includes('House agbada, short') && blkAfter.template.startsWith('block:') && blkAfter.garment === 'agbada' && blkAfter.alterations === 0 && blkAfter.trims === 0 && Math.abs(blkAfter.length - blkBefore.length) < 0.01, { blkStored, blkBefore, blkAfter });
@@ -873,6 +909,7 @@ try {
   await page.click('[data-testid=lesson-allowances]');
   const needsKaftan = await page.locator('[data-testid=lesson-practice]').count();
   await page.click('[data-testid=lesson-practice-open]');
+  await skipSave();
   const practiceG = await H(() => window.__waitFor(() => window.__scarcies.getPattern().garment, (g) => g === 'kaftan'));
   await page.click('[data-testid=step-show]');
   await page.waitForSelector('[data-testid=step-1].now');
@@ -902,6 +939,7 @@ try {
   await page.fill('[data-testid=student-name]', 'Ama Test');
   await page.fill('[data-testid=student-group]', 'Year 1');
   await page.click('[data-testid=exercise-ex-ease]');
+  await skipSave();
   await page.waitForSelector('[data-testid=assignment]');
   await page.click('[data-testid=check-work]');
   const exBefore = await page.locator("[data-testid=assignment] .checks li.ok").count();

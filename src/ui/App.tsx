@@ -33,7 +33,7 @@ import { Assignment, Exercise, grade as gradeAssignment } from '../learn/assignm
 import { exerciseProject } from '../learn/start';
 import { worksheet } from '../export/worksheet';
 import { buildPdf } from '../export/pdf';
-import { openImageFile, openText, saveBytes, isDesktop } from '../platform';
+import { openImageFile, openText, saveBytes, isDesktop, autosaveRead, onCloseRequested, closeWindowNow } from '../platform';
 import { LibraryBrowser, LibTab } from './LibraryBrowser';
 import { PALETTES, Palette, Material, UserLibrary, findPalette, allPalettes, libraryColourway, allPrints, allMotifs } from '../library';
 import { recolourAsset, loadUserLibrary, storeUserLibrary, loadBlocks, storeBlocks } from '../library/browser';
@@ -49,6 +49,9 @@ import { PanelStrip, PaneId } from './app/PanelStrip';
 import { EmptyMat } from './app/EmptyMat';
 import { renderInspector, InspectorCtx } from './inspector';
 import { useBakedPieces } from './app/useBakedPieces';
+import { useAutosave } from './app/useAutosave';
+import { Recovery, unpackRecovery } from './app/autosave';
+import { SaveChangesDialog, RecoveryDialog } from './app/UnsavedDialogs';
 import { PROJECT_FILTER, storedNum, cloneProject, startValue, PIECE_NAMES, isLeftTwin, BEGINNER_HIDDEN, trimSpotsOf, embroideryPlacesOf } from './app/helpers';
 
 export function App() {
@@ -215,10 +218,11 @@ export function App() {
       }
       return v;
     });
-  const useOutfit = (o: Outfit, mode: 'apply' | 'new') => {
+  const chooseOutfit = (o: Outfit, mode: 'apply' | 'new') => {
     setPartsTab(null);
     learned('parts:outfit');
     if (mode === 'new') {
+      if (dirtyRef.current) return guardUnsaved('starting a new project', () => chooseOutfit(o, mode));
       const cur = history.entries[history.index].state;
       const p = newProjectFromOutfit(o, BUNDLED_ASSETS, cur.client.name);
       p.client = structuredClone(cur.client);
@@ -282,7 +286,8 @@ export function App() {
   selectionRef.current = selection;
 
   // ---------- file actions ----------
-  const saveProject = async (as: boolean) => {
+  /** true once the work is on disk (false if the person cancelled the Save dialog or it failed) */
+  const saveProject = async (as: boolean): Promise<boolean> => {
     try {
       const text = serializeProject(fullProject, BUNDLED_ASSETS);
       const safeName = project.name.replace(/[^\w\- ,]+/g, '').trim() || garment.name.toLowerCase().replace(/\s+/g, '-');
@@ -291,11 +296,69 @@ export function App() {
         if (isDesktop()) setPath(written);
         setDirty(false);
         setNotice({ kind: 'info', text: `Saved ${written}` });
+        return true;
       }
+      return false;
     } catch (e) {
       setNotice({ kind: 'error', text: `Save failed: ${(e as Error).message}. The previous saved version on disk is unchanged.` });
+      return false;
     }
   };
+
+  // ---------- unsaved work: autosave, restore after a power cut, Save changes? ----------
+  const { saver: autosaver, savedAt: autosavedAt } = useAutosave({
+    dirty,
+    version: fullProject,
+    name: fullProject.name,
+    path,
+    serialize: () => serializeProject(fullRef.current, BUNDLED_ASSETS),
+    onError: (e) => setNotice({ kind: 'warn', text: `Autosave could not keep a recovery copy (${e.message}). Save with Ctrl+S to be safe.` }),
+  });
+  const dirtyRef = useRef(dirty);
+  dirtyRef.current = dirty;
+  /** work left from a session that ended before a save, offered back once at launch */
+  const [recovery, setRecovery] = useState<Recovery | null>(null);
+  useEffect(() => {
+    let alive = true;
+    autosaveRead().then(
+      (raw) => alive && setRecovery(unpackRecovery(raw)),
+      () => {},
+    );
+    return () => void (alive = false);
+  }, []);
+  const restoreRecovery = (r: Recovery) => {
+    setRecovery(null);
+    try {
+      loadText(r.text, r.name, r.path);
+      setDirty(true);
+      setNotice({ kind: 'info', text: `Restored your unsaved work on ${r.name}. Press Ctrl+S to save it${r.path ? ` to ${r.path.split(/[\\/]/).pop()}` : ''}.` });
+    } catch (e) {
+      setNotice({ kind: 'error', text: `The unsaved work could not be restored: ${(e as Error).message}` });
+    }
+  };
+  const discardRecovery = () => {
+    setRecovery(null);
+    void autosaver.clean();
+  };
+  /** Save changes? before something replaces or closes unsaved work */
+  const [askSave, setAskSave] = useState<{ doing: string; then(): void } | null>(null);
+  const guardUnsaved = (doing: string, then: () => void) => (dirtyRef.current ? setAskSave({ doing, then }) : then());
+  const closeApp = async () => {
+    await autosaver.clean();
+    await closeWindowNow();
+  };
+  useEffect(
+    () =>
+      onCloseRequested(() => {
+        if (!dirtyRef.current) return false;
+        // desktop: keep the window open and ask; browser: the page's own leave prompt
+        if (isDesktop()) setAskSave({ doing: 'closing Scarcies Studio', then: () => void closeApp() });
+        return true;
+      }),
+    // closeApp only uses the autosaver, which never changes
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  );
 
   const loadText = (text: string, name: string, p: string | null) => {
     const { project: loaded, warnings } = parseProject(text);
@@ -306,6 +369,7 @@ export function App() {
     setNotice(warnings.length ? { kind: 'warn', text: `Opened ${name} with warnings: ${warnings.join(' ')}` } : { kind: 'info', text: `Opened ${name}` });
   };
 
+  const openGuarded = () => guardUnsaved('opening another project', () => void openProject());
   const openProject = async () => {
     const file = await openText(PROJECT_FILTER);
     if (!file) return;
@@ -1087,6 +1151,7 @@ export function App() {
   const startLesson = (id: string) => (setLessonId(id), openLearn('lessons'));
   /** a fresh project for a lesson that needs a particular garment, on the same client */
   const practice = (g: GarmentType) => {
+    if (dirtyRef.current) return guardUnsaved('starting the practice garment', () => practice(g));
     const t = BUNDLED_TEMPLATES.find((x) => x.garmentType === g);
     if (!t) return;
     const p = newProjectFromTemplate(t, BUNDLED_ASSETS, fullProject.client.name);
@@ -1134,6 +1199,7 @@ export function App() {
   }, [assignment, learnOpen, active, diagnostics, mainPattern, mainView, stage, tool, selection.kind, learnEvents]);
   const studentNow = assignment?.student ?? progress.student ?? { name: '', group: '' };
   const startExercise = (ex: Exercise) => {
+    if (dirtyRef.current) return guardUnsaved('starting the exercise', () => startExercise(ex));
     replaceProject(exerciseProject(ex, BUNDLED_ASSETS, progress.student), `Exercise: ${ex.title}`);
     setPath(null);
     setDirty(false);
@@ -1210,7 +1276,7 @@ export function App() {
   const commandList: Command[] = [
     // File
     { id: 'file.new', group: 'File', label: 'New…', keys: 'Ctrl+N', global: true, hint: 'Start from a template, an outfit or one of your blocks', run: () => setNewOpen(true) },
-    { id: 'file.open', group: 'File', label: 'Open…', keys: 'Ctrl+O', global: true, run: openProject },
+    { id: 'file.open', group: 'File', label: 'Open…', keys: 'Ctrl+O', global: true, run: openGuarded },
     { id: 'file.save', group: 'File', label: 'Save', keys: 'Ctrl+S', bind: false, run: () => saveProject(false) },
     { id: 'file.saveAs', group: 'File', label: 'Save as…', keys: 'Ctrl+Shift+S', bind: false, run: () => saveProject(true) },
     { id: 'file.saveBlock', group: 'File', label: 'Save as workshop block…', keywords: 'template house reuse', run: () => (goStage('design'), setSelection({ kind: 'block' }), setBlockForm({ name: `${garment.name}, ${project.client.name}`, note: '', keepClient: true })) },
@@ -1339,7 +1405,7 @@ export function App() {
         wornCount={worn.length}
         onPalette={() => setPaletteOpen(true)}
         onNew={() => setNewOpen(true)}
-        onOpen={openProject}
+        onOpen={openGuarded}
         onSave={() => saveProject(false)}
         onUndo={undo}
         onRedo={redo}
@@ -1543,7 +1609,7 @@ export function App() {
           onReveal={(k) => revealPane(k, true)}
           onLearn={() => (learnOpen ? setLearnOpen(false) : openLearn())}
         />
-<StatusBar toolInfo={toolInfo} beginner={beginner} diagnostics={diagnostics} seamsOpen={seamsOpen} setSeamsOpen={setSeamsOpen} f={f} draping={mesh.vertexCount > 0} simInfo={simInfo} />
+<StatusBar toolInfo={toolInfo} beginner={beginner} diagnostics={diagnostics} seamsOpen={seamsOpen} setSeamsOpen={setSeamsOpen} f={f} draping={mesh.vertexCount > 0} simInfo={simInfo} saveState={dirty ? (autosavedAt ? `Unsaved · autosaved ${autosavedAt.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}` : 'Unsaved changes') : null} />
       </main>
       {libTab && (
         <LibraryBrowser
@@ -1573,7 +1639,7 @@ export function App() {
           draft={draftWith}
           canWearWith={active === 0}
           onSnap={snapPart}
-          onOutfit={useOutfit}
+          onOutfit={chooseOutfit}
           onClose={() => setPartsTab(null)}
         />
       )}
@@ -1590,7 +1656,29 @@ export function App() {
         </PopoutWindow>
       )}
       {paletteOpen && <CommandPalette commands={commandList} onClose={() => setPaletteOpen(false)} onRan={pushRecent} />}
-      {newOpen && <NewDialog blocks={blocks} onNew={newProject} onClose={() => setNewOpen(false)} />}
+      {newOpen && <NewDialog blocks={blocks} onNew={(v) => guardUnsaved('starting a new project', () => newProject(v))} onClose={() => setNewOpen(false)} />}
+      {askSave && (
+        <SaveChangesDialog
+          name={fullProject.name}
+          doing={askSave.doing}
+          onSave={async () => {
+            if (await saveProject(false)) {
+              const next = askSave.then;
+              setAskSave(null);
+              dirtyRef.current = false;
+              next();
+            }
+          }}
+          onDiscard={() => {
+            const next = askSave.then;
+            setAskSave(null);
+            dirtyRef.current = false;
+            next();
+          }}
+          onCancel={() => setAskSave(null)}
+        />
+      )}
+      {recovery && <RecoveryDialog recovery={recovery} onRestore={() => restoreRecovery(recovery)} onDiscard={discardRecovery} />}
       {sheetOpen && (
         <ShortcutSheet
           menus={MENUS}
