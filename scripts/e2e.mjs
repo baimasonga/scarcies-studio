@@ -990,6 +990,42 @@ try {
   check('Seam lengths: every piece on the mat shows its edge lengths, and the kaftan seams all match their partners', seamLabels.groups > 2 && seamLabels.ok > 4 && seamLabels.bad === 0, seamLabels);
   await page.click('[data-testid=menu-view]');
   await page.click('[data-testid="cmd-view.seamLengths"]');
+  // --- client book, and the fabric and price calculator ---
+  await page.click('[data-testid=menu-view]');
+  await page.click('[data-testid="cmd-stage.measure"]');
+  await page.click('[data-testid=cb-save]');
+  await page.click('[data-testid=cb-open]');
+  await page.fill('[data-testid=cb-phone]', '+232 76 123 456');
+  await page.click('[data-testid=cb-add-order]');
+  await page.fill('[data-testid=cb-order-due]', '2030-01-15');
+  await page.fill('[data-testid=cb-order-price]', '800');
+  await page.fill('[data-testid=cb-pay-amount]', '300');
+  await page.click('[data-testid=cb-pay-add]');
+  const owes = await page.textContent('.cb-order .cb-money');
+  await page.click('[data-testid=cb-view-due]');
+  const dueRows = await page.locator('[data-testid=cb-due] tbody tr').count();
+  await page.screenshot({ path: `${OUT}/client-book-due.png` });
+  await page.click('[data-testid=cb-due] tbody tr');
+  await page.click('[data-testid=cb-order-quote]');
+  await page.waitForSelector('[data-testid=quote-dialog]');
+  const buy45 = await page.textContent('[data-testid=quote-buy]');
+  await page.fill('[data-testid=quote-fabric-price]', '40');
+  await page.fill('[data-testid=quote-rate]', '25');
+  await page.selectOption('[data-testid=quote-width]', '1524');
+  const buy60 = await page.textContent('[data-testid=quote-buy]');
+  const quoteTotal = Number((await page.textContent('[data-testid=quote-total]')).replace(/[^\d.]/g, ''));
+  await page.screenshot({ path: `${OUT}/fabric-and-price.png` });
+  await page.click('[data-testid=quote-save]');
+  await page.click('[data-testid=menu-clients]');
+  await page.click('[data-testid="cmd-clients.book"]');
+  await page.waitForTimeout(800); // the book is written to this computer shortly after a change
+  const book = await H(() => JSON.parse(localStorage.getItem('scarcies-studio.clients.v1')));
+  const order = book?.clients?.[0]?.orders?.[0];
+  const yd = (t) => Number(/Buy ([\d.]+) yd/.exec(t)?.[1] ?? NaN);
+  check('Client book: the client is saved with phone and an order; payments leave a balance; the order shows under Orders due; the fabric and price calculator puts its price on the order',
+    book?.clients?.length === 1 && book.clients[0].phone === '+232 76 123 456' && /owes Le 500/.test(owes) && dueRows === 1 && yd(buy45) >= 3 && yd(buy45) <= 5 && yd(buy60) < yd(buy45) && quoteTotal > 0 && order?.price === quoteTotal && order?.quote?.length > 3 && (await H(() => window.__scarcies.getProject().client.bookId)) === book.clients[0].id,
+    { owes, dueRows, buy45, buy60, quoteTotal, orderPrice: order?.price });
+  await page.keyboard.press('Escape');
   check('no network requests outside the app (bundled assets only)', external.length === 0, { external });
   check('no page errors', errors.length === 0, { errors });
 } catch (e) {

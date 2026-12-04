@@ -103,7 +103,8 @@ export interface Project {
   createdAt: string;
   savedAt: string;
   template: { id: string; name: string; garment: GarmentType; draftVersion: number };
-  client: { name: string; unit: Unit; measurements: Measurements };
+  /** bookId: the client's card in the client book on this computer (optional; older apps drop it) */
+  client: { name: string; unit: Unit; measurements: Measurements; bookId?: string };
   /** the block (base layer); the pattern is drafted from block + visible alterations */
   garment: GarmentParams;
   alterations: Alteration[];

@@ -5,11 +5,20 @@ import type { InspectorCtx } from './context';
 import { NumField } from '../fields';
 
 export function clientInspector(ctx: InspectorCtx) {
-  const { f, fitNotes, mProblems, mannequins, openMeasure, project, setOpenMeasure, unit, update } = ctx;
+  const { clientBook, f, fitNotes, mProblems, mannequins, openMeasure, project, setOpenMeasure, unit, update } = ctx;
   return (
     <>
       <h2>Client measurements</h2>
       <p className="sub">The body. Design changes never alter these.</p>
+      <div className="cb-bar" data-testid="client-book-bar">
+        <span className="sub">{clientBook.linkedName ? `On ${clientBook.linkedName}'s card in the client book` : 'Not in the client book yet'}</span>
+        <button onClick={clientBook.open} title="Pick a client from the book, or see their orders (Ctrl+Shift+B)" data-testid="cb-open">
+          Client book…
+        </button>
+        <button onClick={clientBook.save} title="Keep these measurements on the client's card" data-testid="cb-save">
+          {clientBook.linkedName ? 'Save to card' : 'Add to book'}
+        </button>
+      </div>
       <label className="field">
         <span className="field-label">Client name</span>
         <input value={project.client.name} onChange={(e) => update((p) => ((p.client.name = e.target.value), p), 'Client name', 'client-name')} />
