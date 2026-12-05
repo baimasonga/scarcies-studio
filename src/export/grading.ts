@@ -6,6 +6,7 @@
 import { Vec2, bounds, v } from '../core/geometry';
 import { cuttingLoop, sewingLoop } from '../core/pattern';
 import { printablePieces } from '../core/kaftan';
+import { constructionMarks } from '../core/marker';
 import { CHART_KEYS, CHART_LABELS, GradedSize, PieceGrade, SIZE_COLOURS, SIZE_DASH, SizeId } from '../core/grading';
 import { Unit } from '../core/measurements';
 import { Op, Sheet, rect, translateOps } from './drawing';
@@ -16,7 +17,7 @@ export interface NestPiece {
   name: string;
   garment: string;
   /** per size: cutting line (and sewing line for the base size) */
-  loops: { size: SizeId; cut: Vec2[]; sew: Vec2[]; base: boolean }[];
+  loops: { size: SizeId; cut: Vec2[]; sew: Vec2[]; base: boolean; marks: { lines: Vec2[][]; holes: Vec2[] } }[];
   grain: [Vec2, Vec2];
   bounds: { minX: number; minY: number; maxX: number; maxY: number };
 }
@@ -42,7 +43,7 @@ export function nestPieces(sizes: GradedSize[]): NestPiece[] {
           },
         };
         const cut = cuttingLoop(pc);
-        np.loops.push({ size: s.size, cut, sew: sewingLoop(pc), base: s.base });
+        np.loops.push({ size: s.size, cut, sew: sewingLoop(pc), base: s.base, marks: constructionMarks(pc) });
         if (s.base) np.grain = pc.grainline;
         const b = bounds(cut);
         np.bounds = {
@@ -85,6 +86,11 @@ export function nestPieceOps(np: NestPiece): Op[] {
         stroke: '#888888',
         dash: [3, 2],
       });
+  }
+  // each size's notches, dart legs, drill holes and slashes, in its colour
+  for (const l of np.loops) {
+    for (const line of l.marks.lines) ops.push({ t: 'path', pts: line, width: 0.35, stroke: SIZE_COLOURS[l.size], dash: SIZE_DASH[l.size] });
+    for (const h of l.marks.holes) ops.push({ t: 'path', pts: Array.from({ length: 12 }, (_, k) => v(h.x + 1.5 * Math.cos((k / 12) * 2 * Math.PI), h.y + 1.5 * Math.sin((k / 12) * 2 * Math.PI))), closed: true, width: 0.35, stroke: SIZE_COLOURS[l.size] });
   }
   const [a, b] = np.grain;
   ops.push({ t: 'path', pts: [a, b], width: 0.5, stroke: '#000000' });

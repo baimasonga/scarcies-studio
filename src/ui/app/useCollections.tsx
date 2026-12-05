@@ -382,10 +382,19 @@ async function renderBoard(c: Collection): Promise<Pic> {
   }
   // just the part of the board with things on it
   const pad = 30;
-  const x0 = Math.max(0, Math.min(...c.board.map((i) => i.x)) - pad);
-  const y0 = Math.max(0, Math.min(...c.board.map((i) => i.y)) - pad);
-  const x1 = Math.min(BOARD_W, Math.max(...c.board.map((i) => i.x + i.w)) + pad);
-  const y1 = Math.min(BOARD_H, Math.max(...c.board.map((i) => i.y + i.h)) + pad);
+  // each item's box as drawn, turned by its tilt about its centre
+  const boxes = c.board.map((i) => {
+    const a = ((i.rot ?? 0) * Math.PI) / 180;
+    const hw = (Math.abs(Math.cos(a)) * i.w + Math.abs(Math.sin(a)) * i.h) / 2;
+    const hh = (Math.abs(Math.sin(a)) * i.w + Math.abs(Math.cos(a)) * i.h) / 2;
+    const cx = i.x + i.w / 2;
+    const cy = i.y + i.h / 2;
+    return { x0: cx - hw, y0: cy - hh, x1: cx + hw, y1: cy + hh };
+  });
+  const x0 = Math.max(0, Math.min(...boxes.map((b) => b.x0)) - pad);
+  const y0 = Math.max(0, Math.min(...boxes.map((b) => b.y0)) - pad);
+  const x1 = Math.min(BOARD_W, Math.max(...boxes.map((b) => b.x1)) + pad);
+  const y1 = Math.min(BOARD_H, Math.max(...boxes.map((b) => b.y1)) + pad);
   const out = document.createElement('canvas');
   out.width = Math.max(1, Math.round(x1 - x0));
   out.height = Math.max(1, Math.round(y1 - y0));

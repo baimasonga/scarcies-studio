@@ -19,7 +19,7 @@ import {
   serializeRecord,
 } from '../../learn/courses';
 import { LearnProgress } from '../../learn/lessons';
-import { certificateSheet, registerSheet } from '../../export/certificate';
+import { certificateSheet, registerSheets } from '../../export/certificate';
 import { buildPdf } from '../../export/pdf';
 import { openText, saveBytes } from '../../platform';
 import type { Command } from '../commands';
@@ -87,7 +87,7 @@ export function useCourses({ progress, onStudent, onLesson, onExercise, setNotic
   };
   const saveRecord = async () => {
     if (!progress.student?.name.trim()) return setNotice({ kind: 'warn', text: 'Type your name in the Learn panel (Practice) first, so your teacher knows whose record it is.' });
-    const written = await saveBytes(`${slug(progress.student.name)}-record.json`, serializeRecord(progress, today()), { name: 'Student record', extensions: ['json'] }, 'application/json');
+    const written = await saveBytes(`${slug(progress.student.name)}-record.json`, serializeRecord(progress, new Date().toISOString()), { name: 'Student record', extensions: ['json'] }, 'application/json');
     if (written) setNotice({ kind: 'info', text: `Saved your record ${written}. Give it to your teacher.` });
   };
   const addRecord = async () => {
@@ -105,7 +105,7 @@ export function useCourses({ progress, onStudent, onLesson, onExercise, setNotic
     const rows = register.map((r) => ({ name: r.student.name, group: r.student.group, status: courseStatus(c, recordProgress(r)) }));
     const written = await saveBytes(
       `register-${slug(c.title)}.pdf`,
-      buildPdf([registerSheet(rows, c.title, today(), school.school || undefined)], { title: `${c.title}: class register` }),
+      buildPdf(registerSheets(rows, c.title, today(), school.school || undefined), { title: `${c.title}: class register` }),
       pdf,
       'application/pdf',
     );

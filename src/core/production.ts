@@ -338,17 +338,28 @@ export function tickOp(j: Job, opId: string, done: boolean, by?: string, date = 
   return { ...next, stage: stageFromOps(next) };
 }
 
+/** The client book with a job's order set to the status matching this stage. */
+function syncOrder(book: ClientBook, job: Job, stage: JobStage, date: string): ClientBook {
+  if (!job.orderId) return book;
+  const status = JOB_STAGES.find((s) => s.id === stage)!.order;
+  return { ...book, clients: book.clients.map((c) => (c.id !== job.clientId ? c : { ...c, updatedAt: date, orders: c.orders.map((o) => (o.id === job.orderId ? { ...o, status } : o)) })) };
+}
+
+/** Tick a step done (or not); when that moves the job to another stage its order moves with it. */
+export function tickJob(w: Workshop, book: ClientBook, jobId: string, opId: string, done: boolean, by?: string, date = today()): { workshop: Workshop; book: ClientBook } {
+  const job = w.jobs.find((j) => j.id === jobId);
+  if (!job) return { workshop: w, book };
+  const next = tickOp(job, opId, done, by, date);
+  const workshop = { ...w, jobs: w.jobs.map((j) => (j.id === jobId ? next : j)) };
+  return { workshop, book: next.stage !== job.stage ? syncOrder(book, next, next.stage, date) : book };
+}
+
 /** Move a job on the board, and its client book order with it. */
 export function moveJob(w: Workshop, book: ClientBook, jobId: string, stage: JobStage, date = today()): { workshop: Workshop; book: ClientBook } {
   const job = w.jobs.find((j) => j.id === jobId);
   if (!job) return { workshop: w, book };
-  const status = JOB_STAGES.find((s) => s.id === stage)!.order;
   const workshop = { ...w, jobs: w.jobs.map((j) => (j.id === jobId ? { ...j, stage, updatedAt: date } : j)) };
-  if (!job.orderId) return { workshop, book };
-  return {
-    workshop,
-    book: { ...book, clients: book.clients.map((c) => (c.id !== job.clientId ? c : { ...c, updatedAt: date, orders: c.orders.map((o) => (o.id === job.orderId ? { ...o, status } : o)) })) },
-  };
+  return { workshop, book: syncOrder(book, job, stage, date) };
 }
 
 /** Each person's open jobs and the minutes of work left on them, busiest first. */
@@ -407,8 +418,13 @@ export function issueForJob(w: Workshop, jobId: string, date = today()): { works
       short.push(`${m.name}: not in stock (${(left / 1000).toFixed(2)} m needed)`);
       return m;
     }
+    // a length cannot be counted out of pieces or spools without knowing how long each is
+    if (item.unit === 'piece' || item.unit === 'spool') {
+      short.push(`${m.name}: stocked by the ${item.unit}, so take ${(left / 1000).toFixed(2)} m out by hand under Stock`);
+      return m;
+    }
     const want = fromMm(left, item.unit);
-    const qty = item.unit === 'piece' || item.unit === 'spool' ? Math.ceil(want) : Math.round(want * 100) / 100;
+    const qty = Math.round(want * 100) / 100;
     const take = Math.min(qty, item.qty);
     if (take < qty) short.push(`${m.name}: ${round2(qty - take)} ${item.unit} short`);
     if (take > 0) out = moveStock(out, item.id, -take, `For ${job.title} (${job.clientName})`, job.id, date);

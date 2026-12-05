@@ -20,7 +20,6 @@ import {
   nextOp,
   stockFor,
   stockValue,
-  tickOp,
   workload,
 } from '../../core/production';
 import { newId, today } from '../../core/clients';
@@ -32,6 +31,8 @@ interface Props {
   book: ClientBook;
   onChange(w: Workshop): void;
   onMove(jobId: string, stage: JobStage): void;
+  /** tick a step; its order in the client book follows a change of stage */
+  onTick(jobId: string, opId: string, done: boolean, by?: string): void;
   onIssue(jobId: string): void;
   onNewJob(): void;
   canNewJob: boolean;
@@ -217,7 +218,7 @@ export function WorkshopWindow(props: Props) {
               {job.ops.map((o) => (
                 <li key={o.id} className={o.done ? 'done' : ''}>
                   <label>
-                    <input type="checkbox" checked={!!o.done} onChange={(e) => setJob(tickOp(job, o.id, e.target.checked, job.assignee))} />
+                    <input type="checkbox" checked={!!o.done} onChange={(e) => props.onTick(job.id, o.id, e.target.checked, job.assignee)} />
                     <span className="ws-kind">{OP_KINDS.find((k) => k.id === o.kind)?.label}</span>
                     <span>
                       {o.garment ? <small>{o.garment}: </small> : null}

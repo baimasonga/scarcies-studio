@@ -9,6 +9,8 @@ import {
   jobProgress,
   lowStock,
   moveJob,
+  tickJob,
+  JOB_STAGES,
   moveStock,
   parseWorkshop,
   serializeWorkshop,
@@ -17,7 +19,7 @@ import {
   tickOp,
   workload,
 } from '../src/core/production';
-import { jobListSheet, sewingOrderSheets } from '../src/export/production';
+import { jobListSheets, sewingOrderSheets } from '../src/export/production';
 import { buildPdf } from '../src/export/pdf';
 
 const tpl = (id: string) => newProjectFromTemplate(BUNDLED_TEMPLATES.find((t) => t.id === id)!, [], 'Ama');
@@ -89,6 +91,12 @@ describe('jobs', () => {
     const r = moveJob(w, b, j.id, 'checking');
     expect(r.workshop.jobs[0].stage).toBe('checking');
     expect(r.book.clients[0].orders[0].status).toBe('fitting');
+    // ticking the steps moves the order with the job too
+    const w2: Workshop = { ...EMPTY_WORKSHOP, jobs: [jobFromProject(p, b)], staff: [], stock: [], moves: [] };
+    const t = tickJob(w2, b, w2.jobs[0].id, w2.jobs[0].ops[0].id, true);
+    expect(t.workshop.jobs[0].stage).toBe('sewing');
+    expect(t.book.clients[0].orders[0].status).toBe(JOB_STAGES.find((x) => x.id === 'sewing')!.order);
+    expect(t.book).not.toBe(b);
   });
 
   it('workload adds up the work left per person', () => {
@@ -119,6 +127,15 @@ describe('stock', () => {
     expect(w.stock[0].qty).toBe(0);
   });
 
+  it('does not count a length out of pieces or spools', () => {
+    const j = jobFromProject(tpl('kaftan-classic'), null);
+    const cloth = j.materials.find((m) => m.kind === 'fabric')!;
+    const w: Workshop = { staff: [], jobs: [j], stock: [{ id: 'st1', kind: 'fabric', name: 'Wax', assetId: cloth.assetId, unit: 'piece', qty: 10 }], moves: [] };
+    const r = issueForJob(w, j.id, '2026-12-05');
+    expect(r.workshop.stock[0].qty).toBe(10);
+    expect(r.short.join(' ')).toMatch(/by the piece/);
+  });
+
   it('a workshop file round-trips and rejects other files', () => {
     const j = jobFromProject(tpl('shirt-classic'), null);
     const w: Workshop = { staff: [{ id: 's', name: 'Fatu', role: 'tailor', active: true }], jobs: [j], stock: [{ id: 'x', kind: 'trim', name: 'Braid', unit: 'm', qty: 3 }], moves: [] };
@@ -133,8 +150,15 @@ describe('stock', () => {
     const staff = [{ id: 's', name: 'Fatu', role: 'apprentice' as const, active: true }];
     const sheets = sewingOrderSheets(j, staff, 'cm', '2026-12-05');
     expect(sheets.length).toBeGreaterThanOrEqual(1);
-    const list = jobListSheet({ staff, jobs: [j], stock: [], moves: [] }, '2026-12-05');
-    const pdf = buildPdf([...sheets, list], { title: 'jobs' });
+    const list = jobListSheets({ staff, jobs: [j], stock: [], moves: [] }, '2026-12-05');
+    expect(list).toHaveLength(1);
+    const pdf = buildPdf([...sheets, ...list], { title: 'jobs' });
+    // a long list goes on over more pages, every job on one of them
+    const many = Array.from({ length: 70 }, (_, i) => ({ ...j, id: `j${i}`, title: `Job ${i}` }));
+    const pages = jobListSheets({ staff, jobs: many, stock: [], moves: [] }, '2026-12-05');
+    expect(pages.length).toBeGreaterThan(1);
+    const titles = pages.flatMap((pg) => pg.ops.filter((o) => o.t === 'text' && /^Job \d+$/.test(o.text)));
+    expect(titles).toHaveLength(70);
     expect(new TextDecoder().decode(pdf.slice(0, 5))).toBe('%PDF-');
   });
 });
