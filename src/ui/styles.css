@@ -893,3 +893,22 @@ button.danger { color: #b00020; }
 .grade-right .grade-table input { width: 48px; }
 .gradedlg.editing .grade-body { grid-template-columns: 230px minmax(0, 1fr) 520px; }
 .gradedlg.editing .grade-table th, .gradedlg.editing .grade-table td { padding: 2px 2px; }
+
+/* Cutting room */
+.cutroom { width: min(1380px, 97vw); height: min(840px, 94vh); }
+.cut-body { flex: 1; min-height: 0; display: grid; grid-template-columns: 240px minmax(0, 1fr) 320px; }
+.cut-main { min-width: 0; min-height: 0; display: flex; flex-direction: column; padding: 8px 12px; background: #fff; overflow-y: auto; }
+.cut-stats { display: flex; flex-wrap: wrap; gap: 4px 16px; font-size: 13px; align-items: baseline; }
+.cut-stats b { color: var(--accent); }
+.cut-marker { width: 100%; flex: 1; min-height: 220px; margin-top: 6px; }
+.cut-marker .cloth { fill: #f7efe1; stroke: #9a8f80; stroke-width: 3; }
+.cut-marker .yard { stroke: #b9ad9c; stroke-width: 3; stroke-dasharray: 14 10; }
+.cut-marker .fold { stroke: var(--blue); stroke-width: 8; stroke-dasharray: 30 12; }
+.cut-marker .tick, .cut-marker .edge { fill: var(--muted); }
+.cut-warn { margin: 4px 0; font-size: 12px; color: #9c1f1f; }
+.cut-ratio { display: flex; flex-direction: column; gap: 2px; font-weight: normal; }
+.cut-ratio-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+.stepper { display: inline-flex; align-items: center; gap: 4px; }
+.stepper button { width: 22px; height: 22px; padding: 0; line-height: 1; }
+.stepper b { min-width: 14px; text-align: center; }
+.cutroom .grade-right td:nth-child(3) { white-space: normal; text-align: left; }
