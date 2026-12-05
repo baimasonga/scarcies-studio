@@ -1246,6 +1246,8 @@ try {
   await page.keyboard.press('Escape');
 
   // Workshop: the design becomes a job with its steps, given to an apprentice, cloth taken from stock, moved on the board
+  // the blank drawn dress before this uses no cloth from stock, so start from a kaftan
+  await newFrom('kaftan-classic');
   await page.click('[data-testid=menu-clients]');
   await page.click('[data-testid="cmd-clients.workshop"]');
   await page.waitForSelector('[data-testid=workshop]');
