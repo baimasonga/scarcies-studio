@@ -1302,6 +1302,26 @@ try {
   check('Collections: a mood board with a chip, a note and the design; the design is look 1 with its picture and cloth; palette and colourways from the board',
     colItems === 3 && colC?.name === 'Harmattan line' && colC.board.some((i) => i.kind === 'note' && i.text === 'Indigo and gold') && /^data:image/.test(colLook?.image ?? '') && colLook.fabrics.length >= 1 && colC.palette.length >= 2 && colLook.colourways.length >= 2,
     { colItems, palette: colC?.palette, looks: colC?.looks?.length, fabrics: colLook?.fabrics?.length, ways: colLook?.colourways?.length, hasImage: !!colLook?.image });
+  // Lookbook: cover + one page per look + line sheet, A4, with the pictures; and a client sheet
+  await page.click('[data-testid=col-lookbook]');
+  await page.fill('[data-testid=col-studio]', 'Scarcies Couture');
+  const dlBook = page.waitForEvent('download');
+  await page.click('[data-testid=col-print-book]');
+  const bookPath = `${OUT}/e2e-lookbook.pdf`;
+  await (await dlBook).saveAs(bookPath);
+  const lbPdf = readFileSync(bookPath).toString('latin1');
+  const bookPages = [...lbPdf.matchAll(/\/MediaBox \[0 0 ([\d.]+) ([\d.]+)\]/g)].map((m) => [Number(m[1]) * 25.4 / 72, Number(m[2]) * 25.4 / 72]);
+  await page.keyboard.press('Escape');
+  await page.click('[data-testid=col-client-sheet]');
+  await page.fill('[data-testid=col-client-name]', 'Aminata Conteh');
+  const dlClient = page.waitForEvent('download');
+  await page.click('[data-testid=col-client-print]');
+  const clientPath = `${OUT}/e2e-client-sheet.pdf`;
+  await (await dlClient).saveAs(clientPath);
+  const clientPdf = readFileSync(clientPath).toString('latin1');
+  check('Lookbook: cover, a page for the look and a line sheet on A4 with the pictures; a client sheet with the colourways to tick',
+    bookPages.length === 3 && bookPages.every(([w, h]) => Math.abs(w - 210) < 0.01 && Math.abs(h - 297) < 0.01) && (lbPdf.match(/\/Subtype \/Image/g) ?? []).length >= 3 && lbPdf.includes('(Harmattan line)') && lbPdf.includes('(LINE SHEET)') && clientPdf.includes('(Prepared for Aminata Conteh)') && clientPdf.includes('(CHOOSE YOUR COLOURWAY)'),
+    { pages: bookPages.length, images: (lbPdf.match(/\/Subtype \/Image/g) ?? []).length });
   await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
   check('no network requests outside the app (bundled assets only)', external.length === 0, { external });

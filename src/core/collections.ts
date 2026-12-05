@@ -80,6 +80,8 @@ export interface Collection {
 
 export interface Shelf {
   collections: Collection[];
+  /** the studio's name, printed on the lookbook and client sheets */
+  studio?: string;
 }
 
 export const EMPTY_SHELF: Shelf = { collections: [] };
@@ -306,6 +308,7 @@ export function parseShelf(text: string): Shelf {
   if (!raw || raw.format !== COLLECTIONS_FORMAT) throw new Error('This file is not a Scarcies Studio collections file.');
   if (num(raw.formatVersion) > COLLECTIONS_VERSION) throw new Error('This collections file was saved by a newer version of the app.');
   return {
+    studio: typeof raw.studio === 'string' && raw.studio.trim() ? raw.studio : undefined,
     collections: arr<Collection>(raw.collections).map((c) => ({
       id: String(c.id || cid('col')),
       name: String(c.name || 'Collection'),
@@ -338,5 +341,5 @@ export function mergeShelves(into: Shelf, from: Shelf): { shelf: Shelf; added: n
     if (i < 0) (cs.push(c), added++);
     else if (c.updatedAt >= cs[i].updatedAt) ((cs[i] = c), updated++);
   }
-  return { shelf: { collections: cs }, added, updated };
+  return { shelf: { ...into, studio: into.studio ?? from.studio, collections: cs }, added, updated };
 }

@@ -19,7 +19,7 @@ export const MENUS: Menu[] = [
   { id: 'edit', label: 'Edit', mnemonic: 'E', items: ['edit.undo', 'edit.redo', '-', 'edit.delete', '-', 'edit.newAlteration', 'edit.newFreehand', '-', 'app.palette'] },
   { id: 'garment', label: 'Garment', mnemonic: 'G', items: ['garment.client', 'garment.block', 'garment.fabric', '-', 'garment.parts', 'garment.outfits', { label: 'Wear with', items: PART_CHOICES.map((c) => `wear.${c.type}`) }, '-', 'garment.seams', 'garment.grade', 'garment.cut'] },
   { id: 'clients', label: 'Clients', mnemonic: 'C', items: ['clients.book', 'clients.due', 'clients.save', '-', 'clients.quote', '-', 'clients.workshop', 'clients.newJob', 'clients.stock', '-', 'clients.backup', 'clients.restore'] },
-  { id: 'collections', label: 'Collections', mnemonic: 'O', items: ['collections.open', 'collections.addDesign', '-', 'collections.save', 'collections.openFile'] },
+  { id: 'collections', label: 'Collections', mnemonic: 'O', items: ['collections.open', 'collections.addDesign', '-', 'collections.lookbook', '-', 'collections.save', 'collections.openFile'] },
   { id: 'library', label: 'Library', mnemonic: 'L', items: LIB_NAMES.map(([t]) => `lib.${t}`) },
   { id: 'tools', label: 'Tools', mnemonic: 'T', items: TOOL_ORDER.flatMap((id, i) => (i === 4 || i === 7 ? ['-', `tool.${id}`] : [`tool.${id}`])) },
   {
