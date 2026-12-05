@@ -10,6 +10,11 @@ import { garmentDef } from '../core/garments';
 import { printablePieces } from '../core/kaftan';
 import { diagnose } from '../core/pattern';
 import { Alteration, History, historyStart, historyPush, historyGo, canUndo, canRedo, newId, visibleShapes, hasShape } from '../core/layers';
+import { withDrawn, DrawnPattern, emptyDrawn, isDrawnId, removeDrawnPiece, rectanglePiece } from '../core/drawn';
+import { DrawMode } from './DrawTools';
+import { Sketchbook } from './sketch/Sketchbook';
+import type { SketchBook } from '../core/sketch';
+import { bodyGuide } from './app/bodyGuide';
 import { ShapeEdits, ShapeOptions, mirrorEdgeId, applyShapes, resolvePiece, trueSleeveToArmholes, moveNode, deleteNode, nodeName, selfIntersects, ResolvedNode, shapePiece, combineShapes } from '../core/shape';
 import { v, polylineLength } from '../core/geometry';
 import { addDart, updateDart, removeDart, findDart, defaultDart, dartTowards, bustApexes, newDartId } from '../core/darts';
@@ -33,12 +38,13 @@ import { Assignment, Exercise, grade as gradeAssignment } from '../learn/assignm
 import { exerciseProject } from '../learn/start';
 import { worksheet } from '../export/worksheet';
 import { buildPdf } from '../export/pdf';
-import { openImageFile, openText, saveBytes, isDesktop } from '../platform';
+import { openImageFile, openText, saveBytes, isDesktop, autosaveRead, onCloseRequested, closeWindowNow } from '../platform';
 import { LibraryBrowser, LibTab } from './LibraryBrowser';
 import { PALETTES, Palette, Material, UserLibrary, findPalette, allPalettes, libraryColourway, allPrints, allMotifs } from '../library';
 import { recolourAsset, loadUserLibrary, storeUserLibrary, loadBlocks, storeBlocks } from '../library/browser';
 import { BlockLibrary, projectFromBlock } from '../core/blocks';
 import { useDrape } from './app/useDrape';
+import { useClientBook } from './app/useClientBook';
 import { MirrorPanel, CLOTH_VIEWS } from './app/MirrorPanel';
 import type { ClothView } from './FittingRoom';
 import { POSES, poseById } from '../sim/pose';
@@ -51,6 +57,9 @@ import { renderInspector, InspectorCtx } from './inspector';
 import { useBakedPieces } from './app/useBakedPieces';
 import { textureActions } from './app/textureActions';
 import { MirrorTextures } from './app/MirrorTextures';
+import { useAutosave } from './app/useAutosave';
+import { Recovery, unpackRecovery } from './app/autosave';
+import { SaveChangesDialog, RecoveryDialog } from './app/UnsavedDialogs';
 import { PROJECT_FILTER, storedNum, cloneProject, startValue, PIECE_NAMES, isLeftTwin, BEGINNER_HIDDEN, trimSpotsOf, embroideryPlacesOf } from './app/helpers';
 
 export function App() {
@@ -65,7 +74,7 @@ export function App() {
   const worn = useMemo(() => wornGarments(fullProject), [fullProject]);
   const [path, setPath] = useState<string | null>(null);
   const [dirty, setDirty] = useState(false);
-  const [tab, setTab] = useState<'studio' | 'print'>('studio');
+  const [tab, setTab] = useState<'studio' | 'print' | 'sketch'>('studio');
   const [workspace, setWorkspace] = useState<'measure' | 'design' | 'fit'>('design');
   // one panel dock on the right, like a photo editor: Properties (or the docked mirror) above, Layers | History below
   const [dockShown, setDockShown] = useState(true);
@@ -132,6 +141,9 @@ export function App() {
   const [texPieceState, setTexPiece] = useState('front');
   const [seamLengths, setSeamLengths] = useState(false);
   const [shapeOpts, setShapeOpts] = useState<ShapeOptions>({ mirror: true, link: true });
+  // own pieces: how Draw Piece draws, and the client's body chalked on the mat to draw over
+  const [drawMode, setDrawMode] = useState<DrawMode>('pen');
+  const [showGuide, setShowGuide] = useState(true);
   const [edgeAnchor, setEdgeAnchor] = useState<'start' | 'end'>('start');
   const [paused, setPaused] = useState(false);
   const [simInfo, setSimInfo] = useState<{ s: SimStats; ms: number } | null>(null);
@@ -163,6 +175,8 @@ export function App() {
     setHistory(historyStart(p, label));
     setSelection({ kind: 'client' });
   };
+  // the client book and the fabric and price calculator (Clients menu)
+  const cbook = useClientBook({ project: fullProject, update, setNotice });
   // ensemble: wear another garment with this one, or take one off (both undoable)
   const wearWith = (type: GarmentType) => {
     const cur = history.entries[history.index].state;
@@ -220,10 +234,11 @@ export function App() {
       }
       return v;
     });
-  const useOutfit = (o: Outfit, mode: 'apply' | 'new') => {
+  const chooseOutfit = (o: Outfit, mode: 'apply' | 'new') => {
     setPartsTab(null);
     learned('parts:outfit');
     if (mode === 'new') {
+      if (dirtyRef.current) return guardUnsaved('starting a new project', () => chooseOutfit(o, mode));
       const cur = history.entries[history.index].state;
       const p = newProjectFromOutfit(o, BUNDLED_ASSETS, cur.client.name);
       p.client = structuredClone(cur.client);
@@ -246,9 +261,35 @@ export function App() {
   const garment = projectGarment(project);
   const design = useMemo(() => designParams(project), [project.garment, project.alterations, garment]);
   // free-form point edits of every visible layer, applied on top of the drafted block
+  /** Draw Piece, Scissors and Sew: the tailor's own pieces belong to the main (outer) garment */
+  const onDrawn = (fn: (d: DrawnPattern) => DrawnPattern, label: string, key?: string, select?: Selection) => {
+    if (activeRef.current !== 0) {
+      setNotice({ kind: 'warn', text: 'Pieces you draw belong to the outer garment. Switch to its tab to draw, cut and sew them.' });
+      return;
+    }
+    learned('drawn:edit');
+    update((p) => ({ ...p, drawn: fn(p.drawn ?? emptyDrawn()) }), label, key);
+    if (select) setSelection(select);
+  };
+  /** a length of fabric (115 cm wide, 2 m long) beside the body guide, to cut pieces from with the Scissors */
+  const layFabric = () => {
+    const g = bodyGuide(project.client.measurements);
+    const x0 = g.origin.x + g.halfWidth + 250;
+    const others = (projectRef.current.drawn?.pieces ?? []).filter((x) => x.name.startsWith('Fabric')).length;
+    const pc = rectanglePiece(others ? `Fabric ${others + 1}` : 'Fabric', v(x0 + others * 1300, 0), v(x0 + others * 1300 + 1150, 2000));
+    onDrawn((d) => ({ ...d, pieces: [...d.pieces, { ...pc, dx: -(x0 + others * 1300 + 575), dy: 0 }] }), 'Laid out a length of fabric', undefined, { kind: 'piece', id: pc.id });
+    setTool('scissors');
+    setNotice({ kind: 'info', text: 'A 115 cm by 2 m length of fabric is on the mat. Cut your pieces from it with the Scissors (X), then delete what is left over.' });
+  };
   const shapesAll = useMemo(() => visibleShapes(project.alterations), [project.alterations]);
-  const basePattern = useMemo(() => garment.draft(project.client.measurements, design), [project.client.measurements, design, garment]);
+  const basePattern = useMemo(() => withDrawn(garment.draft(project.client.measurements, design), project.drawn), [project.client.measurements, design, garment, project.drawn]);
   const pattern = useMemo(() => applyShapes(basePattern, shapesAll), [basePattern, shapesAll]);
+  // the body chalked on the mat: while drawing your own pieces, and on a mat with only drawn pieces (or none)
+  const ownPiecesOnly = pattern.pieces.every((x) => x.drawn);
+  const guide = useMemo(
+    () => (showGuide && (tool === 'draw' || tool === 'scissors' || tool === 'sew' || ownPiecesOnly) ? bodyGuide(project.client.measurements) : null),
+    [showGuide, tool, ownPiecesOnly, project.client.measurements],
+  );
   // the parts library previews a design on this client, with this garment's alterations when it is already built from parts
   const draftWith = useCallback(
     (params: GarmentParams) => draftProject({ ...project, template: { ...project.template, garment: 'parts' }, garment: params, alterations: garment.id === 'parts' ? project.alterations : [] }),
@@ -287,20 +328,82 @@ export function App() {
   selectionRef.current = selection;
 
   // ---------- file actions ----------
-  const saveProject = async (as: boolean) => {
+  /** true once the work is on disk (false if the person cancelled the Save dialog or it failed) */
+  const sketchFlush = useRef<(() => SketchBook | undefined) | null>(null);
+  const saveProject = async (as: boolean): Promise<boolean> => {
     try {
-      const text = serializeProject(fullProject, BUNDLED_ASSETS);
+      // strokes from the last half second are still only on the sketch canvases
+      const sketches = sketchFlush.current?.();
+      const text = serializeProject(sketches ? { ...fullProject, sketches } : fullProject, BUNDLED_ASSETS);
       const safeName = project.name.replace(/[^\w\- ,]+/g, '').trim() || garment.name.toLowerCase().replace(/\s+/g, '-');
       const written = await saveBytes(`${safeName}.scarcies`, text, PROJECT_FILTER, 'application/json', as ? null : path);
       if (written) {
         if (isDesktop()) setPath(written);
         setDirty(false);
         setNotice({ kind: 'info', text: `Saved ${written}` });
+        return true;
       }
+      return false;
     } catch (e) {
       setNotice({ kind: 'error', text: `Save failed: ${(e as Error).message}. The previous saved version on disk is unchanged.` });
+      return false;
     }
   };
+
+  // ---------- unsaved work: autosave, restore after a power cut, Save changes? ----------
+  const { saver: autosaver, savedAt: autosavedAt } = useAutosave({
+    dirty,
+    version: fullProject,
+    name: fullProject.name,
+    path,
+    serialize: () => serializeProject(fullRef.current, BUNDLED_ASSETS),
+    onError: (e) => setNotice({ kind: 'warn', text: `Autosave could not keep a recovery copy (${e.message}). Save with Ctrl+S to be safe.` }),
+  });
+  const dirtyRef = useRef(dirty);
+  dirtyRef.current = dirty;
+  /** work left from a session that ended before a save, offered back once at launch */
+  const [recovery, setRecovery] = useState<Recovery | null>(null);
+  useEffect(() => {
+    let alive = true;
+    autosaveRead().then(
+      (raw) => alive && setRecovery(unpackRecovery(raw)),
+      () => {},
+    );
+    return () => void (alive = false);
+  }, []);
+  const restoreRecovery = (r: Recovery) => {
+    setRecovery(null);
+    try {
+      loadText(r.text, r.name, r.path);
+      setDirty(true);
+      setNotice({ kind: 'info', text: `Restored your unsaved work on ${r.name}. Press Ctrl+S to save it${r.path ? ` to ${r.path.split(/[\\/]/).pop()}` : ''}.` });
+    } catch (e) {
+      setNotice({ kind: 'error', text: `The unsaved work could not be restored: ${(e as Error).message}` });
+    }
+  };
+  const discardRecovery = () => {
+    setRecovery(null);
+    void autosaver.clean();
+  };
+  /** Save changes? before something replaces or closes unsaved work */
+  const [askSave, setAskSave] = useState<{ doing: string; then(): void } | null>(null);
+  const guardUnsaved = (doing: string, then: () => void) => (dirtyRef.current ? setAskSave({ doing, then }) : then());
+  const closeApp = async () => {
+    await autosaver.clean();
+    await closeWindowNow();
+  };
+  useEffect(
+    () =>
+      onCloseRequested(() => {
+        if (!dirtyRef.current) return false;
+        // desktop: keep the window open and ask; browser: the page's own leave prompt
+        if (isDesktop()) setAskSave({ doing: 'closing Scarcies Studio', then: () => void closeApp() });
+        return true;
+      }),
+    // closeApp only uses the autosaver, which never changes
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [],
+  );
 
   const loadText = (text: string, name: string, p: string | null) => {
     const { project: loaded, warnings } = parseProject(text);
@@ -311,6 +414,7 @@ export function App() {
     setNotice(warnings.length ? { kind: 'warn', text: `Opened ${name} with warnings: ${warnings.join(' ')}` } : { kind: 'info', text: `Opened ${name}` });
   };
 
+  const openGuarded = () => guardUnsaved('opening another project', () => void openProject());
   const openProject = async () => {
     const file = await openText(PROJECT_FILTER);
     if (!file) return;
@@ -744,7 +848,11 @@ export function App() {
   const deleteSelected = () => {
     const s = selectionRef.current;
     if (s.kind === 'texture') tex.remove(s.id);
-    else if (s.kind === 'alteration') {
+    else if (s.kind === 'piece' && isDrawnId(s.id)) {
+      const pc = projectRef.current.drawn?.pieces.find((x) => x.id === s.id);
+      if (pc) update((p) => ({ ...p, drawn: removeDrawnPiece(p.drawn ?? emptyDrawn(), s.id) }), `Deleted ${pc.name}`);
+      setSelection({ kind: 'block' });
+    } else if (s.kind === 'alteration') {
       update((p) => ((p.alterations = p.alterations.filter((x) => x.id !== s.id)), p), 'Deleted alteration');
       setSelection({ kind: 'block' });
     } else if (s.kind === 'motif') {
@@ -775,7 +883,7 @@ export function App() {
         saveProject(e.shiftKey);
         return;
       }
-      if (typing || tab !== 'studio' || libTab || partsTab || paletteOpen || newOpen || sheetOpen) return;
+      if (typing || tab !== 'studio' || libTab || partsTab || paletteOpen || newOpen || sheetOpen || cbook.open) return;
       if (mod && e.key.toLowerCase() === 'z') {
         e.preventDefault();
         e.shiftKey ? redo() : undo();
@@ -894,6 +1002,7 @@ export function App() {
     setShapeOpts,
     setEdgeAnchor,
     changeBlocks,
+    clientBook: { linkedName: cbook.linked?.name, open: cbook.openBook, save: cbook.saveToBook, quote: cbook.openQuote },
     newProject,
     importFabric,
     findAsset,
@@ -914,9 +1023,10 @@ export function App() {
   const inspector = () => renderInspector(inspectorCtx, selection);
 
   // ---------- menu bar, workflow stages and command palette ----------
-  const stage: StageId = tab === 'print' ? 'print' : workspace;
+  const stage: StageId = tab === 'print' ? 'print' : tab === 'sketch' ? 'sketch' : workspace;
   const goStage = (s: StageId) => {
     if (s === 'print') return setTab('print');
+    if (s === 'sketch') return setTab('sketch');
     setTab('studio');
     setWorkspace(s);
     if (s === 'measure') setSelection({ kind: 'client' });
@@ -927,7 +1037,16 @@ export function App() {
   };
   const seamProblems = diagnostics.problems.length;
   const cutCount = printablePieces(pattern).length;
+  const sketchPages = fullProject.sketches?.pages.length ?? 0;
   const stages: Stage[] = [
+    {
+      id: 'sketch',
+      label: 'Sketch',
+      keys: 'Ctrl+0',
+      tone: sketchPages ? 'ok' : 'idle',
+      status: sketchPages ? `${sketchPages} page${sketchPages > 1 ? 's' : ''}` : 'Blank sketchbook',
+      hint: 'Sketch the design first: fashion figures, flats, pencil, marker, fabric prints, layers.',
+    },
     {
       id: 'measure',
       label: 'Measure',
@@ -1052,7 +1171,7 @@ export function App() {
   const studioClass = [
     'studio',
     `stage-${workspace}`,
-    tab === 'print' ? 'hidden' : '',
+    tab !== 'studio' ? 'hidden' : '',
     dockOpen ? '' : 'no-dock',
     dockCollapsed ? 'dock-collapsed' : '',
     dockCollapsed && flyout ? 'fly' : '',
@@ -1100,6 +1219,7 @@ export function App() {
   const startLesson = (id: string) => (setLessonId(id), openLearn('lessons'));
   /** a fresh project for a lesson that needs a particular garment, on the same client */
   const practice = (g: GarmentType) => {
+    if (dirtyRef.current) return guardUnsaved('starting the practice garment', () => practice(g));
     const t = BUNDLED_TEMPLATES.find((x) => x.garmentType === g);
     if (!t) return;
     const p = newProjectFromTemplate(t, BUNDLED_ASSETS, fullProject.client.name);
@@ -1123,7 +1243,7 @@ export function App() {
     else if (kind === 'focus') focusMeasurement(arg);
   };
   const learnNow = useMemo(
-    () => (learnOpen ? learnState(project, { stage, tool, selection: selection.kind, seams: diagnostics.seams.length, seamProblems: diagnostics.problems.length, events: learnEvents }) : null),
+    () => (learnOpen ? learnState(project, { stage: stage === 'sketch' ? 'design' : stage, tool, selection: selection.kind, seams: diagnostics.seams.length, seamProblems: diagnostics.problems.length, events: learnEvents }) : null),
     [learnOpen, project, stage, tool, selection.kind, diagnostics, learnEvents],
   );
   // ---------- practice, assignments and the student worksheet ----------
@@ -1143,10 +1263,11 @@ export function App() {
   const assignmentState = useMemo(() => {
     if (!assignment || !learnOpen) return null;
     const d = active === 0 ? diagnostics : diagnose(mainPattern);
-    return learnState(mainView, { stage, tool, selection: selection.kind, seams: d.seams.length, seamProblems: d.problems.length, events: learnEvents });
+    return learnState(mainView, { stage: stage === 'sketch' ? 'design' : stage, tool, selection: selection.kind, seams: d.seams.length, seamProblems: d.problems.length, events: learnEvents });
   }, [assignment, learnOpen, active, diagnostics, mainPattern, mainView, stage, tool, selection.kind, learnEvents]);
   const studentNow = assignment?.student ?? progress.student ?? { name: '', group: '' };
   const startExercise = (ex: Exercise) => {
+    if (dirtyRef.current) return guardUnsaved('starting the exercise', () => startExercise(ex));
     replaceProject(exerciseProject(ex, BUNDLED_ASSETS, progress.student), `Exercise: ${ex.title}`);
     setPath(null);
     setDirty(false);
@@ -1223,7 +1344,7 @@ export function App() {
   const commandList: Command[] = [
     // File
     { id: 'file.new', group: 'File', label: 'New…', keys: 'Ctrl+N', global: true, hint: 'Start from a template, an outfit or one of your blocks', run: () => setNewOpen(true) },
-    { id: 'file.open', group: 'File', label: 'Open…', keys: 'Ctrl+O', global: true, run: openProject },
+    { id: 'file.open', group: 'File', label: 'Open…', keys: 'Ctrl+O', global: true, run: openGuarded },
     { id: 'file.save', group: 'File', label: 'Save', keys: 'Ctrl+S', bind: false, run: () => saveProject(false) },
     { id: 'file.saveAs', group: 'File', label: 'Save as…', keys: 'Ctrl+Shift+S', bind: false, run: () => saveProject(true) },
     { id: 'file.saveBlock', group: 'File', label: 'Save as workshop block…', keywords: 'template house reuse', run: () => (goStage('design'), setSelection({ kind: 'block' }), setBlockForm({ name: `${garment.name}, ${project.client.name}`, note: '', keepClient: true })) },
@@ -1243,12 +1364,14 @@ export function App() {
     { id: 'garment.outfits', group: 'Garment', label: 'Outfits from parts…', keywords: 'senator kaba boubou', run: () => setPartsTab('outfits') },
     ...PART_CHOICES.map((c) => ({ id: `wear.${c.type}`, group: 'Garment', label: `Wear with ${c.name.toLowerCase()}`, keywords: 'ensemble add layer', run: () => wearWith(c.type) })),
     { id: 'garment.seams', group: 'Garment', label: seamProblems ? `Seam check (${seamProblems} problem${seamProblems > 1 ? 's' : ''})` : 'Seam check', keywords: 'match length', run: () => setSeamsOpen(true) },
+    // Clients
+    ...cbook.commands,
     // Library
     ...LIB_NAMES.map(([t, label, keys]) => ({ id: `lib.${t}`, group: 'Library', label, keys, run: () => setLibTab(t) })),
     // Tools
     ...TOOL_ORDER.map((id) => {
       const t = TOOLS.find((x) => x.id === id)!;
-      return { id: `tool.${t.id}`, group: 'Tools', label: t.name, keys: t.key, bind: false, checked: tool === t.id, keywords: `${t.like} ${t.workroom}`, hint: t.workroom, run: () => (tab === 'print' && goStage('design'), setTool(t.id)) };
+      return { id: `tool.${t.id}`, group: 'Tools', label: t.name, keys: t.key, bind: false, checked: tool === t.id, keywords: `${t.like} ${t.workroom}`, hint: t.workroom, run: () => (tab !== 'studio' && goStage('design'), setTool(t.id)) };
     }),
     // View
     ...stages.map((s) => ({ id: `stage.${s.id}`, group: 'View', label: s.id === 'print' ? 'Cut & print' : `${s.label} workspace`, keys: s.keys, checked: stage === s.id, hint: s.hint, keywords: 'stage workflow', run: () => goStage(s.id) })),
@@ -1352,7 +1475,7 @@ export function App() {
     />
   );
   const commandMap = new Map(commandList.map((c) => [c.id, c]));
-  const overlayOpen = paletteOpen || newOpen || sheetOpen || !!libTab || !!partsTab;
+  const overlayOpen = paletteOpen || newOpen || sheetOpen || !!libTab || !!partsTab || cbook.open;
   useHotkeys(commandList, overlayOpen, pushRecent);
   const initials = project.client.name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('') || '?';
 
@@ -1378,7 +1501,7 @@ export function App() {
         wornCount={worn.length}
         onPalette={() => setPaletteOpen(true)}
         onNew={() => setNewOpen(true)}
-        onOpen={openProject}
+        onOpen={openGuarded}
         onSave={() => saveProject(false)}
         onUndo={undo}
         onRedo={redo}
@@ -1437,6 +1560,11 @@ export function App() {
             onShowGhost={setShowGhost}
             shapeOpts={shapeOpts}
             onShapeOpts={setShapeOpts}
+            drawMode={drawMode}
+            onDrawMode={setDrawMode}
+            showGuide={showGuide}
+            onShowGuide={setShowGuide}
+            onLayFabric={layFabric}
           />
           <nav className="part-tabs" aria-label="Garments in this ensemble">
             {worn.length > 1 &&
@@ -1462,7 +1590,7 @@ export function App() {
             </select>
           </nav>
           </div>
-{pattern.pieces.length === 0 && <EmptyMat blankCanvas={garment.id === 'parts'} clientName={project.client.name} snapParts={snapParts} onOpenParts={setPartsTab} />}
+{pattern.pieces.length === 0 && tool !== 'draw' && tool !== 'scissors' && tool !== 'sew' && <EmptyMat blankCanvas={garment.id === 'parts'} clientName={project.client.name} snapParts={snapParts} onOpenParts={setPartsTab} onDraw={() => (setTool('draw'), setDrawMode('pen'), setShowGuide(true))} onLayFabric={layFabric} />}
           <CuttingMat
             seamLengths={seamLengths}
             pattern={pattern}
@@ -1491,6 +1619,11 @@ export function App() {
             onShape={onShape}
             onShapeEnd={onShapeEnd}
             onDart={(base, id, label, patch, dragId) => editDart(base, id, label, (s) => updateDart(s, base, id, patch), dragId)}
+            drawn={project.drawn}
+            drawMode={drawMode}
+            guide={guide}
+            onDrawn={onDrawn}
+            onNotice={(text, kind) => setNotice({ kind: kind ?? 'info', text })}
           />
         </section>
         <aside className="dockcol" aria-label="Panels">
@@ -1583,7 +1716,7 @@ export function App() {
           onReveal={(k) => revealPane(k, true)}
           onLearn={() => (learnOpen ? setLearnOpen(false) : openLearn())}
         />
-<StatusBar toolInfo={toolInfo} beginner={beginner} diagnostics={diagnostics} seamsOpen={seamsOpen} setSeamsOpen={setSeamsOpen} f={f} draping={mesh.vertexCount > 0} simInfo={simInfo} />
+<StatusBar toolInfo={toolInfo} beginner={beginner} diagnostics={diagnostics} seamsOpen={seamsOpen} setSeamsOpen={setSeamsOpen} f={f} draping={mesh.vertexCount > 0} simInfo={simInfo} saveState={dirty ? (autosavedAt ? `Unsaved · autosaved ${autosavedAt.toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}` : 'Unsaved changes') : null} />
       </main>
       {libTab && (
         <LibraryBrowser
@@ -1613,7 +1746,7 @@ export function App() {
           draft={draftWith}
           canWearWith={active === 0}
           onSnap={snapPart}
-          onOutfit={useOutfit}
+          onOutfit={chooseOutfit}
           onClose={() => setPartsTab(null)}
         />
       )}
@@ -1630,7 +1763,30 @@ export function App() {
         </PopoutWindow>
       )}
       {paletteOpen && <CommandPalette commands={commandList} onClose={() => setPaletteOpen(false)} onRan={pushRecent} />}
-      {newOpen && <NewDialog blocks={blocks} onNew={newProject} onClose={() => setNewOpen(false)} />}
+      {newOpen && <NewDialog blocks={blocks} onNew={(v) => guardUnsaved('starting a new project', () => newProject(v))} onClose={() => setNewOpen(false)} />}
+      {askSave && (
+        <SaveChangesDialog
+          name={fullProject.name}
+          doing={askSave.doing}
+          onSave={async () => {
+            if (await saveProject(false)) {
+              const next = askSave.then;
+              setAskSave(null);
+              dirtyRef.current = false;
+              next();
+            }
+          }}
+          onDiscard={() => {
+            const next = askSave.then;
+            setAskSave(null);
+            dirtyRef.current = false;
+            next();
+          }}
+          onCancel={() => setAskSave(null)}
+        />
+      )}
+      {recovery && <RecoveryDialog recovery={recovery} onRestore={() => restoreRecovery(recovery)} onDiscard={discardRecovery} />}
+      {cbook.dialogs}
       {sheetOpen && (
         <ShortcutSheet
           menus={MENUS}
@@ -1641,7 +1797,19 @@ export function App() {
           onClose={() => setSheetOpen(false)}
         />
       )}
-      {tab === 'print' && <PrintDesk project={project} pattern={pattern} fitting={fitting} baked={baked} onNotice={(t, k) => setNotice({ kind: k ?? 'info', text: t })} onExported={(what) => learned(what === 'pattern' ? 'print:pattern' : 'print:techsheet')} />}
+      {tab === 'sketch' && (
+        <Sketchbook
+          book={fullProject.sketches}
+          measurements={fullProject.client.measurements}
+          fabrics={fabricAssets}
+          projectName={fullProject.name}
+          onChange={(b, label, key) => updateTop((p) => void (p.sketches = b), label, key)}
+          onNotice={(text, kind) => setNotice({ kind: kind ?? 'info', text })}
+          onDrew={() => learned('sketch:draw')}
+          flushRef={sketchFlush}
+        />
+      )}
+      {tab === 'print' && <PrintDesk project={project} pattern={pattern} fitting={fitting} baked={baked} onNotice={(t, k) => setNotice({ kind: k ?? 'info', text: t })} onExported={(what) => learned(what === 'pattern' ? 'print:pattern' : 'print:techsheet')} onQuote={cbook.openQuote} />}
       {learnOpen && learnNow && (
         <LearnPanel
           tab={learnTab}

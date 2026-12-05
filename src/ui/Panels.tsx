@@ -8,6 +8,7 @@ import { ShapeOptions } from '../core/shape';
 import { Selection } from './Canvas';
 import { TEXTURE_KINDS } from '../core/textureLayers';
 import { PIECE_NAMES } from './app/helpers';
+import type { DrawMode } from './DrawTools';
 
 // ---------- tool rail ----------
 
@@ -21,15 +22,19 @@ const ICONS: Record<ToolId, string> = {
   pen: 'M4 20l3.5-11L15 4.5 19.5 9 15 16.5zM4 20l6.5-6.5M11.5 11.5a1.5 1.5 0 102 2',
   dart: 'M4 5h16M8 5l4 14 4-14M12 19v1.5',
   warp: 'M12 4v16M3 12h6M15 12h6M6 9l-3 3 3 3M18 9l3 3-3 3',
+  draw: 'M4 18c3-6 6-9 9-9s4 3 7 1M4 18l2.5-.5M14.5 4.5l5 5L9 20H4v-5z',
+  scissors: 'M6.5 8.5a2.5 2.5 0 100-.1M6.5 18.5a2.5 2.5 0 100-.1M8.5 9.8L20 17M8.5 17.2L20 7',
+  sew: 'M3 20L20 3M14 4l6 6M6 13l1.5 1.5M9 10l1.5 1.5M12 7l1.5 1.5',
   colourway: 'M12 3a9 9 0 100 18c1.2 0 1.8-.8 1.8-1.7 0-1.3-1-1.6-1-2.6 0-.9.7-1.5 1.7-1.5H17a4 4 0 004-4c0-4.5-4-8.2-9-8.2zM7.5 11.5a1 1 0 100-.1M10 7.5a1 1 0 100-.1M14.5 7.5a1 1 0 100-.1',
 };
 
-const SHORT: Record<ToolId, string> = { reshape: 'Reshape', point: 'Point', hand: 'Pan', tape: 'Tape', fill: 'Fill', stamp: 'Stamp', pen: 'Pen', dart: 'Dart', warp: 'Warp', colourway: 'Colour' };
+const SHORT: Record<ToolId, string> = { reshape: 'Reshape', point: 'Point', hand: 'Pan', tape: 'Tape', fill: 'Fill', stamp: 'Stamp', pen: 'Pen', dart: 'Dart', warp: 'Warp', colourway: 'Colour', draw: 'Draw', scissors: 'Cut', sew: 'Sew' };
 
 /** The rail groups tools the way a tailor works: handle the paper, draft lines, then dress the cloth. */
 const TOOL_GROUPS: { name: string; tools: ToolId[] }[] = [
   { name: 'Select and measure', tools: ['reshape', 'point', 'hand', 'tape'] },
   { name: 'Draft', tools: ['pen', 'dart', 'warp'] },
+  { name: 'Your own pieces', tools: ['draw', 'scissors', 'sew'] },
   { name: 'Cloth', tools: ['fill', 'colourway', 'stamp'] },
 ];
 
@@ -392,7 +397,20 @@ interface OptionsProps {
   onShowGhost(on: boolean): void;
   shapeOpts: ShapeOptions;
   onShapeOpts(o: ShapeOptions): void;
+  drawMode?: DrawMode;
+  onDrawMode?(m: DrawMode): void;
+  showGuide?: boolean;
+  onShowGuide?(on: boolean): void;
+  /** lay a length of fabric on the mat to cut pieces from */
+  onLayFabric?(): void;
 }
+
+const DRAW_MODES: { id: DrawMode; label: string; hint: string }[] = [
+  { id: 'pen', label: 'Pen', hint: 'Click point by point; drag as you click to pull a curve; click the first point (or press Enter) to close' },
+  { id: 'free', label: 'Freehand', hint: 'Draw the outline in one stroke, like chalk; it is smoothed and closed for you' },
+  { id: 'rect', label: 'Rectangle', hint: 'Drag a rectangle: a panel, a band, a length of fabric (Shift: square)' },
+  { id: 'ellipse', label: 'Ellipse', hint: 'Drag an ellipse: a circle skirt, a round yoke (Shift: circle)' },
+];
 
 export function ToolOptions(p: OptionsProps) {
   const t = TOOLS.find((x) => x.id === p.tool)!;
@@ -478,6 +496,29 @@ export function ToolOptions(p: OptionsProps) {
           </label>
           <span className="hint-inline">Click a line to add a dart; drag its point to lengthen or tilt it.</span>
         </span>
+      )}
+      {p.tool === 'draw' && p.onDrawMode && (
+        <span className="swatches">
+          <span className="seg" role="radiogroup" aria-label="How to draw">
+            {DRAW_MODES.map((m) => (
+              <button key={m.id} role="radio" aria-checked={p.drawMode === m.id} className={p.drawMode === m.id ? 'on' : ''} onClick={() => p.onDrawMode!(m.id)} title={m.hint} data-testid={`draw-${m.id}`}>
+                {m.label}
+              </button>
+            ))}
+          </span>
+          {p.onLayFabric && (
+            <button onClick={p.onLayFabric} title="Lay a 115 cm wide, 2 m long length of fabric on the mat; cut your pieces from it with the Scissors" data-testid="lay-fabric">
+              Lay out fabric
+            </button>
+          )}
+        </span>
+      )}
+      {p.tool === 'scissors' && <span className="hint-inline">Drag across a piece you drew, in one side and out the other, to cut it in two. Curved cuts follow your hand.</span>}
+      {p.tool === 'sew' && <span className="hint-inline">Click a line, then the line it sews to. Matching numbers show what is sewn to what.</span>}
+      {(p.tool === 'draw' || p.tool === 'scissors' || p.tool === 'sew') && p.onShowGuide && (
+        <label className="check" title="The client's body at full size, front view, to draw your pieces over">
+          <input type="checkbox" checked={!!p.showGuide} onChange={(e) => p.onShowGuide!(e.target.checked)} data-testid="opt-guide" /> Body guide
+        </label>
       )}
       <span className="spacer" />
       <label className="check" title="Show the block without alterations as a blue dotted line">

@@ -58,6 +58,8 @@ export interface InspectorCtx {
   setShapeOpts: (o: ShapeOptions) => void;
   setEdgeAnchor: Dispatch<SetStateAction<'start' | 'end'>>;
   changeBlocks: (lib: BlockLibrary) => void;
+  /** the client book: the card this project's client is linked to, and its actions */
+  clientBook: { linkedName?: string; open(): void; save(): void; quote(): void };
   newProject: (templateId: string) => void;
   importFabric: () => void;
   findAsset: (id: string) => Asset | undefined;

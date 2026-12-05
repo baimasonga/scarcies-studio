@@ -3,6 +3,7 @@
 // In a plain browser (development), files are downloaded / picked instead.
 
 import { invoke } from '@tauri-apps/api/core';
+import { getCurrentWindow } from '@tauri-apps/api/window';
 import { save, open } from '@tauri-apps/plugin-dialog';
 
 export const isDesktop = () => typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
@@ -94,4 +95,59 @@ export async function openImageFile(): Promise<{ name: string; dataUrl: string }
     };
     input.click();
   });
+}
+
+// ---------- autosave and closing the window ----------
+// Desktop: one recovery file in the app's data folder, written atomically by Rust.
+// Browser (development): localStorage, which may refuse a very large project.
+
+const AUTOSAVE_KEY = 'scarcies.autosave';
+
+export async function autosaveWrite(text: string): Promise<void> {
+  if (isDesktop()) return invoke('autosave_write', { text });
+  localStorage.setItem(AUTOSAVE_KEY, text);
+}
+
+export async function autosaveRead(): Promise<string | null> {
+  if (isDesktop()) return invoke<string | null>('autosave_read');
+  return localStorage.getItem(AUTOSAVE_KEY);
+}
+
+export async function autosaveClear(): Promise<void> {
+  if (isDesktop()) return invoke('autosave_clear');
+  localStorage.removeItem(AUTOSAVE_KEY);
+}
+
+/**
+ * Ask before the app closes. `shouldBlock` returns true to keep the window open
+ * (and show the app's own Save changes? prompt). Returns a function that stops listening.
+ * Desktop: the window's close button. Browser: the page's leave-site prompt.
+ */
+export function onCloseRequested(shouldBlock: () => boolean): () => void {
+  if (isDesktop()) {
+    let stop: (() => void) | null = null;
+    let gone = false;
+    void getCurrentWindow()
+      .onCloseRequested((e) => {
+        if (shouldBlock()) e.preventDefault();
+      })
+      .then((un) => (gone ? un() : (stop = un)));
+    return () => {
+      gone = true;
+      stop?.();
+    };
+  }
+  const before = (e: BeforeUnloadEvent) => {
+    if (!shouldBlock()) return;
+    e.preventDefault();
+    e.returnValue = '';
+  };
+  window.addEventListener('beforeunload', before);
+  return () => window.removeEventListener('beforeunload', before);
+}
+
+/** Close the app window now, without asking again (desktop only). */
+export async function closeWindowNow(): Promise<void> {
+  if (!isDesktop()) return;
+  await getCurrentWindow().destroy();
 }

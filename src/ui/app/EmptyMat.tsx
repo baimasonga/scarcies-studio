@@ -5,12 +5,28 @@ export interface EmptyMatProps {
   clientName: string;
   snapParts(ids: string[], label: string): void;
   onOpenParts(tab: 'build' | 'outfits'): void;
+  /** start drawing your own pieces, with no library parts */
+  onDraw(): void;
+  onLayFabric(): void;
 }
 
-export function EmptyMat({ blankCanvas, clientName, snapParts, onOpenParts }: EmptyMatProps) {
+export function EmptyMat({ blankCanvas, clientName, snapParts, onOpenParts, onDraw, onLayFabric }: EmptyMatProps) {
   return (
     <div className="empty-mat" data-testid="empty-mat">
       <h2>{blankCanvas ? 'Blank canvas' : 'Nothing to cut yet'}</h2>
+      <div className="empty-own">
+        <h3>Make it all yourself</h3>
+        <p>Draw your own pieces over {clientName}'s body, or lay out a length of fabric and cut them from it. Sew any line to any other and see it on the mannequin. No library needed.</p>
+        <div className="row">
+          <button className="primary" onClick={onDraw} data-testid="start-draw">
+            Draw my own pieces
+          </button>
+          <button onClick={onLayFabric} data-testid="start-fabric">
+            Lay out fabric to cut
+          </button>
+        </div>
+      </div>
+      <h3>Or start from a part</h3>
       <p>Start your design with one part. Each is drafted from {clientName}'s measurements; add a neckline, sleeves, a collar or a skirt next, then shape any line freehand.</p>
       <div className="empty-starts">
         <button onClick={() => snapParts(['body-drop', 'len-hip', 'sl-short', 'hem-closed'], 'Start: loose top')} data-testid="start-top">

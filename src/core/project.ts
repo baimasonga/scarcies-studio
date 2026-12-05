@@ -20,6 +20,8 @@ import { Pattern, sewingLoop } from './pattern';
 import { Alteration, Fitting, PieceFabric, effectiveGarment, visibleShapes } from './layers';
 import { applyShapes } from './shape';
 import { BlendMode, TextureLayer, usedLayerAssets } from './textureLayers';
+import { DrawnPattern, withDrawn } from './drawn';
+import type { SketchBook } from './sketch';
 import type { Assignment } from '../learn/assignments';
 
 export const PROJECT_FORMAT = 'scarcies-studio-project';
@@ -116,7 +118,8 @@ export interface Project {
   createdAt: string;
   savedAt: string;
   template: { id: string; name: string; garment: GarmentType; draftVersion: number };
-  client: { name: string; unit: Unit; measurements: Measurements };
+  /** bookId: the client's card in the client book on this computer (optional; older apps drop it) */
+  client: { name: string; unit: Unit; measurements: Measurements; bookId?: string };
   /** the block (base layer); the pattern is drafted from block + visible alterations */
   garment: GarmentParams;
   alterations: Alteration[];
@@ -146,6 +149,13 @@ export interface Project {
   parts?: EnsemblePart[];
   /** a class assignment or practice exercise: the brief, its checks, and who handed it in */
   assignment?: Assignment;
+  /**
+   * Pattern pieces the tailor drew freehand on the mat, and how they are sewn
+   * (core/drawn.ts). They belong to the main garment. Optional: older apps drop them.
+   */
+  drawn?: DrawnPattern;
+  /** fashion sketches and flats drawn in the Sketch workspace (core/sketch.ts). Optional. */
+  sketches?: SketchBook;
 }
 
 /** One garment of an ensemble, other than the main one. */
@@ -405,7 +415,7 @@ export function designParams(p: Project): GarmentParams {
 }
 
 export function draftProject(p: Project): Pattern {
-  return applyShapes(projectGarment(p).draft(p.client.measurements, designParams(p)), visibleShapes(p.alterations));
+  return applyShapes(withDrawn(projectGarment(p).draft(p.client.measurements, designParams(p)), p.drawn), visibleShapes(p.alterations));
 }
 
 /** Fabric for one piece: the Fabric Fill choice for that piece, else the main fabric. */
@@ -442,6 +452,8 @@ export function partView(p: Project, index: number): Project {
     trims: part.trims,
     textureLayers: part.textureLayers ?? [],
     layerOrder: part.layerOrder ?? {},
+    // drawn pieces belong to the main garment
+    drawn: undefined,
   };
 }
 
@@ -464,6 +476,7 @@ export function writePartView(full: Project, index: number, view: Project): Proj
     trims: full.trims,
     textureLayers: full.textureLayers,
     layerOrder: full.layerOrder,
+    drawn: full.drawn,
     parts,
   };
 }
