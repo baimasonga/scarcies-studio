@@ -265,7 +265,8 @@ export function withDrawn(pattern: Pattern, d: DrawnPattern | undefined): Patter
     ...pattern,
     pieces: [...drafted, ...pieces],
     seams: [
-      ...pattern.seams,
+      // a drafted edge sewn to a drawn line leaves its old drafted seam (an edge sits in one seam only)
+      ...pattern.seams.filter((s) => !sewn.has(`${s.a.piece}.${s.a.edge}`) && !sewn.has(`${s.b.piece}.${s.b.edge}`)),
       ...seams.map(
         (s): Seam => ({ id: s.id, name: `${nameOf(s.a)} to ${nameOf(s.b)}`, a: { ...s.a, reversed: false }, b: { ...s.b, reversed: s.reversed }, ease: s.ease ?? 0 }),
       ),

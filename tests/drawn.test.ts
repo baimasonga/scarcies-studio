@@ -234,6 +234,18 @@ describe('sewing and the pattern', () => {
     expect(p.pieces.find((x) => x.id === 'front')!.edges.find((e) => e.id === hem.id)!.kind).toBe('seam');
     expect(diagnose(p).seams.find((s) => s.seamId === 's1')!.ok).toBe(true);
   });
+
+  it('sewing a drawn line to an already-sewn drafted edge replaces the old seam', () => {
+    const base = garmentDef('parts').draft(DEFAULT_MEASUREMENTS, { ...DEFAULT_PARTS, body: 2, sleeve: 0, skirt: 0 });
+    const old = base.seams.find((s) => s.a.piece === 'front' || s.b.piece === 'front')!;
+    const side = old.a.piece === 'front' ? old.a : old.b;
+    const panel = rectanglePiece('Panel', v(0, 0), v(80, 900));
+    const p = withDrawn(base, { pieces: [panel], seams: [{ id: 's1', a: { piece: 'front', edge: side.edge }, b: { piece: panel.id, edge: pieceLines(panel)[1].id }, reversed: false }] });
+    expect(p.seams.some((s) => s.id === old.id)).toBe(false);
+    const uses = p.seams.filter((s) => [s.a, s.b].some((x) => x.piece === 'front' && x.edge === side.edge));
+    expect(uses).toHaveLength(1);
+    expect(() => buildClothMesh(p)).not.toThrow();
+  });
 });
 
 import { tiledSheets } from '../src/export/cutting';

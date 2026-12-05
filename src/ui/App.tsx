@@ -13,6 +13,7 @@ import { Alteration, History, historyStart, historyPush, historyGo, canUndo, can
 import { withDrawn, DrawnPattern, emptyDrawn, isDrawnId, removeDrawnPiece, rectanglePiece } from '../core/drawn';
 import { DrawMode } from './DrawTools';
 import { Sketchbook } from './sketch/Sketchbook';
+import type { SketchBook } from '../core/sketch';
 import { bodyGuide } from './app/bodyGuide';
 import { ShapeEdits, ShapeOptions, mirrorEdgeId, applyShapes, resolvePiece, trueSleeveToArmholes, moveNode, deleteNode, nodeName, selfIntersects, ResolvedNode, shapePiece, combineShapes } from '../core/shape';
 import { v, polylineLength } from '../core/geometry';
@@ -323,9 +324,12 @@ export function App() {
 
   // ---------- file actions ----------
   /** true once the work is on disk (false if the person cancelled the Save dialog or it failed) */
+  const sketchFlush = useRef<(() => SketchBook | undefined) | null>(null);
   const saveProject = async (as: boolean): Promise<boolean> => {
     try {
-      const text = serializeProject(fullProject, BUNDLED_ASSETS);
+      // strokes from the last half second are still only on the sketch canvases
+      const sketches = sketchFlush.current?.();
+      const text = serializeProject(sketches ? { ...fullProject, sketches } : fullProject, BUNDLED_ASSETS);
       const safeName = project.name.replace(/[^\w\- ,]+/g, '').trim() || garment.name.toLowerCase().replace(/\s+/g, '-');
       const written = await saveBytes(`${safeName}.scarcies`, text, PROJECT_FILTER, 'application/json', as ? null : path);
       if (written) {
@@ -1762,6 +1766,7 @@ export function App() {
           onChange={(b, label, key) => updateTop((p) => void (p.sketches = b), label, key)}
           onNotice={(text, kind) => setNotice({ kind: kind ?? 'info', text })}
           onDrew={() => learned('sketch:draw')}
+          flushRef={sketchFlush}
         />
       )}
       {tab === 'print' && <PrintDesk project={project} pattern={pattern} fitting={fitting} baked={baked} onNotice={(t, k) => setNotice({ kind: k ?? 'info', text: t })} onExported={(what) => learned(what === 'pattern' ? 'print:pattern' : 'print:techsheet')} onQuote={cbook.openQuote} />}

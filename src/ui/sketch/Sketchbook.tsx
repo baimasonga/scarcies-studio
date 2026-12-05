@@ -3,7 +3,7 @@
 // fine liner, marker and soft brush; fill shapes with colour or a fabric print;
 // work in layers (colour under the lines, a rough sketch to hide later); keep
 // several pages (front view, back view, flats); export a page as a picture.
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type MutableRefObject } from 'react';
 import type { Asset } from '../../core/project';
 import type { Measurements } from '../../core/measurements';
 import { BRUSHES, BrushId, FIGURES, FigureId, PAGE_H, PAGE_W, SKETCH_COLOURS, SKIN_TONES, SketchBook, SketchLayer, SketchPage, emptyBook, newLayer, newPage } from '../../core/sketch';
@@ -19,6 +19,8 @@ export interface SketchbookProps {
   onChange(book: SketchBook, label: string, key?: string): void;
   onNotice(text: string, kind?: 'info' | 'warn'): void;
   onDrew?(): void;
+  /** set to a function that puts strokes still waiting to be saved into the project and returns the book (undefined if none) */
+  flushRef?: MutableRefObject<(() => SketchBook | undefined) | null>;
 }
 
 type Pt = { x: number; y: number; p: number };
@@ -94,30 +96,49 @@ export function Sketchbook(props: SketchbookProps) {
     hist().redo = [];
     writePage(after, label);
   };
-  /** pictures go into the project a moment after drawing stops (one undo step in the project for a run of strokes) */
-  const flush = () => {
+  /** pictures go into the project a moment after drawing stops (one undo step in the project for a run of strokes).
+   * Returns the book with them in, or undefined when nothing was waiting. */
+  const flush = (): SketchBook | undefined => {
     if (saveTimer.current) window.clearTimeout(saveTimer.current);
     saveTimer.current = null;
-    if (!pending.current.size) return;
-    const pg = bookRef.current.pages.find((p) => p.id === page.id);
-    if (!pg) return pending.current.clear();
-    const layers = pg.layers.map((l) => {
-      if (!pending.current.has(l.id)) return l;
-      const c = canvases.current.get(l.id);
-      if (!c) return l;
-      const png = c.toDataURL('image/png');
-      loaded.current.set(l.id, png);
-      return { ...l, png };
+    if (!pending.current.size) return undefined;
+    const b = bookRef.current;
+    let changed: SketchPage | undefined;
+    const pages = b.pages.map((pg) => {
+      if (!pg.layers.some((l) => pending.current.has(l.id))) return pg;
+      const layers = pg.layers.map((l) => {
+        if (!pending.current.has(l.id)) return l;
+        const c = canvases.current.get(l.id);
+        if (!c) return l;
+        const png = c.toDataURL('image/png');
+        loaded.current.set(l.id, png);
+        return { ...l, png };
+      });
+      return (changed = { ...pg, layers });
     });
     pending.current.clear();
-    writePage({ ...pg, layers }, 'Sketch: drawing', `sketch-${pg.id}`);
+    if (!changed) return undefined;
+    const next = { pages };
+    bookRef.current = next;
+    props.onChange(next, 'Sketch: drawing', `sketch-${changed.id}`);
+    return next;
   };
   const scheduleSave = (id: string) => {
     pending.current.add(id);
     if (saveTimer.current) window.clearTimeout(saveTimer.current);
     saveTimer.current = window.setTimeout(flush, 500);
   };
-  useEffect(() => () => flush(), []); // eslint-disable-line react-hooks/exhaustive-deps
+  const flushRef = useRef(flush);
+  flushRef.current = flush;
+  // a layout cleanup runs before React lets go of the canvases, so strokes made just before leaving Sketch are kept
+  useLayoutEffect(() => () => void flushRef.current(), []);
+  // File > Save asks for the waiting strokes too
+  useEffect(() => {
+    if (!props.flushRef) return;
+    const r = props.flushRef;
+    r.current = () => flushRef.current();
+    return () => void (r.current = null);
+  }, [props.flushRef]);
 
   // pictures from the project into the layer canvases (opening a project, undo in the project, another page)
   useEffect(() => {

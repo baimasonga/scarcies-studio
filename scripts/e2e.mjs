@@ -1187,7 +1187,25 @@ try {
     return n;
   });
   check('Sketch: Ctrl+Z takes the fill back off', unfilled === 0, { unfilled });
+  // a stroke made just before leaving Sketch is kept
+  const colourPng = () => H(() => (window.__scarcies.getProject().sketches?.pages[0].layers.find((l) => l.name === 'Colour')?.png ?? '').length);
+  await page.waitForTimeout(700);
+  const pngBefore = await colourPng();
+  await page.click('[data-testid=sk-marker]');
+  {
+    let [x, y] = await pageXY(200, 1400);
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    for (let t = 1; t <= 8; t++) {
+      [x, y] = await pageXY(200 + 80 * t, 1400);
+      await page.mouse.move(x, y);
+    }
+    await page.mouse.up();
+  }
   await page.keyboard.press('Control+2');
+  await page.waitForTimeout(200);
+  const pngAfter = await colourPng();
+  check('Sketch: a stroke made just before leaving is saved', pngAfter !== pngBefore && pngAfter > 0, { pngBefore, pngAfter });
   check('no network requests outside the app (bundled assets only)', external.length === 0, { external });
   check('no page errors', errors.length === 0, { errors });
 } catch (e) {
