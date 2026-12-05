@@ -1,52 +1,27 @@
 // Grade sizes wired into the studio: the size charts (kept on this computer),
 // the Garment > Grade sizes command, the window, and its prints.
 
-import { ReactNode, useState } from "react";
-import { Project, projectGarment } from "../../core/project";
-import {
-  DEFAULT_CHARTS,
-  GradeFrom,
-  SIZE_IDS,
-  SizeChart,
-  SizeId,
-  bestChart,
-  gradeProject,
-  gradeTable,
-  nearestSize,
-} from "../../core/grading";
-import {
-  allSizesTiled,
-  gradeChartSheet,
-  nestSheet,
-} from "../../export/grading";
-import { sheetToSvg } from "../../export/cutting";
-import { buildPdf } from "../../export/pdf";
-import { saveBytes } from "../../platform";
-import type { Command } from "../commands";
-import type { Notice } from "./helpers";
-import { GradeDialog } from "./GradeDialog";
+import { ReactNode, useState } from 'react';
+import { Project, projectGarment } from '../../core/project';
+import { DEFAULT_CHARTS, GradeFrom, SIZE_IDS, SizeChart, SizeId, bestChart, gradeProject, gradeTable, nearestSize } from '../../core/grading';
+import { allSizesTiled, gradeChartSheet, nestSheet } from '../../export/grading';
+import { sheetToSvg } from '../../export/cutting';
+import { buildPdf } from '../../export/pdf';
+import { saveBytes } from '../../platform';
+import type { Command } from '../commands';
+import type { Notice } from './helpers';
+import { GradeDialog } from './GradeDialog';
 
-const CHARTS_KEY = "scarcies-studio.sizeCharts.v1";
+const CHARTS_KEY = 'scarcies-studio.sizeCharts.v1';
 
 function loadCharts(): SizeChart[] {
   try {
-    const raw = JSON.parse(localStorage.getItem(CHARTS_KEY) ?? "null") as
-      | SizeChart[]
-      | null;
+    const raw = JSON.parse(localStorage.getItem(CHARTS_KEY) ?? 'null') as SizeChart[] | null;
     // a stored chart is used only when it has every size and measurement; anything else falls back to the starting chart
     if (Array.isArray(raw))
       return DEFAULT_CHARTS.map((d) => {
         const c = raw.find((x) => x?.id === d.id);
-        const ok =
-          c &&
-          SIZE_IDS.every((s) =>
-            Object.keys(d.sizes[s]).every(
-              (k) =>
-                Number(
-                  (c.sizes?.[s] as Record<string, number> | undefined)?.[k],
-                ) > 0,
-            ),
-          );
+        const ok = c && SIZE_IDS.every((s) => Object.keys(d.sizes[s]).every((k) => Number((c.sizes?.[s] as Record<string, number> | undefined)?.[k]) > 0));
         return ok ? { ...d, sizes: c!.sizes } : d;
       });
   } catch {
@@ -58,10 +33,10 @@ function loadCharts(): SizeChart[] {
 const today = () => new Date().toISOString().slice(0, 10);
 const slug = (s: string) =>
   s
-    .replace(/[^\w\- ]+/g, "")
+    .replace(/[^\w\- ]+/g, '')
     .trim()
-    .replace(/\s+/g, "-")
-    .toLowerCase() || "pattern";
+    .replace(/\s+/g, '-')
+    .toLowerCase() || 'pattern';
 
 interface Args {
   project: Project;
@@ -78,8 +53,8 @@ export function useGrading({ project, setNotice }: Args) {
       localStorage.setItem(CHARTS_KEY, JSON.stringify(c));
     } catch {
       setNotice({
-        kind: "error",
-        text: "The size chart could not be kept on this computer.",
+        kind: 'error',
+        text: 'The size chart could not be kept on this computer.',
       });
     }
   };
@@ -91,16 +66,11 @@ export function useGrading({ project, setNotice }: Args) {
   const initial = {
     chartId: chart0.id,
     base: base0,
-    sizes: SIZE_IDS.filter(
-      (s) => ["S", "M", "L", "XL", "XXL"].includes(s) || s === base0,
-    ),
-    from: "client" as GradeFrom,
+    sizes: SIZE_IDS.filter((s) => ['S', 'M', 'L', 'XL', 'XXL'].includes(s) || s === base0),
+    from: 'client' as GradeFrom,
   };
 
-  const print = async (
-    kind: "nest" | "nest-svg" | "chart" | "tiled",
-    st: { chart: SizeChart; base: SizeId; sizes: SizeId[]; from: GradeFrom },
-  ) => {
+  const print = async (kind: 'nest' | 'nest-svg' | 'chart' | 'tiled', st: { chart: SizeChart; base: SizeId; sizes: SizeId[]; from: GradeFrom }) => {
     setBusy(kind);
     try {
       const graded = gradeProject(project, st);
@@ -109,43 +79,27 @@ export function useGrading({ project, setNotice }: Args) {
         projectName: project.name,
         clientName: project.client.name,
         chartName: `${st.chart.name}'s sizes ${st.sizes[0]} to ${st.sizes[st.sizes.length - 1]}`,
-        from:
-          st.from === "client"
-            ? `graded from ${project.client.name} as ${st.base}`
-            : "drafted from the chart",
+        from: st.from === 'client' ? `graded from ${project.client.name} as ${st.base}` : 'drafted from the chart',
         date: today(),
       };
       let written: string | null = null;
-      if (kind === "nest")
+      if (kind === 'nest')
         written = await saveBytes(
           `${name}-graded-nest.pdf`,
           buildPdf([nestSheet(graded, meta)], {
             title: `${project.name} graded nest`,
           }),
-          { name: "PDF", extensions: ["pdf"] },
-          "application/pdf",
+          { name: 'PDF', extensions: ['pdf'] },
+          'application/pdf',
         );
-      else if (kind === "nest-svg")
-        written = await saveBytes(
-          `${name}-graded-nest.svg`,
-          sheetToSvg(nestSheet(graded, meta), `${project.name} graded nest`),
-          { name: "SVG", extensions: ["svg"] },
-          "image/svg+xml",
-        );
-      else if (kind === "chart")
+      else if (kind === 'nest-svg')
+        written = await saveBytes(`${name}-graded-nest.svg`, sheetToSvg(nestSheet(graded, meta), `${project.name} graded nest`), { name: 'SVG', extensions: ['svg'] }, 'image/svg+xml');
+      else if (kind === 'chart')
         written = await saveBytes(
           `${name}-grade-chart.pdf`,
-          buildPdf(
-            gradeChartSheet(
-              graded,
-              gradeTable(graded),
-              meta,
-              project.client.unit,
-            ),
-            { title: `${project.name} grade chart` },
-          ),
-          { name: "PDF", extensions: ["pdf"] },
-          "application/pdf",
+          buildPdf(gradeChartSheet(graded, gradeTable(graded), meta, project.client.unit), { title: `${project.name} grade chart` }),
+          { name: 'PDF', extensions: ['pdf'] },
+          'application/pdf',
         );
       else
         written = await saveBytes(
@@ -161,13 +115,13 @@ export function useGrading({ project, setNotice }: Args) {
             }),
             { title: `${project.name} every size (A4)` },
           ),
-          { name: "PDF", extensions: ["pdf"] },
-          "application/pdf",
+          { name: 'PDF', extensions: ['pdf'] },
+          'application/pdf',
         );
-      if (written) setNotice({ kind: "info", text: `Exported ${written}` });
+      if (written) setNotice({ kind: 'info', text: `Exported ${written}` });
     } catch (e) {
       setNotice({
-        kind: "error",
+        kind: 'error',
         text: `Printing the sizes failed: ${(e as Error).message}`,
       });
     } finally {
@@ -177,28 +131,18 @@ export function useGrading({ project, setNotice }: Args) {
 
   const commands: Command[] = [
     {
-      id: "garment.grade",
-      group: "Garment",
-      label: "Grade sizes…",
-      keys: "Ctrl+Shift+G",
-      keywords:
-        "grading size range small medium large xl xxl nest size chart sizes scale",
-      hint: "This design in sizes S to XXL at once, nested, with a grade chart",
+      id: 'garment.grade',
+      group: 'Garment',
+      label: 'Grade sizes…',
+      keys: 'Ctrl+Shift+G',
+      keywords: 'grading size range small medium large xl xxl nest size chart sizes scale',
+      hint: 'This design in sizes S to XXL at once, nested, with a grade chart',
       run: () => setOpen(true),
     },
   ];
 
   const dialogs: ReactNode = open ? (
-    <GradeDialog
-      project={project}
-      charts={charts}
-      onCharts={setCharts}
-      onResetCharts={() => setCharts(DEFAULT_CHARTS)}
-      initial={initial}
-      onPrint={print}
-      busy={busy}
-      onClose={() => setOpen(false)}
-    />
+    <GradeDialog project={project} charts={charts} onCharts={setCharts} onResetCharts={() => setCharts(DEFAULT_CHARTS)} initial={initial} onPrint={print} busy={busy} onClose={() => setOpen(false)} />
   ) : null;
 
   return { commands, dialogs, open, openGrade: () => setOpen(true) };
