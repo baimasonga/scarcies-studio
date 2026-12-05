@@ -130,6 +130,7 @@ export const GARMENT_PARTS: GarmentPart[] = [
   part('hw-gele', 'headwear', 'Gele (head tie)', { headwear: 1, geleLength: 1900, geleWidth: 460 }, 'A length of stiff cloth (aso-oke, sego or damask) hemmed all round, tied and pleated round the head. Cut, not sewn into shape.', ['Iro and buba', 'Aso-ebi', 'Kaba and slit']),
   part('hw-gele-large', 'headwear', 'Large gele (party)', { headwear: 1, geleLength: 2300, geleWidth: 560 }, 'A longer, wider gele for the tall, fanned ties worn at celebrations.', ['Aso-ebi', 'Weddings']),
   part('hw-fila', 'headwear', 'Fila: round cap (kufi)', { headwear: 2, filaHeight: 100, filaEase: 15 }, 'A band sewn into a ring and closed by a round crown, interfaced and lined. Drafted from the head measurement.', ['Kaftan', 'Buba and sokoto', 'Grand boubou']),
+  part('hw-abeti', 'headwear', 'Fila: abeti aja (dog-ear)', { headwear: 4, filaHeight: 170, filaEase: 15 }, 'Two side panels sewn at centre front, centre back and along a ridge over the top, so the cap rises to a peak; an ear flap on each side is worn turned up, like a dog\'s ears, and can be turned down in the cold. Interfaced and lined. Drafted from the head measurement: a starting draft, check it on the head.', ['Agbada', 'Buba and sokoto', 'Senator']),
   part('hw-gobi', 'headwear', 'Fila: gobi', { headwear: 3, filaHeight: 280, filaEase: 15 }, 'A tall tube closed flat across the top, worn folded over to one side or the front. The Yoruba gobi cap.', ['Agbada', 'Buba and sokoto']),
 ];
 

@@ -44,7 +44,7 @@ export const PANELS = ['None', 'Neck embroidery panel', 'Front bib panel', 'Hem 
 export const POCKETS = ['None', 'Chest pocket', 'Two hip pockets', 'Chest and hip pockets'];
 export const PEPLUMS = ['None', 'Flared peplum', 'Gathered peplum'];
 export const RUFFLES = ['None', 'Hem ruffle', 'Sleeve ruffles', 'Hem and sleeve ruffles'];
-export const HEADWEAR = ['None', 'Gele (head tie)', 'Fila: round cap (kufi)', 'Fila: gobi (tall, folded)'];
+export const HEADWEAR = ['None', 'Gele (head tie)', 'Fila: round cap (kufi)', 'Fila: gobi (tall, folded)', 'Fila: abeti aja (dog-ear)'];
 
 export type PartsParams = {
   body: number;
@@ -1063,6 +1063,48 @@ export function draftParts(m: Measurements, params: GarmentParams): Pattern {
     add('gobiSideR', 'Gobi right side', ['gobiFront', 'sideR', false], ['gobiBack', 'sideR', false]);
     add('gobiSideL', 'Gobi left side', ['gobiFront', 'sideL', false], ['gobiBack', 'sideL', false]);
     Object.assign(dims, { headRound: C, filaHeight: H });
+  } else if (c.headwear === 4) {
+    // abeti aja ("like a dog's ears"): two side panels sewn at centre front, centre back
+    // and along a ridge over the top, with an ear flap on each side worn turned up
+    const C = m.head + p.filaEase;
+    const H = p.filaHeight;
+    const q = C / 4; // half a panel's headline: the panel runs centre front (-q) to centre back (+q)
+    const ends = H * 0.42; // the ridge drops to here at the front and back
+    const ear = Math.min(95, Math.max(50, H * 0.45));
+    // the ridge, from the back over the top to the front: highest in the middle
+    const ridge = Array.from({ length: 17 }, (_, i) => {
+      const t = i / 16;
+      return v(q * 0.96 * (1 - 2 * t), ends * (2 * t - 1) ** 2);
+    });
+    // the hem along the headline, front to back, round the ear flap over the ear
+    const e0 = -q * 0.3;
+    const ew = q * 0.6;
+    const hem = [v(-q, H), v(e0, H), v(e0 + ew * 0.1, H + ear * 0.7), v(e0 + ew * 0.35, H + ear), v(e0 + ew * 0.65, H + ear), v(e0 + ew * 0.9, H + ear * 0.7), v(e0 + ew, H), v(q, H)];
+    const panel = (id: 'abetiR' | 'abetiL'): PatternPiece => ({
+      id,
+      name: id === 'abetiR' ? 'Abeti aja right side' : 'Abeti aja left side',
+      edges: [
+        { id: 'ridge', kind: 'seam', points: ridge, allowance: SA },
+        { id: 'front', kind: 'seam', points: [ridge[ridge.length - 1], v(-q, H)], allowance: SA },
+        { id: 'hem', kind: 'hem', points: hem, allowance: p.hemAllowance },
+        { id: 'back', kind: 'seam', points: [v(q, H), ridge[0]], allowance: SA },
+      ],
+      grainline: [v(0, H * 0.35), v(0, H * 0.9)],
+      notches: [{ edgeId: 'ridge', t: 0.5, count: 1 }],
+      cutQuantity: 2,
+      mirror: 'single',
+      labelAt: v(0, H * 0.6),
+      flatOnly: true,
+      marks: [
+        { kind: 'slash', pts: [v(e0, H), v(e0 + ew, H)], label: 'Ear flap: turned up along here when worn' },
+        { kind: 'placement', pts: [v(-q * 0.8, H * 0.8), v(q * 0.8, H * 0.8)], label: 'Cut a pair in cloth and a pair in lining; interface the cloth' },
+      ],
+    });
+    pieces.push(panel('abetiR'), panel('abetiL'));
+    add('abetiRidge', 'Abeti aja ridge (over the top)', ['abetiR', 'ridge', false], ['abetiL', 'ridge', false]);
+    add('abetiFront', 'Abeti aja centre front', ['abetiR', 'front', false], ['abetiL', 'front', false]);
+    add('abetiBack', 'Abeti aja centre back', ['abetiR', 'back', false], ['abetiL', 'back', false]);
+    Object.assign(dims, { headRound: C, filaHeight: H, abetiEar: ear });
   }
 
   if (!hasBody && !joined && c.skirt !== 4) Object.assign(dims, { length: 0, panelWidth: 0, armholeDepth: 0, sleevePieceLength: 0, cuff: 0, hemWidthPerPanel: 0 });

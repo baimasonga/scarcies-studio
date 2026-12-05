@@ -297,7 +297,8 @@ export function headwearShapes(layers: { prefix: string; pattern: Pattern }[], b
     if (!D.headRound) continue;
     const band = pattern.pieces.find((x) => x.id === 'filaBand');
     const gobi = pattern.pieces.find((x) => x.id === 'gobiFront');
-    if (!band && !gobi) continue;
+    const abeti = pattern.pieces.find((x) => x.id === 'abetiR');
+    if (!band && !gobi && !abeti) continue;
     const C = D.headRound;
     const R = C / (2 * Math.PI);
     // the cap's lower edge sits where the head's section is as round as the cap
@@ -318,7 +319,46 @@ export function headwearShapes(layers: { prefix: string; pattern: Pattern }[], b
       }
       return { pos, uv, tris };
     };
-    if (band) {
+    if (abeti) {
+      // abeti aja: the two sides rise to a ridge running front to back over the top,
+      // highest in the middle; the ear flaps stand turned up against the sides
+      const ends = H * 0.42;
+      const M = 16;
+      for (const side of [1, -1]) {
+        const pos: number[] = [], uv: number[] = [], tris: number[] = [];
+        for (let i = 0; i <= N / 2; i++) {
+          const a = (Math.PI * i) / (N / 2); // 0 front to PI back, on this side
+          const x = side * R * Math.sin(a), z = R * Math.cos(a);
+          const t = i / (N / 2);
+          const ridgeY = H - ends * (2 * t - 1) ** 2;
+          const u = -C / 4 + (C / 2) * t;
+          for (let j = 0; j <= M; j++) {
+            const f = j / M; // headline to ridge
+            const k = Math.sin((f * Math.PI) / 2); // the sides lean in to meet at the ridge
+            pos.push(hc[0] + x * (1 - k * 0.97), y0 + f * ridgeY, hc[2] + z * (1 - 0.15 * k));
+            uv.push(side > 0 ? -u : u, H - f * ridgeY);
+            if (i < N / 2 && j < M) {
+              const a0 = i * (M + 1) + j, b0 = a0 + M + 1;
+              tris.push(a0, b0, a0 + 1, a0 + 1, b0, b0 + 1);
+            }
+          }
+        }
+        // the ear flap, turned up against the side
+        const ear = D.abetiEar ?? 70;
+        const base = pos.length / 3;
+        const E = 8;
+        for (let i = 0; i <= E; i++) {
+          const a = Math.PI / 2 + ((i / E) - 0.5) * 0.9;
+          const x = side * (R + 4) * Math.sin(a), z = (R + 4) * Math.cos(a);
+          const w = Math.sin((i / E) * Math.PI);
+          pos.push(hc[0] + x, y0, hc[2] + z, hc[0] + x * 1.02, y0 + ear * (0.55 + 0.45 * w), hc[2] + z * 1.02);
+          const u = -C / 4 + (C / 2) * (0.35 + 0.3 * (i / E));
+          uv.push(side > 0 ? -u : u, H, side > 0 ? -u : u, H + ear * (0.55 + 0.45 * w));
+          if (i < E) tris.push(base + 2 * i, base + 2 * i + 2, base + 2 * i + 1, base + 2 * i + 1, base + 2 * i + 2, base + 2 * i + 3);
+        }
+        out.push({ id: prefix + (side > 0 ? 'abetiR' : 'abetiL'), positions: new Float32Array(pos), rest2D: new Float32Array(uv), triangles: new Uint32Array(tris) });
+      }
+    } else if (band) {
       const r = ring(0, H);
       out.push({ id: prefix + 'filaBand', positions: new Float32Array(r.pos), rest2D: new Float32Array(r.uv), triangles: new Uint32Array(r.tris) });
       // the crown: a disc across the top, textured from the crown piece (centred on 0, 0)

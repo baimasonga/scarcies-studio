@@ -89,7 +89,9 @@ export function FlatSketch({ pattern, highlight, size = 120, label }: { pattern:
   } else if (D.headRound) {
     const w = (D.headRound / Math.PI) * 1.05;
     const H = D.filaHeight ?? 100;
-    hat = pattern.pieces.some((x) => x.id === 'gobiFront')
+    hat = pattern.pieces.some((x) => x.id === 'abetiR')
+      ? keep([v(-w / 2 - 10, -175 + 30), v(-w / 2 - 14, -175 - 25), v(-w / 2, -175 - H * 0.35), v(-w * 0.25, -175 - H * 0.9), v(0, -175 - H), v(w * 0.25, -175 - H * 0.9), v(w / 2, -175 - H * 0.35), v(w / 2 + 14, -175 - 25), v(w / 2 + 10, -175 + 30), v(w / 2, -175), v(-w / 2, -175)])
+      : pattern.pieces.some((x) => x.id === 'gobiFront')
       ? keep([v(-w / 2, -175), v(-w / 2, -175 - H * 0.55), v(w * 0.9, -175 - H * 0.4), v(w / 2, -175)])
       : keep([v(-w / 2, -175), v(-w / 2, -175 - H), v(w / 2, -175 - H), v(w / 2, -175)]);
   }

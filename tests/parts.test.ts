@@ -40,7 +40,7 @@ describe('garment from parts', () => {
     n = 0;
     styles = laterStyles;
     walk(0, {});
-    expect(n).toBe(3 * 3 * 2 * 5 * 4 * 4 * 3 * 4 * 4);
+    expect(n).toBe(3 * 3 * 2 * 5 * 4 * 4 * 3 * 4 * 5);
     // with slits and a curved hem the ruffle still closes the sides
     styles = laterStyles.filter((x) => x.key !== 'panel' && x.key !== 'pockets');
     const keep = { ...DEFAULT_PARTS, sideSlit: 200, hemCurveFront: 60, hemCurveBack: 120, skirtSlit: 250 };
@@ -191,6 +191,25 @@ describe('peplum, ruffles and headwear', () => {
     const mesh = buildClothMesh(kaftan, 30);
     expect(mesh.pieces.map((x) => x.id)).not.toContain('filaCrown');
     expect(mesh.pieces.map((x) => x.id)).toContain('front');
+  });
+
+  it('the abeti aja: two sides sewn front, back and over the ridge, ear flaps below the headline, not draped', () => {
+    const head = { ...m, head: 580 };
+    const cap = draftParts(head, { ...DEFAULT_PARTS, headwear: 4, filaHeight: 170, filaEase: 15 });
+    expect(ids(cap)).toEqual(expect.arrayContaining(['abetiR', 'abetiL']));
+    expect(diagnose(cap).problems).toEqual([]);
+    expect(cap.seams.map((x) => x.id)).toEqual(expect.arrayContaining(['abetiRidge', 'abetiFront', 'abetiBack']));
+    const R = cap.pieces.find((x) => x.id === 'abetiR')!;
+    // the headline of the two sides goes round the head with its ease, the ear flap below it
+    const hem = R.edges.find((e) => e.id === 'hem')!.points;
+    expect(Math.abs(hem[hem.length - 1].x - hem[0].x) * 2).toBeCloseTo(595, 0);
+    expect(Math.max(...hem.map((q) => q.y))).toBeCloseTo(170 + cap.dimensions.abetiEar, 0);
+    // the ridge peaks in the middle, and every piece is flat only
+    const ridge = R.edges.find((e) => e.id === 'ridge')!.points;
+    expect(Math.min(...ridge.map((q) => q.y))).toBe(ridge[8].y);
+    for (const pc of cap.pieces) if (/abeti/.test(pc.id)) expect(pc.flatOnly).toBe(true);
+    expect(buildClothMesh(cap, 30).pieces.map((x) => x.id)).not.toContain('abetiR');
+    expect(partById('hw-abeti')!.sets.headwear).toBe(4);
   });
 
   it('a kaba with peplum and a flounce gown drape: ruffles gathered on, seams closed, on the body', () => {
