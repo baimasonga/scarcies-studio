@@ -1368,6 +1368,32 @@ try {
     { pages: bookPages.length, images: (lbPdf.match(/\/Subtype \/Image/g) ?? []).length });
   await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
+  // Courses: start an exercise from a course, check the work, the mark shows on the course; a teacher's own course is kept
+  await page.click('[data-testid=menu-help]');
+  await page.click('[data-testid="cmd-help.courses"]');
+  await page.waitForSelector('[data-testid=courses]');
+  const crsCount = await page.locator('[data-testid=crs-course]').count();
+  await page.locator('[data-testid=crs-start]').nth(1).click();
+  await page.waitForTimeout(400);
+  if (await page.locator('[data-testid=save-changes]').count()) await page.click('[data-testid=save-changes-discard]');
+  await page.waitForSelector('[data-testid=assignment]');
+  const crsExercise = await page.locator('[data-testid=assignment] h2').textContent();
+  await page.click('[data-testid=check-work]');
+  await page.keyboard.press('Control+Shift+U');
+  await page.waitForSelector('[data-testid=courses]');
+  const crsMark = await page.locator('[data-testid=crs-item]').nth(1).locator('.crs-mark').textContent();
+  await page.click('[data-testid=crs-tab-make]');
+  await page.click('[data-testid=crs-new]');
+  await page.fill('[data-testid=crs-edit-title]', 'Kaftan in a week');
+  await page.selectOption('[data-testid=crs-add-item]', 'lesson:measure');
+  await page.selectOption('[data-testid=crs-add-item]', 'exercise:ex-short-kaftan');
+  await page.waitForTimeout(300);
+  const crsOwn = await H(() => JSON.parse(localStorage.getItem('scarcies-studio.courses.v1')));
+  const crsLearn = await H(() => JSON.parse(localStorage.getItem('scarcies.learn')));
+  check('Courses: two built-in courses; an exercise started from a course and checked keeps its mark; a teacher course with a lesson and an exercise is kept',
+    crsCount === 2 && /measurements/i.test(crsExercise ?? '') && /^best \d+%/.test(crsMark ?? '') && typeof crsLearn?.scores?.['ex-measure-inches']?.best === 'number' && crsOwn?.courses?.[0]?.title === 'Kaftan in a week' && crsOwn.courses[0].units[0].items.length === 2,
+    { crsCount, crsExercise, crsMark, own: crsOwn?.courses?.[0]?.units?.[0]?.items });
+  await page.keyboard.press('Escape');
   check('no network requests outside the app (bundled assets only)', external.length === 0, { external });
   check('no page errors', errors.length === 0, { errors });
 } catch (e) {
