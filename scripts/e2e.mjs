@@ -1321,6 +1321,33 @@ try {
     { steps, inSewing, stockLeft: wsData?.stock?.[0]?.qty, assignee: wsJob?.assignee });
   await page.keyboard.press('Escape');
   await page.keyboard.press('Escape');
+  // Collections: a mood board with a colour chip and a note, the design added to the line, a palette and colourways
+  await page.click('[data-testid=menu-collections]');
+  await page.click('[data-testid="cmd-collections.open"]');
+  await page.waitForSelector('[data-testid=collections]');
+  await page.click('[data-testid=col-new]');
+  await page.fill('[data-testid=col-name]', 'Harmattan line');
+  await page.click('[data-testid=col-add-colour]');
+  await page.click('[data-testid=col-add-note]');
+  await page.keyboard.type('Indigo and gold');
+  await page.click('[data-testid=col-name]');
+  await page.click('[data-testid=col-add-design]');
+  await page.waitForSelector('[data-testid=col-look]');
+  await page.click('[data-testid=col-tab-board]');
+  const colItems = await page.locator('[data-testid=col-board] [data-testid^=col-it-]').count();
+  await page.click('[data-testid=col-take-palette]');
+  await page.waitForFunction(() => document.querySelectorAll('[data-testid=col-palette] .col-chip:not(.add)').length >= 2, null, { timeout: 10000 });
+  await page.click('[data-testid=col-tab-line]');
+  await page.click('[data-testid=col-ways]');
+  await page.waitForTimeout(700);
+  const colData = await H(() => JSON.parse(localStorage.getItem('scarcies-studio.collections.v1')));
+  const colC = colData?.collections?.[colData.collections.length - 1];
+  const colLook = colC?.looks?.[0];
+  check('Collections: a mood board with a chip, a note and the design; the design is look 1 with its picture and cloth; palette and colourways from the board',
+    colItems === 3 && colC?.name === 'Harmattan line' && colC.board.some((i) => i.kind === 'note' && i.text === 'Indigo and gold') && /^data:image/.test(colLook?.image ?? '') && colLook.fabrics.length >= 1 && colC.palette.length >= 2 && colLook.colourways.length >= 2,
+    { colItems, palette: colC?.palette, looks: colC?.looks?.length, fabrics: colLook?.fabrics?.length, ways: colLook?.colourways?.length, hasImage: !!colLook?.image });
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
   check('no network requests outside the app (bundled assets only)', external.length === 0, { external });
   check('no page errors', errors.length === 0, { errors });
 } catch (e) {
