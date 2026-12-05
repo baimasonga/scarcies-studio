@@ -683,6 +683,8 @@ export function draftParts(m: Measurements, params: GarmentParams): Pattern {
       add('collarFL', 'Collar to left front neck', ['front', 'necklineL', false], ['collar', 'neckFrontL', false]);
       dims.collarLength = B;
       dims.collarHeight = H;
+      // the 3D drape starts a shawl collar turned over onto the chest
+      if (shawl) dims.collarRoll = 1;
     }
 
     // ---------- front opening: placket or keyhole ----------

@@ -197,9 +197,21 @@ export function initialPlacement(pattern: Pattern, mesh: ClothMesh, body: BodyMo
         // a ring round the neck at its rest length, centre front (right end) at the front
         const th = (2 * Math.PI * (collarHalf - x)) / (2 * collarHalf);
         const R = collarHalf / Math.PI + 10;
-        X = R * Math.sin(th);
-        Y = Y0 + collarH - y;
-        Z = R * Math.cos(th) + 10;
+        if (pattern.dimensions.collarRoll) {
+          // a shawl collar starts turned over: a short stand up from the neck seam, then the
+          // fall laid down and out over the shoulders and chest
+          const d = collarH - y;
+          const stand = Math.min(d, 18);
+          const fall = Math.max(0, d - 18);
+          const r = R + 6 + fall * 0.55;
+          X = r * Math.sin(th);
+          Y = Y0 + stand - fall * 0.8;
+          Z = r * Math.cos(th) + 10;
+        } else {
+          X = R * Math.sin(th);
+          Y = Y0 + collarH - y;
+          Z = R * Math.cos(th) + 10;
+        }
       } else if (pr.id.startsWith('sleeveRuffle#')) {
         // a wide ring round the arm just beyond the sleeve end, gathered onto it as it is sewn
         const right = pr.id.endsWith('#R');
