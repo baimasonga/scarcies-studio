@@ -240,8 +240,10 @@ export interface GradedSize {
   base: boolean;
   measurements: Measurements;
   garments: GradedGarment[];
-  /** seams that no longer meet, or a draft that failed */
+  /** seams that meet in the sample but not in this size, or a draft that failed */
   problems: string[];
+  /** seams that already do not meet in the sample (the same in every size; fix them on the mat) */
+  sampleProblems: number;
 }
 
 /** One garment's pattern drafted for another body, with its drawn pieces graded by points. */
@@ -269,17 +271,24 @@ export function gradeProject(p: Project, o: GradeOptions): GradedSize[] {
     const isBase = size === o.base && o.from === 'client';
     const m = sizeMeasurements(client, o.chart, size, o.base, o.from);
     const problems: string[] = [];
+    let sampleProblems = 0;
     const garments: GradedGarment[] = [];
     for (const g of wornGarments(p)) {
       try {
         const pattern = isBase ? draftProject(g.view) : gradeView(g.view, client, m);
         garments.push({ name: g.name, prefix: g.prefix, pattern });
-        for (const s of diagnose(pattern).seams) if (!s.ok) problems.push(`${g.name}: ${s.message}`);
+        const already = new Set(
+          diagnose(draftProject(g.view))
+            .seams.filter((x) => !x.ok)
+            .map((x) => x.seamId),
+        );
+        sampleProblems += already.size;
+        for (const s of diagnose(pattern).seams) if (!s.ok && !already.has(s.seamId)) problems.push(`${g.name}: ${s.message}`);
       } catch (e) {
         problems.push(`${g.name}: could not draft size ${size} (${(e as Error).message}).`);
       }
     }
-    return { size, base: isBase, measurements: m, garments, problems };
+    return { size, base: isBase, measurements: m, garments, problems, sampleProblems };
   });
 }
 

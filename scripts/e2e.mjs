@@ -1214,13 +1214,14 @@ try {
   await page.waitForSelector('[data-testid=grade-dialog]');
   const gradeCols = await page.locator('[data-testid=grade-body-table] thead th').count();
   const nestLoops = await page.locator('[data-testid=grade-nest] path').count();
+  // grading never breaks a seam (any the design already has are told apart)
   const seamsOk = await page.locator('[data-testid=grade-seams-ok]').count();
   const widths = (await page.locator('[data-testid=grade-piece-table] tbody tr').first().locator('td').allTextContents()).slice(1).map((t) => parseFloat(t));
   await page.screenshot({ path: `${OUT}/grade-sizes.png` });
   await page.click('[data-testid=grade-size-3XL]');
   const gradeCols2 = await page.locator('[data-testid=grade-body-table] thead th').count();
   const [gradeDl] = await Promise.all([page.waitForEvent('download', { timeout: 15000 }), page.click('[data-testid=grade-print-nest]')]);
-  check('Grade sizes: S to XXL drafted at once, every size nested on the piece and growing, seams meet, 3XL can be added, the nest prints',
+  check('Grade sizes: S to XXL drafted at once, every size nested on the piece and growing, no seam broken by grading, 3XL can be added, the nest prints',
     gradeCols >= 6 && nestLoops >= 6 && seamsOk === 1 && widths.length >= 5 && widths.every((w, i) => i === 0 || w > widths[i - 1]) && gradeCols2 === gradeCols + 1 && /graded-nest\.pdf$/.test(gradeDl.suggestedFilename()),
     { gradeCols, gradeCols2, nestLoops, seamsOk, widths, file: gradeDl.suggestedFilename() });
   await page.keyboard.press('Escape');
