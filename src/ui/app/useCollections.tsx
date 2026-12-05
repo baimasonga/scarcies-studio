@@ -5,6 +5,7 @@
 import { ReactNode, useEffect, useRef, useState } from 'react';
 import { Project, projectGarment } from '../../core/project';
 import { EMPTY_SHELF, Shelf, addLook, mergeShelves, newCollection, newLook, parseShelf, serializeShelf } from '../../core/collections';
+import { PAGE_W, PAGE_H, SketchPage } from '../../core/sketch';
 import { openText, saveBytes } from '../../platform';
 import type { Command } from '../commands';
 import type { Notice } from './helpers';
@@ -93,7 +94,14 @@ export function useCollections({ project, currency, snapshot, setNotice }: Args)
   const swatches: Swatch[] = Object.values(project.assets)
     .filter((a) => a.kind === 'fabric' && used.has(a.id))
     .map((a) => ({ name: a.name, src: a.dataUrl }));
-  const sketches: Swatch[] = sketchPages(project);
+  const [sketches, setSketches] = useState<Swatch[]>([]);
+  const isOpen = open !== null;
+  useEffect(() => {
+    if (!isOpen) return;
+    let live = true;
+    sketchPictures(project).then((x) => live && setSketches(x));
+    return () => void (live = false);
+  }, [isOpen, project.sketches]);
 
   const addDesign = async (collectionId?: string) => {
     let s = shelf;
@@ -104,7 +112,8 @@ export function useCollections({ project, currency, snapshot, setNotice }: Args)
       id = c.id;
     }
     const shot = snapshot();
-    const image = shot ? await shrinkPicture(shot, 640, true) : sketches[0] ? await shrinkPicture(sketches[0].src, 640, true) : undefined;
+    const sk = shot ? [] : await sketchPictures(project);
+    const image = shot ? await shrinkPicture(shot, 640, true) : sk[0] ? await shrinkPicture(sk[0].src, 640) : undefined;
     const fabrics = await Promise.all(swatches.slice(0, 4).map(async (w) => ({ name: w.name, swatch: await shrinkPicture(w.src, 160) })));
     const look = newLook(project.name, projectGarment(project).name, { project: project.name, image, fabrics });
     const next = { collections: s.collections.map((c) => (c.id === id ? addLook(c, look) : c)) };
@@ -170,13 +179,44 @@ export function useCollections({ project, currency, snapshot, setNotice }: Args)
   return { commands, dialogs, open: open !== null, shelf };
 }
 
-/** The open design's sketch pages, each as one picture (its layers in order). */
-function sketchPages(p: Project): Swatch[] {
-  const pages = (p as unknown as { sketches?: { pages?: { name?: string; layers?: { dataUrl?: string; src?: string; visible?: boolean }[] }[] } }).sketches?.pages ?? [];
+/** A sketch page as one picture: the paper, then its shown layers in order. */
+function flattenPage(pg: SketchPage, scale = 0.5): Promise<string | null> {
+  const layers = pg.layers.filter((l) => l.visible && l.png);
+  if (!layers.length) return Promise.resolve(null);
+  const c = document.createElement('canvas');
+  c.width = Math.round(PAGE_W * scale);
+  c.height = Math.round(PAGE_H * scale);
+  const g = c.getContext('2d');
+  if (!g) return Promise.resolve(null);
+  g.fillStyle = pg.paper || '#ffffff';
+  g.fillRect(0, 0, c.width, c.height);
+  return layers
+    .reduce(
+      (done, l) =>
+        done.then(
+          () =>
+            new Promise<void>((res) => {
+              const img = new Image();
+              img.onload = () => {
+                g.globalAlpha = l.opacity;
+                g.globalCompositeOperation = l.blend === 'multiply' ? 'multiply' : 'source-over';
+                g.drawImage(img, 0, 0, c.width, c.height);
+                res();
+              };
+              img.onerror = () => res();
+              img.src = l.png!;
+            }),
+        ),
+      Promise.resolve(),
+    )
+    .then(() => c.toDataURL('image/jpeg', 0.85));
+}
+
+async function sketchPictures(p: Project): Promise<Swatch[]> {
   const out: Swatch[] = [];
-  pages.forEach((pg, i) => {
-    const layer = [...(pg.layers ?? [])].reverse().find((l) => l.visible !== false && (l.dataUrl || l.src));
-    if (layer) out.push({ name: pg.name ?? `Sketch ${i + 1}`, src: (layer.dataUrl ?? layer.src)! });
-  });
+  for (const pg of p.sketches?.pages ?? []) {
+    const src = await flattenPage(pg);
+    if (src) out.push({ name: pg.name, src });
+  }
   return out;
 }
