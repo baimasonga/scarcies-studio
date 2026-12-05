@@ -15,6 +15,9 @@ import { Dart, addDart, defaultDart, dartTowards, newDartId } from '../core/dart
 import { edgeLength, diagnose } from '../core/pattern';
 import { SeamLengthLabels, seamMatches } from './SeamLengths';
 import { DRAG_KEY_PREFIX } from '../core/layers';
+import { DrawnPattern, emptyDrawn } from '../core/drawn';
+import { DrawMode, useDrawTools } from './DrawTools';
+import type { BodyGuide } from './app/bodyGuide';
 
 export type Selection =
   | { kind: 'client' }
@@ -79,6 +82,13 @@ interface Props {
   onShapeEnd(dragId: string, select?: Selection): void;
   /** Dart tool: change a dart where it is (its layer); one drag is one undo step */
   onDart?(base: string, id: string, label: string, patch: Partial<Pick<Dart, 'length' | 'angle'>>, dragId: string): void;
+  /** pieces the tailor drew (Draw Piece, Scissors, Sew) */
+  drawn?: DrawnPattern;
+  drawMode?: DrawMode;
+  /** the client's body at full size, to draw pieces over */
+  guide?: BodyGuide | null;
+  onDrawn?(fn: (d: DrawnPattern) => DrawnPattern, label: string, key?: string, select?: Selection): void;
+  onNotice?(text: string, kind?: 'info' | 'warn'): void;
 }
 
 interface View {
@@ -126,7 +136,7 @@ export function CuttingMat(props: Props) {
   // in one column after them with room for their labels; frozen during a drag
   // so the piece under the pointer does not jump
   const computeLayout = () => {
-    const all = pattern.pieces.filter((p) => !p.id.endsWith('#L')).map((piece) => ({ piece, b: bounds(cuttingLoop(piece)) }));
+    const all = pattern.pieces.filter((p) => !p.id.endsWith('#L') && !p.drawn).map((piece) => ({ piece, b: bounds(cuttingLoop(piece)) }));
     const small = ({ b }: { b: ReturnType<typeof bounds> }) => Math.min(b.maxX - b.minX, b.maxY - b.minY) < 150;
     let x = 0;
     const out = all.filter((a) => !small(a)).map(({ piece, b }) => {
@@ -143,6 +153,11 @@ export function CuttingMat(props: Props) {
       out.push({ piece, off: v(x - b.minX, y - b.minY), w: b.maxX - b.minX, h: b.maxY - b.minY, right: x + colW, bottom: y + b.maxY - b.minY });
       y += b.maxY - b.minY + Math.max(GAP, 250);
     }
+    // pieces drawn freehand stay where they were drawn
+    for (const piece of pattern.pieces.filter((p) => p.drawn)) {
+      const b = bounds(cuttingLoop(piece));
+      out.push({ piece, off: v(0, 0), w: b.maxX - b.minX, h: b.maxY - b.minY, right: b.maxX, bottom: b.maxY });
+    }
     return out;
   };
   const liveLayout = useMemo(computeLayout, [pattern]);
@@ -153,10 +168,14 @@ export function CuttingMat(props: Props) {
     .filter((l) => l.piece && shown.some((s) => s.id === l.piece.id));
   const extent = useMemo(() => {
     // a blank canvas has no pieces yet: keep a mat the size of a body
-    const w = liveLayout.length ? Math.max(...liveLayout.map((l) => l.right)) : 1200;
-    const h = liveLayout.length ? Math.max(...liveLayout.map((l) => l.bottom)) : 1400;
+    let w = liveLayout.length ? Math.max(...liveLayout.map((l) => l.right)) : 1200;
+    let h = liveLayout.length ? Math.max(...liveLayout.map((l) => l.bottom)) : 1400;
+    if (props.guide && !liveLayout.some((l) => !l.piece.drawn)) {
+      w = Math.max(w, props.guide.origin.x + props.guide.halfWidth + 400);
+      h = Math.max(h, props.guide.bottom + 40);
+    }
     return { w, h };
-  }, [liveLayout]);
+  }, [liveLayout, props.guide]);
 
   useLayoutEffect(() => {
     const el = wrap.current!;
@@ -329,6 +348,21 @@ export function CuttingMat(props: Props) {
 
   const panning = tool === 'hand' || spaceDown;
 
+  const draw = useDrawTools({
+    tool,
+    mode: props.drawMode ?? 'pen',
+    drawn: props.drawn ?? emptyDrawn(),
+    pattern,
+    layout,
+    scale: view.s,
+    selection,
+    guide: props.guide ?? null,
+    fmt,
+    onSelect: props.onSelect,
+    onDrawn: (fn, label, key, select) => props.onDrawn?.(fn, label, key, select),
+    onNotice: (t, k) => props.onNotice?.(t, k),
+  });
+
   const onPointerDown = (e: React.PointerEvent) => {
     if (e.button === 2) return;
     (e.currentTarget as Element).setPointerCapture(e.pointerId);
@@ -339,6 +373,7 @@ export function CuttingMat(props: Props) {
       setDrag({ kind: 'pan', x0: sx, y0: sy, v0: view });
       return;
     }
+    if (draw.down(e, c)) return;
     const hit = pieceAt(c);
     if (tool === 'tape') {
       setDrag({ kind: 'tape', a: c, b: c, sx, sy });
@@ -452,6 +487,11 @@ export function CuttingMat(props: Props) {
   const onPointerMove = (e: React.PointerEvent) => {
     const { sx, sy } = screen(e);
     const c = toContent(sx, sy);
+    if (!drag && draw.active) {
+      draw.move(e, c);
+      setHover({ content: c, piece: null });
+      return;
+    }
     if (!drag) {
       const hit = pieceAt(c);
       setHover({ content: c, piece: hit ? { id: hit.l.piece.id, local: hit.local } : null });
@@ -513,6 +553,11 @@ export function CuttingMat(props: Props) {
   };
 
   const onPointerUp = (e: React.PointerEvent) => {
+    if (!drag && draw.active) {
+      const { sx, sy } = screen(e);
+      draw.up(e, toContent(sx, sy));
+      return;
+    }
     if (!drag) return;
     const { sx, sy } = screen(e);
     if (drag.kind === 'tape') {
@@ -546,7 +591,7 @@ export function CuttingMat(props: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [view, size, unit]);
 
-  const cursor = panning ? (drag?.kind === 'pan' ? 'grabbing' : 'grab') : tool === 'tape' || tool === 'pen' ? 'crosshair' : tool === 'point' ? 'default' : tool === 'fill' || tool === 'colourway' ? 'cell' : tool === 'stamp' ? 'copy' : tool === 'warp' ? 'ew-resize' : 'default';
+  const cursor = panning ? (drag?.kind === 'pan' ? 'grabbing' : 'grab') : draw.cursor ? draw.cursor : tool === 'tape' || tool === 'pen' ? 'crosshair' : tool === 'point' ? 'default' : tool === 'fill' || tool === 'colourway' ? 'cell' : tool === 'stamp' ? 'copy' : tool === 'warp' ? 'ew-resize' : 'default';
 
   const hoverZone = useMemo(() => {
     if (tool !== 'warp' || !hover?.piece) return null;
@@ -805,12 +850,17 @@ export function CuttingMat(props: Props) {
           {hoverZone && !drag && hover && <circle cx={hover.content.x} cy={hover.content.y} r={70} className="warp-brush idle" strokeWidth={px(1.5)} />}
           {(tool === 'point' || tool === 'pen') && freeformOverlay()}
           {tool === 'dart' && dartOverlay()}
+          {draw.overlay()}
         </g>
         {/* screen-space overlays */}
         {drag?.kind === 'tape' && <TapeLine a={toScreen(drag.a)} b={toScreen(drag.b)} label={fmt(dist(drag.a, drag.b))} />}
         {tape && 'a' in tape && <TapeLine a={toScreen(tape.a)} b={toScreen(tape.b)} label={tape.label} />}
         {tape && 'edge' in tape && <Bubble at={toScreen(tape.edge.at)} text={`${EDGE_NAMES[tape.edge.id] ?? tape.edge.id}: ${fmt(tape.edge.length)} on the sewing line`} testId="tape-edge" />}
         {(tool === 'point' || tool === 'pen' || tool === 'dart') && freeformBubble()}
+        {(() => {
+          const b = draw.bubble();
+          return b && !panning ? <Bubble at={toScreen(b.at)} text={b.text} testId="draw-bubble" /> : null;
+        })()}
         {hoverZone && !drag && hover && <Bubble at={toScreen(hover.content)} text={`Warp the ${hoverZone.name}`} />}
         {drag?.kind === 'warp' && <Bubble at={toScreen(add(drag.now, drag.off))} text={`${drag.zone.name}: ${warpDelta(drag.zone, drag.start, drag.now) >= 0 ? 'let out' : 'take in'} ${fmt(Math.abs(warpDelta(drag.zone, drag.start, drag.now)))}`} />}
         <Rulers view={view} size={size} unit={unit} ruler={RULER} cursor={hover?.content ?? null} />

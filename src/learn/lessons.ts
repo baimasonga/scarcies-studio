@@ -22,7 +22,9 @@ export type LearnEvent =
   | 'mirror:view'
   | 'print:pattern'
   | 'print:techsheet'
-  | 'glossary:open';
+  | 'glossary:open'
+  | 'drawn:edit'
+  | 'sketch:draw';
 
 export interface LearnState {
   garment: GarmentType;

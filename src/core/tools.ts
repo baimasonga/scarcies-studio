@@ -5,7 +5,7 @@ import { GarmentParams, Handle, WarpZone } from './garment';
 import { Pattern, PatternPiece, sewingLoop, edgeLength } from './pattern';
 import { Vec2, v, distToSegment, pointInPolygon } from './geometry';
 
-export type ToolId = 'reshape' | 'point' | 'hand' | 'tape' | 'fill' | 'stamp' | 'pen' | 'dart' | 'warp' | 'colourway';
+export type ToolId = 'reshape' | 'point' | 'hand' | 'tape' | 'fill' | 'stamp' | 'pen' | 'dart' | 'warp' | 'colourway' | 'draw' | 'scissors' | 'sew';
 
 export interface ToolInfo {
   id: ToolId;
@@ -28,6 +28,9 @@ export const TOOLS: ToolInfo[] = [
   { id: 'stamp', key: 'S', name: 'Motif Stamp', like: 'Stamp', workroom: 'Embroidery hoop placement', hint: 'Pick a motif in the bar above, then click on a piece to place it. Use Reshape to move it afterwards.' },
   { id: 'pen', key: 'P', name: 'Seam Pen', like: 'Pen', workroom: 'Tailor\'s chalk and French curve', hint: 'Click a line to add a point there; keep the button down and drag to pull out a curve. Click an added point to delete it. Alt-click any point to switch it between a sharp corner and a smooth curve.' },
   { id: 'dart', key: 'D', name: 'Dart', like: 'Pen (adding a wedge)', workroom: 'Folding and pinning a dart', hint: 'Click any line to add a dart there, square to the line. Drag the dart\'s point to make it longer or tilt it. Type its exact width, length, angle and place in the inspector. With Mirror on, the other half gets one too.' },
+  { id: 'draw', key: 'B', name: 'Draw Piece', like: 'Pen / shape tools', workroom: 'Tailor\'s chalk on the cloth', hint: 'Draw your own pattern piece on the mat, no library needed. Pen: click points and click the first point to close (drag to pull a curve). Freehand: draw the outline in one stroke. Rectangle and Ellipse: drag. Drag a point of a drawn piece to move it, Alt-click it to make it sharp or smooth, click its line to add a point, drag inside it to move the piece.' },
+  { id: 'scissors', key: 'X', name: 'Scissors', like: 'Slice / knife', workroom: 'Cutting along a chalk line', hint: 'Drag across a drawn piece, straight or curved, to cut it in two: a bodice from a skirt, a yoke from a front, a length of fabric into panels. The cut line becomes a new raw edge.' },
+  { id: 'sew', key: 'N', name: 'Sew', like: 'Join paths', workroom: 'Pinning two edges to sew', hint: 'Click one line, then the line it sews to: any line of any piece, drawn or drafted. Sewn lines are numbered alike and drape together in the fitting mirror. Flip or unpick a seam in the piece\'s properties.' },
   { id: 'warp', key: 'W', name: 'Fit Warp', like: 'Liquify', workroom: 'Pinning in or letting out at a fitting', hint: 'Drag sideways inside a piece to let out (outwards) or take in (inwards). Upper body changes chest ease, lower body the hem flare, sleeve the cuff.' },
 ];
 

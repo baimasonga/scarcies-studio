@@ -933,7 +933,7 @@ try {
   const moreTools = await tools();
   await page.click('[data-testid=rail-more]');
   await page.click('[data-testid=mode-pro]');
-  check('Learn: Beginner mode keeps the main tools on the rail, More… shows the rest, Pro shows them all', proTools.length === 10 && beginTools.length === 6 && !beginTools.includes('pen') && moreTools.length === 10 && (await tools()).length === 10, { proTools, beginTools, moreTools });
+  check('Learn: Beginner mode keeps the main tools on the rail, More… shows the rest, Pro shows them all', proTools.length === 13 && beginTools.length === 9 && !beginTools.includes('pen') && beginTools.includes('draw') && moreTools.length === 13 && (await tools()).length === 13, { proTools, beginTools, moreTools });
   // practice exercise: start one, check the work, fix it, mark it, and save the worksheet PDF
   await page.click('[data-testid=learn-tab-practice]');
   await page.fill('[data-testid=student-name]', 'Ama Test');
@@ -1064,6 +1064,148 @@ try {
     book?.clients?.length === 1 && book.clients[0].phone === '+232 76 123 456' && /owes Le 500/.test(owes) && dueRows === 1 && yd(buy45) >= 3 && yd(buy45) <= 5 && yd(buy60) < yd(buy45) && quoteTotal > 0 && order?.price === quoteTotal && order?.quote?.length > 3 && (await H(() => window.__scarcies.getProject().client.bookId)) === book.clients[0].id,
     { owes, dueRows, buy45, buy60, quoteTotal, orderPrice: order?.price });
   await page.keyboard.press('Escape');
+  // --- your own pieces: a dress drawn on a blank canvas, cut, sewn and draped, no library parts ---
+  await newFrom('blank');
+  await page.click('[data-testid=start-draw]');
+  // a floating mirror would cover the right-hand piece: hide it while sewing
+  if (await page.locator('[data-testid=float-mirror]').count()) await page.click('[data-testid=float-mirror] button[aria-label="Hide the mirror"]').catch(() => {});
+  await page.waitForTimeout(300);
+  const matXY = (x, y) => H(([x, y]) => {
+    const g = document.querySelector('[data-testid=cutting-mat] svg > g[transform]');
+    const m = g.getAttribute('transform').match(/translate\(([-\d.]+) ([-\d.]+)\) scale\(([-\d.]+)\)/);
+    const r = document.querySelector('[data-testid=cutting-mat] svg').getBoundingClientRect();
+    return [r.left + +m[1] + x * +m[3], r.top + +m[2] + y * +m[3]];
+  }, [x, y]);
+  const G0 = { x: 650, y: 160 };
+  const dressPts = [[-80, 0], [-190, 40], [-180, 230], [-330, 1050], [330, 1050], [180, 230], [190, 40], [80, 0], [0, 120]];
+  for (const [x, y] of [...dressPts, dressPts[0]]) {
+    const [sx, sy] = await matXY(G0.x + x, G0.y + y);
+    await page.mouse.click(sx, sy);
+    await page.waitForTimeout(40);
+  }
+  await page.waitForSelector('[data-testid=drawn-inspector]');
+  await page.click('[data-testid=drawn-copy-back]');
+  await page.waitForTimeout(200);
+  const drawn0 = await H(() => window.__scarcies.getProject().drawn);
+  const dxBack = drawn0.pieces[1].nodes[0].x - drawn0.pieces[0].nodes[0].x;
+  await page.click('[data-testid=tool-sew]');
+  for (const [i, j] of [[0, 1], [2, 3], [4, 5], [6, 7]]) {
+    const mx = (dressPts[i][0] + dressPts[j][0]) / 2, my = (dressPts[i][1] + dressPts[j][1]) / 2;
+    let [sx, sy] = await matXY(G0.x + mx, G0.y + my);
+    await page.mouse.click(sx, sy);
+    await page.waitForTimeout(60);
+    [sx, sy] = await matXY(G0.x + dxBack + mx, G0.y + my);
+    await page.mouse.click(sx, sy);
+    await page.waitForTimeout(100);
+  }
+  const ownPattern = await H(() => {
+    const p = window.__scarcies.getPattern();
+    return { pieces: p.pieces.length, drawn: p.pieces.filter((x) => x.drawn).length, seams: p.seams.length };
+  });
+  const ownSeams = await page.textContent('[data-testid=stage-design]');
+  await page.screenshot({ path: `${OUT}/own-pieces-sewn.png` });
+  // the re-drape after the last seam starts a moment later (it waits for editing to pause)
+  await page.waitForTimeout(1500);
+  await page.keyboard.press('Control+3');
+  const ownStats = await waitSettled();
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: `${OUT}/own-pieces-draped.png` });
+  check('Own pieces: a dress front drawn with the pen on a blank canvas, copied for the back and sewn at shoulders and sides drapes on the mannequin with no library parts',
+    ownPattern.pieces === 2 && ownPattern.drawn === 2 && ownPattern.seams === 4 && /4 seams match/.test(ownSeams) && ownStats.phase === 'settled' && ownStats.maxSeamGap < 10 && ownStats.maxPenetration < 3,
+    { ownPattern, ownSeams, gap: ownStats.maxSeamGap, pen: ownStats.maxPenetration });
+  // scissors: cut the front at the waist into a bodice and a skirt
+  await page.keyboard.press('Control+2');
+  await page.click('[data-testid=tool-scissors]');
+  {
+    const [ax, ay] = await matXY(G0.x - 450, G0.y + 420);
+    const [bx, by] = await matXY(G0.x + 450, G0.y + 430);
+    await page.mouse.move(ax, ay);
+    await page.mouse.down();
+    for (let k = 1; k <= 20; k++) await page.mouse.move(ax + ((bx - ax) * k) / 20, ay + ((by - ay) * k) / 20);
+    await page.mouse.up();
+  }
+  await page.waitForTimeout(300);
+  const afterCut = await H(() => {
+    const d = window.__scarcies.getProject().drawn;
+    return { pieces: d.pieces.map((p) => p.name), seams: d.seams.length };
+  });
+  await page.screenshot({ path: `${OUT}/own-pieces-cut.png` });
+  check('Scissors: a stroke across the drawn front cuts it into two pieces; its seams stay on the half they belong to',
+    afterCut.pieces.length === 3 && afterCut.pieces.some((n) => / top$/.test(n)) && afterCut.pieces.some((n) => / bottom$/.test(n)) && afterCut.seams === 4, afterCut);
+  // --- the sketchbook: draw over a croquis, fill with a print ---
+  await page.click('[data-testid=stage-sketch]');
+  await page.waitForSelector('[data-testid=sketchbook]');
+  const pageXY = (x, y) => H(([x, y]) => { const r = document.querySelector('.sk-paper').getBoundingClientRect(); return [r.left + (x * r.width) / 1200, r.top + (y * r.height) / 1700]; }, [x, y]);
+  await page.click('[data-testid=sk-ink]');
+  await page.click('[data-testid="sk-layer-Lines"]');
+  await page.click('[data-testid=sk-symmetry]');
+  {
+    const pts = [[530, 300], [450, 330], [470, 520], [490, 640], [300, 1150], [600, 1180]];
+    let [x, y] = await pageXY(...pts[0]);
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    for (let i = 1; i < pts.length; i++)
+      for (let t = 1; t <= 10; t++) {
+        [x, y] = await pageXY(pts[i - 1][0] + ((pts[i][0] - pts[i - 1][0]) * t) / 10, pts[i - 1][1] + ((pts[i][1] - pts[i - 1][1]) * t) / 10);
+        await page.mouse.move(x, y);
+      }
+    await page.mouse.up();
+    [x, y] = await pageXY(530, 300);
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    for (let t = 1; t <= 10; t++) {
+      [x, y] = await pageXY(530 + 7 * t, 300 + 10 * t);
+      await page.mouse.move(x, y);
+    }
+    await page.mouse.up();
+  }
+  await page.click('[data-testid=sk-symmetry]');
+  await page.click('[data-testid="sk-layer-Colour"]');
+  await page.click('[data-testid=sk-fill]');
+  await page.locator('[data-testid^=sk-print-]').first().click();
+  {
+    const [x, y] = await pageXY(600, 800);
+    await page.mouse.click(x, y);
+  }
+  await page.waitForTimeout(1200);
+  const sketchState = await H(() => {
+    const sk = window.__scarcies.getProject().sketches;
+    const fill = document.querySelector('[data-testid="sk-layer-canvas-Colour"]').getContext('2d').getImageData(0, 0, 1200, 1700).data;
+    let filled = 0;
+    for (let i = 3; i < fill.length; i += 4) if (fill[i] > 0) filled++;
+    return { pages: sk?.pages.length, lines: (sk?.pages[0].layers.find((l) => l.name === 'Lines')?.png ?? '').length, filled: filled / (1200 * 1700), figure: !!document.querySelector('[data-testid=sk-figure-art]') };
+  });
+  await page.screenshot({ path: `${OUT}/sketchbook.png` });
+  check('Sketch: ink lines drawn with Mirror over the fashion figure, and a print filled inside them, are kept in the project',
+    sketchState.pages === 1 && sketchState.lines > 2000 && sketchState.filled > 0.05 && sketchState.filled < 0.5 && sketchState.figure, sketchState);
+  await page.keyboard.press('Control+z');
+  await page.waitForTimeout(300);
+  const unfilled = await H(() => {
+    const d = document.querySelector('[data-testid="sk-layer-canvas-Colour"]').getContext('2d').getImageData(0, 0, 1200, 1700).data;
+    let n = 0;
+    for (let i = 3; i < d.length; i += 4) if (d[i] > 0) n++;
+    return n;
+  });
+  check('Sketch: Ctrl+Z takes the fill back off', unfilled === 0, { unfilled });
+  // a stroke made just before leaving Sketch is kept
+  const colourPng = () => H(() => (window.__scarcies.getProject().sketches?.pages[0].layers.find((l) => l.name === 'Colour')?.png ?? '').length);
+  await page.waitForTimeout(700);
+  const pngBefore = await colourPng();
+  await page.click('[data-testid=sk-marker]');
+  {
+    let [x, y] = await pageXY(200, 1400);
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    for (let t = 1; t <= 8; t++) {
+      [x, y] = await pageXY(200 + 80 * t, 1400);
+      await page.mouse.move(x, y);
+    }
+    await page.mouse.up();
+  }
+  await page.keyboard.press('Control+2');
+  await page.waitForTimeout(200);
+  const pngAfter = await colourPng();
+  check('Sketch: a stroke made just before leaving is saved', pngAfter !== pngBefore && pngAfter > 0, { pngBefore, pngAfter });
   check('no network requests outside the app (bundled assets only)', external.length === 0, { external });
   check('no page errors', errors.length === 0, { errors });
 } catch (e) {
