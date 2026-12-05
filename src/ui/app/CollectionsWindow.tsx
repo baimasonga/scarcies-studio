@@ -15,6 +15,8 @@ import {
   SEASONS,
   Shelf,
   addItem,
+  newItemId,
+  stamp,
   cid,
   colourName,
   extractPalette,
@@ -41,7 +43,8 @@ export interface Swatch {
 
 interface Props {
   shelf: Shelf;
-  onChange(s: Shelf): void;
+  /** a new shelf, or a change to make to the latest one (for work that finishes later, like loading a photo) */
+  onChange(s: Shelf | ((s: Shelf) => Shelf)): void;
   /** the design open in the studio, as a look (null while the mirror is not ready) */
   onAddDesign(collectionId: string): void;
   /** the cloth and sketches in the open design */
@@ -86,7 +89,7 @@ export function CollectionsWindow(props: Props) {
   const [picker, setPicker] = useState<'cloth' | 'sketch' | null>(null);
   const [busy, setBusy] = useState(false);
   const c = shelf.collections.find((x) => x.id === currentId) ?? null;
-  const set = (next: Collection) => onChange({ collections: shelf.collections.map((x) => (x.id === next.id ? { ...next, updatedAt: new Date().toISOString().slice(0, 10) } : x)) });
+  const set = (next: Collection) => onChange({ collections: shelf.collections.map((x) => (x.id === next.id ? { ...next, updatedAt: stamp() } : x)) });
 
   const create = () => {
     const n = newCollection(`Collection ${shelf.collections.length + 1}`);
@@ -160,9 +163,11 @@ export function CollectionsWindow(props: Props) {
 
   const add = (item: Omit<BoardItem, 'id' | 'z' | 'x' | 'y'>) => {
     if (!c) return;
-    const r = addItem(c, item);
-    set(r.collection);
-    setSel(r.id);
+    // applied to the shelf as it is when this runs: photos that finish loading together all stay
+    const id = newItemId();
+    const cId = c.id;
+    onChange((s) => ({ collections: s.collections.map((x) => (x.id === cId ? { ...addItem(x, item, id).collection, updatedAt: stamp() } : x)) }));
+    setSel(id);
   };
   const sizeOf = (src: string): Promise<{ w: number; h: number }> =>
     new Promise((res) => {

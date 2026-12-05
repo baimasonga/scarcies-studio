@@ -89,7 +89,10 @@ export const SEASONS = ['Harmattan', 'Dry season', 'Rainy season', 'Festive (Chr
 
 let seq = 0;
 export const cid = (p: string) => `${p}${Date.now().toString(36).slice(-6)}${(seq++).toString(36)}${Math.random().toString(36).slice(2, 5)}`;
+export const newItemId = () => cid('bi');
 const today = () => new Date().toISOString().slice(0, 10);
+/** when a collection last changed, to the second, so the newer of two copies wins on the same day */
+export const stamp = () => new Date().toISOString();
 
 export function newCollection(name: string, season = `${SEASONS[0]} ${new Date().getFullYear() + 1}`, date = today()): Collection {
   return { id: cid('col'), name: name.trim() || 'New collection', season, theme: '', palette: [], board: [], looks: [], createdAt: date, updatedAt: date };
@@ -98,9 +101,8 @@ export function newCollection(name: string, season = `${SEASONS[0]} ${new Date()
 export const topZ = (c: Collection) => c.board.reduce((z, i) => Math.max(z, i.z), 0);
 
 /** Put a new item on the board, on top, near the middle (stepped so new ones do not hide each other). */
-export function addItem(c: Collection, item: Omit<BoardItem, 'id' | 'z' | 'x' | 'y'> & Partial<Pick<BoardItem, 'x' | 'y'>>): { collection: Collection; id: string } {
+export function addItem(c: Collection, item: Omit<BoardItem, 'id' | 'z' | 'x' | 'y'> & Partial<Pick<BoardItem, 'x' | 'y'>>, id = cid('bi')): { collection: Collection; id: string } {
   const n = c.board.length;
-  const id = cid('bi');
   const x = item.x ?? Math.min(BOARD_W - item.w - 20, 120 + ((n * 70) % 900));
   const y = item.y ?? Math.min(BOARD_H - item.h - 20, 80 + ((n * 50) % 500));
   return { collection: { ...c, board: [...c.board, { ...item, id, x, y, z: topZ(c) + 1 }] }, id };
@@ -125,19 +127,30 @@ export const removeItem = (c: Collection, id: string): Collection => ({ ...c, bo
 /** Lay every item out in tidy rows, biggest first, keeping each one's shape. */
 export function tidyBoard(c: Collection, gap = 24): Collection {
   const items = [...c.board].sort((a, b) => b.w * b.h - a.w * a.h);
-  const rowH = 300;
-  let x = gap;
-  let y = gap;
-  const out: BoardItem[] = [];
-  for (const it of items) {
-    const k = Math.min(1, rowH / it.h);
-    const w = Math.round(it.w * k);
-    const h = Math.round(it.h * k);
-    if (x + w > BOARD_W - gap && x > gap) ((x = gap), (y += rowH + gap));
-    out.push({ ...it, x, y: y + (rowH - h) / 2, w, h, rot: 0 });
-    x += w + gap;
+  const lay = (rowH: number, g: number) => {
+    let x = g;
+    let y = g;
+    const out: BoardItem[] = [];
+    for (const it of items) {
+      const k = Math.min(1, rowH / it.h, (BOARD_W - 2 * g) / it.w);
+      const w = Math.round(it.w * k);
+      const h = Math.round(it.h * k);
+      if (x + w > BOARD_W - g && x > g) ((x = g), (y += rowH + g));
+      out.push({ ...it, x, y: y + (rowH - h) / 2, w, h, rot: 0 });
+      x += w + g;
+    }
+    return { out, bottom: y + rowH + g };
+  };
+  // rows get lower until every item is on the board
+  let rowH = 300;
+  let g = gap;
+  let r = lay(rowH, g);
+  for (let i = 0; i < 40 && r.bottom > BOARD_H; i++) {
+    rowH *= 0.9;
+    g = Math.max(6, g * 0.92);
+    r = lay(rowH, g);
   }
-  return { ...c, board: out };
+  return { ...c, board: r.out };
 }
 
 // ---------- colour ----------
@@ -265,7 +278,7 @@ export function newLook(name: string, garment: string, more: Partial<Look> = {})
 
 /** Add a look to the line, and pin its picture on the board. */
 export function addLook(c: Collection, look: Look): Collection {
-  let next: Collection = { ...c, looks: [...c.looks, look], updatedAt: today() };
+  let next: Collection = { ...c, looks: [...c.looks, look], updatedAt: stamp() };
   // the board shows the look's own picture (by lookId), so it is kept once
   if (look.image) next = addItem(next, { kind: 'look', w: 240, h: 320, text: look.name, lookId: look.id }).collection;
   return next;
