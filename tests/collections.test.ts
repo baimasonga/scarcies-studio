@@ -46,6 +46,16 @@ describe('collections board', () => {
     expect(c.board.map((i) => i.id)).toEqual([a.id]);
   });
 
+  it('tidies a full board so every item stays on it', () => {
+    let c = newCollection('x');
+    for (let i = 0; i < 20; i++) c = addItem(c, { kind: 'image', w: 340, h: 340, src: 'data:' }).collection;
+    c = tidyBoard(c);
+    for (const a of c.board) {
+      expect(a.x + a.w).toBeLessThanOrEqual(BOARD_W);
+      expect(a.y + a.h).toBeLessThanOrEqual(BOARD_H);
+    }
+  });
+
   it('tidies the board into rows that do not overlap', () => {
     let c = newCollection('x');
     for (let i = 0; i < 9; i++) c = addItem(c, { kind: 'image', w: 300 + i * 20, h: 400, src: 'data:' }).collection;
@@ -117,5 +127,10 @@ describe('looks and the file', () => {
     expect(r.added).toBe(1);
     expect(r.updated).toBe(1);
     expect(r.shelf.collections.map((c) => c.name)).toEqual(['A newer', 'B']);
+    // an older copy saved earlier the same day does not replace later work
+    const morning = { ...a, name: 'Morning', updatedAt: '2026-12-05T09:00:00.000Z' };
+    const evening = { ...a, name: 'Evening', updatedAt: '2026-12-05T18:00:00.000Z' };
+    expect(mergeShelves({ collections: [evening] }, { collections: [morning] }).shelf.collections[0].name).toBe('Evening');
+    expect(addLook(newCollection('x'), newLook('L', 'Kaftan')).updatedAt).toMatch(/T\d\d:\d\d/);
   });
 });
