@@ -14,9 +14,9 @@
 // pieces, how many of each are cut through all the layers, in bundles small
 // enough for one apprentice to carry to a machine.
 
-import { Pattern } from './pattern';
+import { Pattern, PatternPiece, cuttingLoop, notchGeometry } from './pattern';
 import { printablePieces } from './kaftan';
-import { Vec2, bounds } from './geometry';
+import { Vec2, bounds, v } from './geometry';
 import { BuyAmount, LayoutFold, buyAmount, flipX, grainAligned, halfForFold, isSymmetric, laidWidth, loopArea, shiftToOrigin, turn180, turn90 } from './fabricLayout';
 
 export interface MarkerSize {
@@ -56,6 +56,65 @@ export interface MarkerPiece {
   onFold: boolean;
   /** pieces this placement cuts in one layer: 2 for a pair through folded cloth */
   cuts: number;
+  /** construction marks moved with the piece: notches, dart legs, slashes and placement lines */
+  lines: Vec2[][];
+  /** drill holes and button marks */
+  holes: Vec2[];
+}
+
+/** A piece's construction marks in its own coordinates, as the single-piece print draws them. */
+export function constructionMarks(piece: PatternPiece): { lines: Vec2[][]; holes: Vec2[] } {
+  const lines: Vec2[][] = [];
+  const holes: Vec2[] = [];
+  for (const n of piece.notches) {
+    const e = piece.edges.find((x) => x.id === n.edgeId);
+    if (!e) continue;
+    const { p, tangent } = notchGeometry(piece, n);
+    const out = v(tangent.y, -tangent.x);
+    for (const o of n.count === 2 ? [-2.5, 2.5] : [0]) {
+      const q = v(p.x + tangent.x * o, p.y + tangent.y * o);
+      lines.push([v(q.x + out.x * e.allowance, q.y + out.y * e.allowance), v(q.x + out.x * Math.max(0, e.allowance - 8), q.y + out.y * Math.max(0, e.allowance - 8))]);
+    }
+  }
+  for (const e of piece.edges)
+    for (const i of e.darts ?? []) {
+      const [m1, apex, m2] = [e.points[i - 1], e.points[i], e.points[i + 1]];
+      lines.push([m1, apex, m2]);
+      const mid = v((m1.x + m2.x) / 2, (m1.y + m2.y) / 2);
+      const L = Math.hypot(apex.x - mid.x, apex.y - mid.y) || 1;
+      holes.push(v(apex.x + ((mid.x - apex.x) / L) * 10, apex.y + ((mid.y - apex.y) / L) * 10));
+    }
+  for (const mk of piece.marks ?? [])
+    if (mk.kind === 'button') holes.push(mk.pts[0]);
+    else lines.push(mk.pts);
+  return { lines, holes };
+}
+
+type Affine = (p: Vec2) => Vec2;
+
+/** The rigid move (turns, flips, shifts) taking points a[i] to b[i], fitted on three spread points. */
+function affineFit(a: Vec2[], b: Vec2[]): Affine {
+  const n = a.length;
+  let idx = [0, Math.floor(n / 3), Math.floor((2 * n) / 3)];
+  // the three must not be in a line
+  const area = (i: number[]) => Math.abs((a[i[1]].x - a[i[0]].x) * (a[i[2]].y - a[i[0]].y) - (a[i[2]].x - a[i[0]].x) * (a[i[1]].y - a[i[0]].y));
+  if (area(idx) < 1) {
+    let best = idx;
+    for (let j = 1; j < n; j++) for (let k = j + 1; k < n; k += Math.max(1, Math.floor(n / 20))) if (area([0, j, k]) > area(best)) best = [0, j, k];
+    idx = best;
+  }
+  const [p0, p1, p2] = idx.map((i) => a[i]);
+  const [q0, q1, q2] = idx.map((i) => b[i]);
+  const det = (p1.x - p0.x) * (p2.y - p0.y) - (p2.x - p0.x) * (p1.y - p0.y) || 1;
+  // solve for M in q - q0 = M (p - p0)
+  const ux = p1.x - p0.x,
+    uy = p1.y - p0.y,
+    wx = p2.x - p0.x,
+    wy = p2.y - p0.y;
+  const m = (du: number, dw: number) => [(du * wy - dw * uy) / det, (dw * ux - du * wx) / det];
+  const [a11, a12] = m(q1.x - q0.x, q2.x - q0.x);
+  const [a21, a22] = m(q1.y - q0.y, q2.y - q0.y);
+  return (p) => v(q0.x + a11 * (p.x - p0.x) + a12 * (p.y - p0.y), q0.y + a21 * (p.x - p0.x) + a22 * (p.y - p0.y));
 }
 
 export interface Bundle {
@@ -97,6 +156,8 @@ interface Shape {
   /** per column [top, bottom) in cells, or null for an empty column */
   cols: ([number, number] | null)[];
   depth: number;
+  /** piece coordinates to this shape's own (before it is placed) */
+  move?: Affine;
 }
 
 interface Job {
@@ -107,6 +168,7 @@ interface Job {
   onFold: boolean;
   cuts: number;
   area: number;
+  marks: { lines: Vec2[][]; holes: Vec2[] };
 }
 
 /** Where the line x = X crosses the loop: lowest and highest y, or null. */
@@ -164,6 +226,8 @@ function jobsFor(sizes: MarkerSize[], o: Required<MarkerOptions>, warnings: stri
   for (const sz of sizes) {
     if (sz.ratio <= 0) continue;
     for (const piece of printablePieces(sz.pattern)) {
+      const src = cuttingLoop(piece);
+      const marks = constructionMarks(piece);
       const base = shiftToOrigin(grainAligned(piece));
       const pair = piece.mirror === 'mirror-pair';
       const sym = isSymmetric(base);
@@ -181,11 +245,36 @@ function jobsFor(sizes: MarkerSize[], o: Required<MarkerOptions>, warnings: stri
         ];
       for (let i = 0; i < count; i++) {
         const { loop, flipped } = loops[i % loops.length];
-        let shapes: Shape[] = [shapeOf(loop, cell, { turned: false, flipped, crossGrain: false })];
-        if (!o.oneWay && !onFold) shapes.push(shapeOf(turn180(loop), cell, { turned: true, flipped, crossGrain: false }));
+        // every shape remembers how piece points move onto it, for the marks
+        const fit = (sh: Shape): Shape => ({ ...sh, move: affineFit(src, sh.loop) });
+        let shapes: Shape[];
+        if (onFold) {
+          // the half against the fold: the whole piece's move, less the half the fold takes away
+          const sh = shapeOf(loop, cell, { turned: false, flipped, crossGrain: false });
+          const toBase = affineFit(src, base);
+          const mid = bounds(base).maxX / 2;
+          const hb = bounds(loop);
+          shapes = [
+            {
+              ...sh,
+              move: (p) => {
+                const q = toBase(p);
+                return v(q.x - mid - hb.minX, q.y - hb.minY);
+              },
+            },
+          ];
+        } else {
+          shapes = [fit(shapeOf(loop, cell, { turned: false, flipped, crossGrain: false }))];
+          if (!o.oneWay) shapes.push(fit(shapeOf(turn180(loop), cell, { turned: true, flipped, crossGrain: false })));
+        }
         if (shapes[0].cols.length > ncols) {
-          const across = shapeOf(turn90(loop), cell, { turned: false, flipped, crossGrain: true });
           const add = (m: Map<string, string[]>) => m.set(piece.name, [...new Set([...(m.get(piece.name) ?? []), sz.size])]);
+          // a half on the fold must keep its centre on the fold: it cannot be turned across the grain
+          if (onFold) {
+            add(tooWide);
+            continue;
+          }
+          const across = fit(shapeOf(turn90(loop), cell, { turned: false, flipped, crossGrain: true }));
           if (across.cols.length <= ncols) {
             shapes = [across];
             add(acrossGrain);
@@ -194,7 +283,7 @@ function jobsFor(sizes: MarkerSize[], o: Required<MarkerOptions>, warnings: stri
             continue;
           }
         }
-        jobs.push({ label: `${sz.size} ${piece.name}`, size: sz.size, name: piece.name, shapes, onFold, cuts, area: loopArea(loop) });
+        jobs.push({ label: `${sz.size} ${piece.name}`, size: sz.size, name: piece.name, shapes, onFold, cuts, area: loopArea(loop), marks });
       }
     }
   }
@@ -314,17 +403,29 @@ export function makeMarker(sizes: MarkerSize[], opts: MarkerOptions): Marker {
     if (!best || r.length < best.length) best = r;
   }
   const cell = o.cellMm;
-  const placed: MarkerPiece[] = best!.at.map(({ job, shape, x, y }) => ({
-    label: job.label,
-    size: job.size,
-    name: job.name,
-    loop: shape.loop.map((p) => ({ x: p.x + x * cell, y: p.y + y * cell })),
-    turned: shape.turned,
-    flipped: shape.flipped,
-    crossGrain: shape.crossGrain,
-    onFold: job.onFold,
-    cuts: job.cuts,
-  }));
+  const placed: MarkerPiece[] = best!.at.map(({ job, shape, x, y }) => {
+    const at = (p: Vec2) => {
+      const q = shape.move ? shape.move(p) : p;
+      return v(q.x + x * cell, q.y + y * cell);
+    };
+    const fold = job.onFold ? x * cell - 0.5 : -Infinity;
+    // on the fold only the half laid against it is cut: marks on the other half are dropped
+    const lines = job.marks.lines.map((l) => l.map(at)).filter((l) => l.every((q) => q.x >= fold));
+    const holes = job.marks.holes.map(at).filter((q) => q.x >= fold);
+    return {
+      label: job.label,
+      size: job.size,
+      name: job.name,
+      loop: shape.loop.map((p) => ({ x: p.x + x * cell, y: p.y + y * cell })),
+      turned: shape.turned,
+      flipped: shape.flipped,
+      crossGrain: shape.crossGrain,
+      onFold: job.onFold,
+      cuts: job.cuts,
+      lines,
+      holes,
+    };
+  });
   const lengthMm = best!.length * cell;
   const pieceArea = placed.reduce((s, p) => s + loopArea(p.loop), 0);
   const garments: Record<string, number> = {};
