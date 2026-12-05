@@ -106,6 +106,9 @@ describe('grading drafted garments', () => {
     expect(front.area.XXL!).toBeGreaterThan(front.area.S!);
     const nest = nestPieces(sizes);
     expect(nest.every((n) => n.loops.length === RANGE.length)).toBe(true);
+    // every size carries its own notches and marks into the nest
+    const withNotches = nest.find((n) => n.loops.some((l) => l.marks.lines.length))!;
+    expect(withNotches.loops.every((l) => l.marks.lines.length === withNotches.loops[0].marks.lines.length)).toBe(true);
     const meta = {
       projectName: 'Kaftan',
       clientName: 'Sample',

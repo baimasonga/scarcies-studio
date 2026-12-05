@@ -116,29 +116,38 @@ export function sewingOrderSheets(job: Job, staff: Staff[], unit: Unit, date: st
   return sheets;
 }
 
-/** The day's list, A4 landscape: each person's jobs, the next step, how far along, due dates. */
-export function jobListSheet(w: Workshop, date: string): Sheet {
+/** The day's list, A4 landscape: each person's jobs, the next step, how far along, due dates; as many pages as it takes. */
+export function jobListSheets(w: Workshop, date: string): Sheet[] {
   const W = 297;
   const H = 210;
   const M = 12;
-  const ops: Op[] = [];
-  const text = (x: number, y: number, s: string, size = 3.2, extra: Partial<Extract<Op, { t: 'text' }>> = {}) => ops.push({ t: 'text', x, y, size, text: s, color: INK, ...extra });
-  ops.push({ t: 'path', pts: rect(0, 0, W, 20), closed: true, fill: BLUE });
-  text(M, 13, 'JOBS IN THE WORKSHOP', 6, { bold: true, color: '#ffffff' });
-  text(W - M, 13, date, 3.4, { anchor: 'end', color: '#dfe6ef' });
-  let y = 30;
   const cols = [M, M + 40, M + 100, M + 145, M + 178, M + 192, M + 214];
-  ['Who', 'Job', 'Client', 'Stage', 'Done', 'Due', 'Next step'].forEach((h, i) => text(cols[i], y, h.toUpperCase(), 2.8, { bold: true, color: BLUE }));
-  y += 2;
-  ops.push({ t: 'path', pts: [v(M, y), v(W - M, y)], width: 0.25, stroke: '#9aa5b1' });
-  y += 5;
   const open = w.jobs.filter((j) => j.stage !== 'ready');
   const people: (Staff | undefined)[] = [...w.staff.filter((s) => open.some((j) => j.assignee === s.id)), undefined];
+  const sheets: Sheet[] = [];
+  let ops: Op[] = [];
+  let y = 0;
+  const text = (x: number, yy: number, s: string, size = 3.2, extra: Partial<Extract<Op, { t: 'text' }>> = {}) => ops.push({ t: 'text', x, y: yy, size, text: s, color: INK, ...extra });
+  const page = () => {
+    ops = [];
+    sheets.push({ widthMm: W, heightMm: H, ops });
+    ops.push({ t: 'path', pts: rect(0, 0, W, 20), closed: true, fill: BLUE });
+    text(M, 13, sheets.length > 1 ? `JOBS IN THE WORKSHOP (continued, page ${sheets.length})` : 'JOBS IN THE WORKSHOP', 6, { bold: true, color: '#ffffff' });
+    text(W - M, 13, date, 3.4, { anchor: 'end', color: '#dfe6ef' });
+    y = 30;
+    ['Who', 'Job', 'Client', 'Stage', 'Done', 'Due', 'Next step'].forEach((h, i) => text(cols[i], y, h.toUpperCase(), 2.8, { bold: true, color: BLUE }));
+    y += 2;
+    ops.push({ t: 'path', pts: [v(M, y), v(W - M, y)], width: 0.25, stroke: '#9aa5b1' });
+    y += 5;
+  };
+  page();
   for (const s of people) {
     const mine = open.filter((j) => (s ? j.assignee === s.id : !j.assignee || !w.staff.some((x) => x.id === j.assignee))).sort((a, b) => (a.due ?? '9999').localeCompare(b.due ?? '9999'));
     mine.forEach((j, i) => {
-      if (y > H - 12) return;
-      if (i === 0) text(cols[0], y, s?.name ?? 'Not given yet', 3.2, { bold: true });
+      // a full page goes on to the next, with the person's name again at its top
+      const first = i === 0 || y > H - 12;
+      if (y > H - 12) page();
+      if (first) text(cols[0], y, (s?.name ?? 'Not given yet') + (i > 0 ? ' (cont.)' : ''), 3.2, { bold: true });
       text(cols[1], y, j.title.slice(0, 32), 3.1);
       text(cols[2], y, j.clientName.slice(0, 26), 3.1);
       text(cols[3], y, JOB_STAGES.find((x) => x.id === j.stage)?.label ?? '', 3.1);
@@ -153,5 +162,5 @@ export function jobListSheet(w: Workshop, date: string): Sheet {
     }
   }
   if (!open.length) text(M, y, 'No jobs in the workshop.', 3.4, { color: MUTED });
-  return { widthMm: W, heightMm: H, ops };
+  return sheets;
 }

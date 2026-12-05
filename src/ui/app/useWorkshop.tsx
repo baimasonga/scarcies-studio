@@ -4,8 +4,8 @@
 import { ReactNode, useEffect, useRef, useState } from 'react';
 import { Project } from '../../core/project';
 import { ClientBook, today } from '../../core/clients';
-import { EMPTY_WORKSHOP, Job, JobStage, Workshop, issueForJob, jobFromProject, lowStock, moveJob, parseWorkshop, serializeWorkshop } from '../../core/production';
-import { jobListSheet, sewingOrderSheets } from '../../export/production';
+import { EMPTY_WORKSHOP, Job, JobStage, Workshop, issueForJob, jobFromProject, lowStock, moveJob, tickJob, parseWorkshop, serializeWorkshop } from '../../core/production';
+import { jobListSheets, sewingOrderSheets } from '../../export/production';
 import { buildPdf } from '../../export/pdf';
 import { openText, saveBytes } from '../../platform';
 import type { Command } from '../commands';
@@ -67,6 +67,11 @@ export function useWorkshop({ project, book, setBook, setNotice }: Args) {
     setW(r.workshop);
     if (r.book !== book) setBook(r.book);
   };
+  const tick = (jobId: string, opId: string, done: boolean, by?: string) => {
+    const r = tickJob(w, book, jobId, opId, done, by);
+    setW(r.workshop);
+    if (r.book !== book) setBook(r.book);
+  };
   const issue = (jobId: string) => {
     const r = issueForJob(w, jobId);
     setW(r.workshop);
@@ -86,7 +91,7 @@ export function useWorkshop({ project, book, setBook, setNotice }: Args) {
     }
   };
   const printList = async () => {
-    const written = await saveBytes(`jobs-${today()}.pdf`, buildPdf([jobListSheet(w, today())], { title: 'Jobs in the workshop' }), pdf, 'application/pdf');
+    const written = await saveBytes(`jobs-${today()}.pdf`, buildPdf(jobListSheets(w, today()), { title: 'Jobs in the workshop' }), pdf, 'application/pdf');
     if (written) setNotice({ kind: 'info', text: `Exported ${written}` });
   };
   const backup = async () => {
@@ -133,6 +138,7 @@ export function useWorkshop({ project, book, setBook, setNotice }: Args) {
       book={book}
       onChange={setW}
       onMove={move}
+      onTick={tick}
       onIssue={issue}
       onNewJob={newJob}
       canNewJob
