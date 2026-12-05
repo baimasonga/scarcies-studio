@@ -223,9 +223,15 @@ export function splitPiece(pattern: Pattern, pieceId: string, o: SplitOptions): 
   const ease = Math.round(Math.abs(polylineLength(keepCut) - polylineLength(otherCut)) * 10) / 10;
   seams.push({ id: o.seamId, name: o.seamName, a: { piece: pieceId, edge: o.edgeId, reversed: false }, b: { piece: o.other.id, edge: o.edgeId, reversed: true }, ease });
   // applied pieces and handles that sit on the part cut off go with it
-  const out = finalPieces.map((q) =>
-    q.appliedTo?.piece === pieceId && q.appliedTo.places.every((pl) => inside(v(pl.dx, pl.dy), otherLoop)) ? { ...q, appliedTo: { ...q.appliedTo, piece: o.other.id } } : q,
-  );
+  // (place by place: two hip pockets can land on opposite side panels)
+  const out = finalPieces.map((q) => {
+    const ap = q.appliedTo;
+    if (!ap || !ap.places.some((pl) => (pl.piece ?? ap.piece) === pieceId)) return q;
+    const places = ap.places.map((pl) => ((pl.piece ?? ap.piece) === pieceId && inside(v(pl.dx, pl.dy), otherLoop) ? { ...pl, piece: o.other.id } : pl));
+    // when every place moved, the piece as a whole moves
+    const all = places.every((pl) => pl.piece === o.other.id);
+    return { ...q, appliedTo: all ? { piece: o.other.id, places: places.map(({ piece: _p, ...rest }) => rest) } : { ...ap, places } };
+  });
   const anchors = pattern.anchors?.map((an) => (an.piece === pieceId && !keepEdges.some((e) => e.id === an.edge) ? { ...an, piece: o.other.id } : an));
   const placements = o.zone && !pattern.placements?.[o.other.id] ? { ...(pattern.placements ?? {}), [o.other.id]: { zone: o.zone, dx: 0, dy: 0 } } : pattern.placements;
   return { ...pattern, pieces: out, seams, ...(anchors ? { anchors } : {}), ...(placements ? { placements } : {}) };

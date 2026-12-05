@@ -79,7 +79,7 @@ export function FlatSketch({ pattern, highlight, size = 120, label }: { pattern:
   const hi = (cats: PartCategory[]) => (highlight && cats.includes(highlight) ? 'hi' : '');
 
   // princess seams cut the front into a centre panel and side panels: the body is drawn from all three
-  const sideFronts = ['sideFront#R', 'sideFront#L'].map(piece).filter((x): x is PatternPiece => !!x);
+  const sideFronts = ['sideFrontR', 'sideFrontL'].map(piece).filter((x): x is PatternPiece => !!x);
   const fronts = front ? [front, ...sideFronts] : [];
   const sleeves = front && sleeve ? ([1, -1] as const).map((sd) => sleeveShape(fronts, sleeve, cuff, sd, D.armholeDepth, sleeveRuffle ? D.sleeveRuffleDepth ?? 80 : 0)).filter((x): x is NonNullable<typeof x> => !!x) : [];
   sleeves.forEach((x) => (keep(x.outline), x.band && keep(x.band), x.ruffle && keep(x.ruffle)));

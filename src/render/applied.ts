@@ -66,13 +66,13 @@ export function appliedPieces(layers: { prefix: string; pattern: Pattern }[], me
   for (const { prefix, pattern } of layers) {
     for (const piece of pattern.pieces) {
       if (!piece.appliedTo) continue;
-      const range = mesh.pieces.find((r) => r.id === prefix + piece.appliedTo!.piece);
-      if (!range) continue;
       const r = mesh.rest2D;
       const P = (i: number): Vec2 => ({ x: r[2 * i], y: r[2 * i + 1] });
       const tri = (t: number) => [mesh.triangles[3 * t], mesh.triangles[3 * t + 1], mesh.triangles[3 * t + 2]];
       const { pts, tris } = triangulatePiece(piece, spacing);
       piece.appliedTo.places.forEach((pl, k) => {
+        const range = mesh.pieces.find((r) => r.id === prefix + (pl.piece ?? piece.appliedTo!.piece));
+        if (!range) return;
         const n = pts.length;
         const corners = new Uint32Array(3 * n);
         const weights = new Float32Array(3 * n);

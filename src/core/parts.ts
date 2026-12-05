@@ -1201,7 +1201,7 @@ function princessSeams(pat: Pattern, m: Measurements, style: number, g: { s: num
         line: ln,
         keepAt: v(0, (g.yU + g.yW) / 2),
         keepName: isF ? 'Centre front' : 'Centre back',
-        other: { id: `${sideId}#${side}`, name: `${label} (${side === 'R' ? 'right' : 'left'})` },
+        other: { id: `${sideId}${side}`, name: `${label} (${side === 'R' ? 'right' : 'left'})` },
         edgeId: `princess${side}`,
         seamId: `princess${isF ? 'F' : 'B'}${side}`,
         seamName: `${side === 'R' ? 'Right' : 'Left'} ${name} princess seam`,
@@ -1280,7 +1280,7 @@ function partsHandles(pattern: Pattern, p: GarmentParams): Handle[] {
       const mine = piece(h.pieceId);
       if (mine && pointInPolygon(h.at, sewingLoop(mine))) continue;
       const side = h.pieceId === 'front' ? 'sideFront' : 'sideBack';
-      const other = [`${side}#R`, `${side}#L`].map(piece).find((pc) => pc && pointInPolygon(h.at, sewingLoop(pc)));
+      const other = [`${side}R`, `${side}L`].map(piece).find((pc) => pc && pointInPolygon(h.at, sewingLoop(pc)));
       if (other) h.pieceId = other.id;
     }
   }
