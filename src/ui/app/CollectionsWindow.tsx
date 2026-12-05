@@ -53,9 +53,12 @@ interface Props {
   /** read a picture, made small enough to keep */
   loadPicture(file?: File): Promise<string | null>;
   currency: string;
+  clientNames: string[];
+  onPrintBook(c: Collection, o: { showPrices: boolean; lineOnly: boolean }): Promise<void>;
+  onClientSheet(c: Collection, look: Look, client: string, showPrices: boolean): Promise<void>;
   onSave(): void;
   onOpen(): void;
-  initial?: { id?: string; tab?: CollectionsTab };
+  initial?: { id?: string; tab?: CollectionsTab; print?: boolean };
   onClose(): void;
 }
 
@@ -88,18 +91,30 @@ export function CollectionsWindow(props: Props) {
   const [editing, setEditing] = useState<string | null>(null);
   const [picker, setPicker] = useState<'cloth' | 'sketch' | null>(null);
   const [busy, setBusy] = useState(false);
+  const [printOpen, setPrintOpen] = useState(!!props.initial?.print);
+  const [showPrices, setShowPrices] = useState(true);
+  const [clientFor, setClientFor] = useState<{ lookId: string; name: string } | null>(null);
+  const [printing, setPrinting] = useState<string | null>(null);
+  const run = async (what: string, f: () => Promise<void>) => {
+    setPrinting(what);
+    try {
+      await f();
+    } finally {
+      setPrinting(null);
+    }
+  };
   const c = shelf.collections.find((x) => x.id === currentId) ?? null;
-  const set = (next: Collection) => onChange({ collections: shelf.collections.map((x) => (x.id === next.id ? { ...next, updatedAt: stamp() } : x)) });
+  const set = (next: Collection) => onChange({ ...shelf, collections: shelf.collections.map((x) => (x.id === next.id ? { ...next, updatedAt: stamp() } : x)) });
 
   const create = () => {
     const n = newCollection(`Collection ${shelf.collections.length + 1}`);
-    onChange({ collections: [...shelf.collections, n] });
+    onChange({ ...shelf, collections: [...shelf.collections, n] });
     setCurrentId(n.id);
     setTab('board');
   };
   const remove = (id: string) => {
     const rest = shelf.collections.filter((x) => x.id !== id);
-    onChange({ collections: rest });
+    onChange({ ...shelf, collections: rest });
     setCurrentId(rest[rest.length - 1]?.id ?? null);
   };
 
@@ -148,6 +163,8 @@ export function CollectionsWindow(props: Props) {
       if (e.key === 'Escape') {
         e.preventDefault();
         if (picker) setPicker(null);
+        else if (clientFor) setClientFor(null);
+        else if (printOpen) setPrintOpen(false);
         else if (editing) setEditing(null);
         else if (sel) setSel(null);
         else onClose();
@@ -166,7 +183,7 @@ export function CollectionsWindow(props: Props) {
     // applied to the shelf as it is when this runs: photos that finish loading together all stay
     const id = newItemId();
     const cId = c.id;
-    onChange((s) => ({ collections: s.collections.map((x) => (x.id === cId ? { ...addItem(x, item, id).collection, updatedAt: stamp() } : x)) }));
+    onChange((s) => ({ ...s, collections: s.collections.map((x) => (x.id === cId ? { ...addItem(x, item, id).collection, updatedAt: stamp() } : x)) }));
     setSel(id);
   };
   const sizeOf = (src: string): Promise<{ w: number; h: number }> =>
@@ -223,12 +240,40 @@ export function CollectionsWindow(props: Props) {
             </div>
           )}
           <span className="spacer" />
+          {c && (
+            <button className={printOpen ? 'on' : ''} onClick={() => setPrintOpen(!printOpen)} data-testid="col-lookbook">
+              Lookbook…
+            </button>
+          )}
           <button onClick={props.onSave}>Save to a file…</button>
           <button onClick={props.onOpen}>Open a file…</button>
           <button className="x" onClick={onClose} aria-label="Close collections">
             ×
           </button>
         </div>
+
+        {c && printOpen && (
+          <div className="col-print" data-testid="col-print">
+            <h3>Print the lookbook</h3>
+            <p className="sub">A4 pages: a cover with the mood board and palette, one page for each of the {c.looks.length} looks, then a line sheet with every look on it.</p>
+            <label>
+              Studio name on the pages
+              <input value={shelf.studio ?? ''} onChange={(e) => onChange({ ...shelf, studio: e.target.value })} placeholder="e.g. Scarcies Couture, Freetown" data-testid="col-studio" />
+            </label>
+            <label className="row">
+              <input type="checkbox" checked={showPrices} onChange={(e) => setShowPrices(e.target.checked)} /> Show prices
+            </label>
+            <div className="ws-row">
+              <button className="primary" disabled={!!printing} onClick={() => run('book', () => props.onPrintBook(c, { showPrices, lineOnly: false }))} data-testid="col-print-book">
+                {printing === 'book' ? 'Making…' : 'Lookbook PDF'}
+              </button>
+              <button disabled={!!printing || !c.looks.length} onClick={() => run('line', () => props.onPrintBook(c, { showPrices, lineOnly: true }))} data-testid="col-print-line">
+                {printing === 'line' ? 'Making…' : 'Line sheet only'}
+              </button>
+            </div>
+            <p className="sub">For one client, use "Client sheet" on a look in the line: they tick a colourway and sign.</p>
+          </div>
+        )}
 
         <div className="col-body">
           <nav className="col-list">
@@ -512,6 +557,31 @@ export function CollectionsWindow(props: Props) {
                               </button>
                             )}
                           </div>
+                          {clientFor?.lookId === l.id && (
+                            <div className="ws-row col-clientrow">
+                              <input
+                                list="col-clients"
+                                value={clientFor.name}
+                                onChange={(e) => setClientFor({ ...clientFor, name: e.target.value })}
+                                placeholder="Client's name"
+                                autoFocus
+                                data-testid="col-client-name"
+                              />
+                              <datalist id="col-clients">
+                                {props.clientNames.map((n) => (
+                                  <option key={n} value={n} />
+                                ))}
+                              </datalist>
+                              <button
+                                className="primary mini"
+                                disabled={!!printing}
+                                onClick={() => run('client', () => props.onClientSheet(c, l, clientFor.name, showPrices)).then(() => setClientFor(null))}
+                                data-testid="col-client-print"
+                              >
+                                {printing === 'client' ? 'Making…' : 'Print sheet'}
+                              </button>
+                            </div>
+                          )}
                           <textarea value={l.notes ?? ''} onChange={(e) => setLook({ ...l, notes: e.target.value })} placeholder="Notes: the cloth to buy, the embroidery, the fitting" />
                           <div className="ws-row">
                             <button className="mini" disabled={i === 0} onClick={() => set(moveLook(c, l.id, -1))} aria-label="Earlier">
@@ -519,6 +589,9 @@ export function CollectionsWindow(props: Props) {
                             </button>
                             <button className="mini" disabled={i === c.looks.length - 1} onClick={() => set(moveLook(c, l.id, 1))} aria-label="Later">
                               later ›
+                            </button>
+                            <button className="mini" onClick={() => setClientFor(clientFor?.lookId === l.id ? null : { lookId: l.id, name: '' })} data-testid="col-client-sheet">
+                              Client sheet…
                             </button>
                             <span className="spacer" />
                             <button className="link danger" onClick={() => set(removeLook(c, l.id))}>

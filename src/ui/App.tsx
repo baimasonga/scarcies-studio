@@ -191,6 +191,7 @@ export function App() {
   const collections = useCollections({
     project: fullProject,
     currency: cbook.book.currency,
+    clientNames: cbook.book.clients.map((c) => c.name),
     snapshot: () => {
       try {
         return fitting.current ? fitting.current.renderViews(480, 640).front.toDataURL('image/png') : null;

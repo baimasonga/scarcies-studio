@@ -1027,3 +1027,11 @@ button.link.danger { color: #9c1f1f; }
 .col-way i { width: 12px; height: 18px; display: inline-block; }
 .col-way i:first-child { border-radius: 6px 0 0 6px; }
 .col-way input { border: 0; max-width: 170px; font-size: 12px; padding: 1px 4px; }
+.col-print { position: absolute; top: 52px; right: 14px; width: 340px; z-index: 5; background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: 0 10px 30px #0003; padding: 10px 14px; display: flex; flex-direction: column; gap: 8px; }
+.col-print h3 { margin: 0; }
+.col-print .sub { margin: 0; }
+.col-print label { display: flex; flex-direction: column; gap: 3px; font-size: 12px; color: var(--muted); }
+.col-print label.row { flex-direction: row; align-items: center; gap: 6px; color: var(--ink); }
+.coldlg .lib-head button.on { border-color: var(--accent); background: #fbf3ea; }
+.col-clientrow input { flex: 1; }
+

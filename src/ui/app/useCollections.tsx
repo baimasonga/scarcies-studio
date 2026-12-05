@@ -4,9 +4,12 @@
 
 import { ReactNode, useEffect, useRef, useState } from 'react';
 import { Project, projectGarment } from '../../core/project';
-import { EMPTY_SHELF, Shelf, addLook, mergeShelves, newCollection, newLook, parseShelf, serializeShelf } from '../../core/collections';
+import { BOARD_H, BOARD_W, Collection, EMPTY_SHELF, Look, Shelf, colourName, itemSrc, addLook, mergeShelves, newCollection, newLook, parseShelf, serializeShelf } from '../../core/collections';
 import { PAGE_W, PAGE_H, SketchPage } from '../../core/sketch';
 import { openText, saveBytes } from '../../platform';
+import { Pic, clientSheet, lineSheets, lookbookSheets } from '../../export/lookbook';
+import { buildPdf } from '../../export/pdf';
+import { today } from '../../core/clients';
 import type { Command } from '../commands';
 import type { Notice } from './helpers';
 import { CollectionsTab, CollectionsWindow, Swatch } from './CollectionsWindow';
@@ -63,14 +66,15 @@ const pickImage = () =>
 interface Args {
   project: Project;
   currency: string;
+  clientNames: string[];
   /** the dressed mannequin from the front, as a picture (null while the mirror is not ready) */
   snapshot(): string | null;
   setNotice: (n: Notice | null) => void;
 }
 
-export function useCollections({ project, currency, snapshot, setNotice }: Args) {
+export function useCollections({ project, currency, clientNames, snapshot, setNotice }: Args) {
   const [shelf, setShelf] = useState<Shelf>(load);
-  const [open, setOpen] = useState<{ id?: string; tab?: CollectionsTab } | null>(null);
+  const [open, setOpen] = useState<{ id?: string; tab?: CollectionsTab; print?: boolean } | null>(null);
   const first = useRef(true);
 
   useEffect(() => {
@@ -108,7 +112,7 @@ export function useCollections({ project, currency, snapshot, setNotice }: Args)
     let id = collectionId ?? open?.id ?? s.collections[s.collections.length - 1]?.id;
     if (!id) {
       const c = newCollection('My first collection');
-      s = { collections: [c] };
+      s = { ...s, collections: [c] };
       id = c.id;
     }
     const shot = snapshot();
@@ -116,7 +120,7 @@ export function useCollections({ project, currency, snapshot, setNotice }: Args)
     const image = shot ? await shrinkPicture(shot, 640, true) : sk[0] ? await shrinkPicture(sk[0].src, 640) : undefined;
     const fabrics = await Promise.all(swatches.slice(0, 4).map(async (w) => ({ name: w.name, swatch: await shrinkPicture(w.src, 160) })));
     const look = newLook(project.name, projectGarment(project).name, { project: project.name, image, fabrics });
-    const next = { collections: s.collections.map((c) => (c.id === id ? addLook(c, look) : c)) };
+    const next = { ...s, collections: s.collections.map((c) => (c.id === id ? addLook(c, look) : c)) };
     setShelf(next);
     const c = next.collections.find((x) => x.id === id)!;
     setOpen({ id, tab: open?.tab ?? 'line' });
@@ -144,6 +148,52 @@ export function useCollections({ project, currency, snapshot, setNotice }: Args)
     return shrinkPicture(await readFile(f), 720, f.type === 'image/png');
   };
 
+  const pdf = { name: 'PDF', extensions: ['pdf'] };
+  const slug = (x: string) =>
+    x
+      .replace(/[^\w\- ]+/g, '')
+      .trim()
+      .replace(/\s+/g, '-')
+      .toLowerCase() || 'collection';
+  const picsFor = async (c: Collection, looks: Look[], board: boolean) => {
+    const pics: Record<string, Pic | undefined> = {};
+    for (const l of looks) {
+      if (l.image) pics[l.id] = await toJpeg(l.image, '#f6f1e8', 1400);
+      for (let i = 0; i < l.fabrics.length; i++) if (l.fabrics[i].swatch) pics[`${l.id}:${i}`] = await toJpeg(l.fabrics[i].swatch!, '#ffffff', 300);
+    }
+    if (board && c.board.length) pics.board = await renderBoard(c);
+    return pics;
+  };
+  const printBook = async (c: Collection, o: { showPrices: boolean; lineOnly: boolean }) => {
+    try {
+      const opts = { pics: await picsFor(c, c.looks, !o.lineOnly), currency, showPrices: o.showPrices, studio: shelf.studio, date: today() };
+      const sheets = o.lineOnly ? lineSheets(c, opts, 1) : lookbookSheets(c, opts);
+      const written = await saveBytes(
+        `${slug(c.name)}-${o.lineOnly ? 'line-sheet' : 'lookbook'}.pdf`,
+        buildPdf(sheets, { title: `${c.name} ${o.lineOnly ? 'line sheet' : 'lookbook'}` }),
+        pdf,
+        'application/pdf',
+      );
+      if (written) setNotice({ kind: 'info', text: `Exported ${sheets.length} pages to ${written}` });
+    } catch (e) {
+      setNotice({ kind: 'error', text: `The lookbook failed: ${(e as Error).message}` });
+    }
+  };
+  const printClient = async (c: Collection, look: Look, client: string, showPrices: boolean) => {
+    try {
+      const opts = { pics: await picsFor(c, [look], false), currency, showPrices, studio: shelf.studio, date: today(), client: client.trim() };
+      const written = await saveBytes(
+        `${slug(look.name)}-for-${slug(client || 'client')}.pdf`,
+        buildPdf([clientSheet(c, look, opts)], { title: `${look.name} for ${client || 'a client'}` }),
+        pdf,
+        'application/pdf',
+      );
+      if (written) setNotice({ kind: 'info', text: `Exported ${written}` });
+    } catch (e) {
+      setNotice({ kind: 'error', text: `The client sheet failed: ${(e as Error).message}` });
+    }
+  };
+
   const commands: Command[] = [
     {
       id: 'collections.open',
@@ -155,6 +205,14 @@ export function useCollections({ project, currency, snapshot, setNotice }: Args)
       run: () => setOpen({}),
     },
     { id: 'collections.addDesign', group: 'Collections', label: 'Add this design to a collection', keywords: 'look line range season', run: () => addDesign() },
+    {
+      id: 'collections.lookbook',
+      group: 'Collections',
+      label: 'Print a lookbook…',
+      keywords: 'catalogue catalog line sheet presentation client pdf',
+      hint: 'A cover with the mood board, a page per look, and a line sheet',
+      run: () => setOpen({ print: true }),
+    },
     { id: 'collections.save', group: 'Collections', label: 'Save collections to a file…', keywords: 'backup share export', run: save },
     { id: 'collections.openFile', group: 'Collections', label: 'Open a collections file…', keywords: 'restore import share', run: openFile },
   ];
@@ -168,11 +226,14 @@ export function useCollections({ project, currency, snapshot, setNotice }: Args)
       sketches={sketches}
       loadPicture={loadPicture}
       currency={currency}
+      clientNames={clientNames}
+      onPrintBook={printBook}
+      onClientSheet={printClient}
       onSave={save}
       onOpen={openFile}
       initial={open}
       onClose={() => setOpen(null)}
-      key={`${open.id ?? ''}|${open.tab ?? ''}`}
+      key={`${open.id ?? ''}|${open.tab ?? ''}|${open.print ? 'p' : ''}`}
     />
   ) : null;
 
@@ -219,4 +280,124 @@ async function sketchPictures(p: Project): Promise<Swatch[]> {
     if (src) out.push({ name: pg.name, src });
   }
   return out;
+}
+
+const loadImage = (src: string) =>
+  new Promise<HTMLImageElement | null>((res) => {
+    const i = new Image();
+    i.onload = () => res(i);
+    i.onerror = () => res(null);
+    i.src = src;
+  });
+
+/** A picture as a JPEG for the PDF, on a background (pictures with see-through parts get it behind them). */
+async function toJpeg(src: string, bg: string, max: number): Promise<Pic | undefined> {
+  const img = await loadImage(src);
+  if (!img) return undefined;
+  const k = Math.min(1, max / Math.max(img.width, img.height, 1));
+  const c = document.createElement('canvas');
+  c.width = Math.max(1, Math.round(img.width * k));
+  c.height = Math.max(1, Math.round(img.height * k));
+  const g = c.getContext('2d')!;
+  g.fillStyle = bg;
+  g.fillRect(0, 0, c.width, c.height);
+  g.drawImage(img, 0, 0, c.width, c.height);
+  return { src: c.toDataURL('image/jpeg', 0.88), w: c.width, h: c.height };
+}
+
+/** The mood board as one picture, drawn as the window shows it. */
+async function renderBoard(c: Collection): Promise<Pic> {
+  const cv = document.createElement('canvas');
+  cv.width = BOARD_W;
+  cv.height = BOARD_H;
+  const g = cv.getContext('2d')!;
+  g.fillStyle = '#efe9df';
+  g.fillRect(0, 0, BOARD_W, BOARD_H);
+  for (const it of [...c.board].sort((a, b) => a.z - b.z)) {
+    g.save();
+    g.translate(it.x + it.w / 2, it.y + it.h / 2);
+    if (it.rot) g.rotate((it.rot * Math.PI) / 180);
+    g.translate(-it.w / 2, -it.h / 2);
+    g.shadowColor = '#00000033';
+    g.shadowBlur = 10;
+    g.shadowOffsetY = 3;
+    const src = itemSrc(c, it);
+    if (it.kind === 'colour') {
+      g.fillStyle = '#ffffff';
+      g.fillRect(0, 0, it.w, it.h);
+      g.shadowColor = 'transparent';
+      g.fillStyle = it.colour ?? '#000000';
+      g.fillRect(8, 8, it.w - 16, it.h - 52);
+      g.fillStyle = '#3d2b1f';
+      g.font = '14px sans-serif';
+      g.fillText(colourName(it.colour ?? '#000000'), 10, it.h - 26);
+      g.fillText(it.colour ?? '', 10, it.h - 9);
+    } else if (it.kind === 'note') {
+      g.fillStyle = it.colour ?? '#fff3b8';
+      g.fillRect(0, 0, it.w, it.h);
+      g.shadowColor = 'transparent';
+      g.fillStyle = '#3d2b1f';
+      g.font = '22px "Segoe Print", "Comic Sans MS", cursive';
+      let y = 36;
+      for (const para of (it.text ?? '').split('\n')) {
+        let line = '';
+        for (const word of para.split(' ')) {
+          const t = line ? `${line} ${word}` : word;
+          if (g.measureText(t).width > it.w - 28 && line) (g.fillText(line, 14, y), (y += 29), (line = word));
+          else line = t;
+        }
+        g.fillText(line, 14, y);
+        y += 29;
+        if (y > it.h) break;
+      }
+    } else if (src) {
+      const img = await loadImage(src);
+      const pad = it.kind === 'swatch' ? 6 : 0;
+      g.fillStyle = it.kind === 'look' ? '#f7f3ee' : '#ffffff';
+      g.fillRect(0, 0, it.w, it.h);
+      g.shadowColor = 'transparent';
+      if (img) {
+        const iw = it.w - 2 * pad;
+        const ih = it.h - 2 * pad;
+        const k = it.kind === 'look' ? Math.min(iw / img.width, ih / img.height) : Math.max(iw / img.width, ih / img.height);
+        const dw = img.width * k;
+        const dh = img.height * k;
+        g.save();
+        g.beginPath();
+        g.rect(pad, pad, iw, ih);
+        g.clip();
+        g.drawImage(img, pad + (iw - dw) / 2, pad + (ih - dh) / 2, dw, dh);
+        g.restore();
+      }
+      const label = it.kind === 'look' ? c.looks.find((l) => l.id === it.lookId)?.name : it.kind === 'swatch' ? it.text : undefined;
+      if (label) {
+        g.fillStyle = '#ffffffdd';
+        g.fillRect(0, it.h - 26, it.w, 26);
+        g.fillStyle = '#1f1b16';
+        g.font = 'bold 15px sans-serif';
+        g.fillText(label, 8, it.h - 8, it.w - 16);
+      }
+    }
+    g.restore();
+  }
+  // just the part of the board with things on it
+  const pad = 30;
+  // each item's box as drawn, turned by its tilt about its centre
+  const boxes = c.board.map((i) => {
+    const a = ((i.rot ?? 0) * Math.PI) / 180;
+    const hw = (Math.abs(Math.cos(a)) * i.w + Math.abs(Math.sin(a)) * i.h) / 2;
+    const hh = (Math.abs(Math.sin(a)) * i.w + Math.abs(Math.cos(a)) * i.h) / 2;
+    const cx = i.x + i.w / 2;
+    const cy = i.y + i.h / 2;
+    return { x0: cx - hw, y0: cy - hh, x1: cx + hw, y1: cy + hh };
+  });
+  const x0 = Math.max(0, Math.min(...boxes.map((b) => b.x0)) - pad);
+  const y0 = Math.max(0, Math.min(...boxes.map((b) => b.y0)) - pad);
+  const x1 = Math.min(BOARD_W, Math.max(...boxes.map((b) => b.x1)) + pad);
+  const y1 = Math.min(BOARD_H, Math.max(...boxes.map((b) => b.y1)) + pad);
+  const out = document.createElement('canvas');
+  out.width = Math.max(1, Math.round(x1 - x0));
+  out.height = Math.max(1, Math.round(y1 - y0));
+  out.getContext('2d')!.drawImage(cv, x0, y0, out.width, out.height, 0, 0, out.width, out.height);
+  return { src: out.toDataURL('image/jpeg', 0.86), w: out.width, h: out.height };
 }
