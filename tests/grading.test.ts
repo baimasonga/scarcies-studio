@@ -2,7 +2,8 @@ import { describe, it, expect } from 'vitest';
 import { BUNDLED_TEMPLATES, newProjectFromTemplate, draftProject } from '../src/core/project';
 import { DEFAULT_CHARTS, SIZE_IDS, SizeId, bestChart, gradeDrawnPiece, gradeProject, gradeTable, isDrawnPiece, nearestSize, sizeMeasurements } from '../src/core/grading';
 import { PatternPiece, edgeLength, sewingLoop, diagnose } from '../src/core/pattern';
-import { bounds } from '../src/core/geometry';
+import { bounds, v } from '../src/core/geometry';
+import { DrawnPattern, newSeamId, penPiece, pieceLines } from '../src/core/drawn';
 import { nestPieces, nestSheet, gradeChartSheet, allSizesTiled } from '../src/export/grading';
 import { buildPdf } from '../src/export/pdf';
 
@@ -227,5 +228,55 @@ describe('grading pieces drawn freehand', () => {
     const b = bounds(sewingLoop(g));
     expect(b.maxY - b.minY).toBeCloseTo(590 * (to.armLength / base.armLength), 3);
     expect(b.maxX - b.minX).toBeGreaterThan(360);
+  });
+});
+
+describe('grading a dress drawn on the blank canvas (no library parts)', () => {
+  // a front and a back drawn as whole panels, sewn at both sides, tapered to a flared hem
+  const mk = (name: string, x0: number, zone: 'front' | 'back') => {
+    const pc = penPiece(name, [
+      { p: v(x0 + 50, 0), hout: null },
+      { p: v(x0 + 450, 0), hout: null },
+      { p: v(x0 + 520, 1000), hout: null },
+      { p: v(x0 - 20, 1000), hout: null },
+    ])!;
+    return { ...pc, zone, dx: -(x0 + 250), dy: 0 };
+  };
+  const front = mk('Dress front', 0, 'front');
+  const back = mk('Dress back', 800, 'back');
+  const sideLines = (pc: typeof front) => {
+    const ls = pieceLines(pc);
+    return [ls[1].id, ls[3].id];
+  };
+  const [fr, fl] = sideLines(front);
+  const [br, bl] = sideLines(back);
+  const d: DrawnPattern = {
+    pieces: [front, back],
+    seams: [
+      { id: newSeamId(), a: { piece: front.id, edge: fr }, b: { piece: back.id, edge: bl }, reversed: true },
+      { id: newSeamId(), a: { piece: front.id, edge: fl }, b: { piece: back.id, edge: br }, reversed: true },
+    ],
+  };
+
+  it('grades the drawn pieces in every size, wider each size, the side seams still matching', () => {
+    const p = { ...newProjectFromTemplate(BUNDLED_TEMPLATES.find((t) => t.id === 'blank')!, [], 'Sample'), drawn: d };
+    const base = draftProject(p);
+    expect(base.pieces.filter(isDrawnPiece)).toHaveLength(2);
+    const baseOk = diagnose(base).seams.every((s) => s.ok);
+    const sizes = gradeProject(p, { chart: women, sizes: RANGE, base: 'M', from: 'client' });
+    const w = sizes.map((s) => {
+      const pc = s.garments[0].pattern.pieces.find((x) => x.id === front.id)!;
+      const b = bounds(sewingLoop(pc));
+      return b.maxX - b.minX;
+    });
+    for (let i = 1; i < w.length; i++) expect(w[i]).toBeGreaterThan(w[i - 1]);
+    expect(baseOk).toBe(true);
+    for (const s of sizes) expect(s.problems).toEqual([]);
+    // the base size is the pattern as drawn
+    const m = sizes.find((s) => s.size === 'M')!;
+    expect(bounds(sewingLoop(m.garments[0].pattern.pieces.find((x) => x.id === front.id)!)).maxX - bounds(sewingLoop(m.garments[0].pattern.pieces.find((x) => x.id === front.id)!)).minX).toBeCloseTo(
+      w[1],
+      6,
+    );
   });
 });
