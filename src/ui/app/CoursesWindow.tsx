@@ -256,7 +256,7 @@ export function CoursesWindow(props: Props) {
                         ))}
                         <td>{s.average === null ? '-' : `${s.average}%`}</td>
                         <td>{s.award ?? `Not yet (${s.percent}% done)`}</td>
-                        <td className="sub">{r.savedAt}</td>
+                        <td className="sub">{r.savedAt.slice(0, 10)}</td>
                         <td>
                           <button className="link danger" onClick={() => props.onRegister(props.register.filter((x) => x !== r))}>
                             Remove

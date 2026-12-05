@@ -298,7 +298,8 @@ export function parseCourses(text: string): Course[] {
       level: (['Beginner', 'Intermediate', 'Advanced'] as const).includes(c.level) ? c.level : 'Beginner',
       summary: String(c.summary ?? '').slice(0, 1000),
       hours: Math.max(1, Math.min(500, Number(c.hours) || 6)),
-      passMark: Math.max(0, Math.min(100, Number(c.passMark) || 75)),
+      // 0 is a pass mark a teacher may choose: only a missing or broken one becomes 75
+      passMark: c.passMark !== null && c.passMark !== undefined && (c.passMark as unknown) !== '' && Number.isFinite(Number(c.passMark)) ? Math.max(0, Math.min(100, Number(c.passMark))) : 75,
       by: String(c.by ?? 'Teacher').slice(0, 80),
       custom: true,
       units: c.units

@@ -78,7 +78,16 @@ export function certificateSheet(c: Certificate): Sheet {
 }
 
 /** The class register: each student's progress in a course, with their award. */
-export function registerSheet(rows: { name: string; group: string; status: CourseStatus }[], courseTitle: string, date: string, school?: string): Sheet {
+type RegisterRow = { name: string; group: string; status: CourseStatus };
+const REGISTER_ROWS = 40;
+
+/** The class register, 40 students to an A4 page, as many pages as the class needs. */
+export function registerSheets(rows: RegisterRow[], courseTitle: string, date: string, school?: string): Sheet[] {
+  const pages = Math.max(1, Math.ceil(rows.length / REGISTER_ROWS));
+  return Array.from({ length: pages }, (_, k) => registerPage(rows.slice(k * REGISTER_ROWS, (k + 1) * REGISTER_ROWS), courseTitle, date, school, k + 1, pages));
+}
+
+function registerPage(rows: RegisterRow[], courseTitle: string, date: string, school: string | undefined, page: number, pages: number): Sheet {
   const W = 210;
   const H = 297;
   const M = 14;
@@ -88,6 +97,7 @@ export function registerSheet(rows: { name: string; group: string; status: Cours
   text(M, 11, 'CLASS REGISTER', 5.6, { bold: true, color: '#ffffff' });
   text(M, 18.5, `${courseTitle}${school ? ` · ${school}` : ''}`, 3.4, { color: '#dfe6ef' });
   text(W - M, 11, date, 3.2, { anchor: 'end', color: '#dfe6ef' });
+  if (pages > 1) text(W - M, 18.5, `Page ${page} of ${pages}`, 3, { anchor: 'end', color: '#dfe6ef' });
   let y = 34;
   const cols = [M, M + 62, M + 100, M + 124, M + 148, W - M];
   ['Student', 'Group', 'Done', 'Average', 'Award', ''].forEach((h, i) => text(cols[i], y, h, 3, { bold: true, color: MUTED }));
@@ -101,7 +111,7 @@ export function registerSheet(rows: { name: string; group: string; status: Cours
     stroke: INK,
     width: 0.3,
   });
-  for (const r of rows.slice(0, 40)) {
+  for (const r of rows) {
     y += 6.2;
     text(cols[0], y, r.name.slice(0, 32), 3.2, { bold: true });
     text(cols[1], y, r.group.slice(0, 20), 3);
@@ -120,6 +130,5 @@ export function registerSheet(rows: { name: string; group: string; status: Cours
       width: 0.2,
     });
   }
-  if (rows.length > 40) text(M, y + 8, `and ${rows.length - 40} more`, 3, { color: MUTED });
   return { widthMm: W, heightMm: H, ops };
 }

@@ -17,6 +17,7 @@ import {
 } from '../src/learn/courses';
 import { EMPTY_PROGRESS, LESSONS, LearnProgress, parseProgress } from '../src/learn/lessons';
 import { EXERCISES } from '../src/learn/assignments';
+import { registerSheets } from '../src/export/certificate';
 
 const allLessons = (p: LearnProgress, ids: string[]): LearnProgress => ({
   ...p,
@@ -96,6 +97,10 @@ describe('courses', () => {
     reg = addToRegister(reg, r1);
     expect(reg).toHaveLength(1);
     expect(reg[0].scores['ex-ease'].best).toBe(90);
+    // two records saved the same day: the later one is kept whichever is added last
+    const am = parseRecord(serializeRecord(recordScore(p, 'ex-ease', 25, '2026-12-05'), '2026-12-05T09:00:00.000Z'));
+    const pm = parseRecord(serializeRecord(recordScore(p, 'ex-ease', 100, '2026-12-05'), '2026-12-05T16:00:00.000Z'));
+    expect(addToRegister(addToRegister([], pm), am)[0].scores['ex-ease'].best).toBe(100);
     expect(() => parseRecord('{"format":"x"}')).toThrow();
   });
 
@@ -110,5 +115,17 @@ describe('courses', () => {
     expect(back[0].title).toBe('Kaftan in a week');
     expect(back[0].custom).toBe(true);
     expect(back[0].units[0].items).toHaveLength(2);
+    // a pass mark of 0 stays 0; a missing one becomes 75
+    expect(parseCourses(serializeCourses([{ ...c, passMark: 0 }]))[0].passMark).toBe(0);
+    expect(parseCourses(serializeCourses([{ ...c, passMark: undefined as unknown as number }]))[0].passMark).toBe(75);
+  });
+
+  it('prints the whole register, 40 students a page', () => {
+    const st = courseStatus(COURSES[0], EMPTY_PROGRESS);
+    const rows = Array.from({ length: 95 }, (_, i) => ({ name: `Student ${i + 1}`, group: 'Year 1', status: st }));
+    const pages = registerSheets(rows, COURSES[0].title, '2026-12-05');
+    expect(pages).toHaveLength(3);
+    const names = pages.flatMap((pg) => pg.ops.filter((o) => o.t === 'text' && /^Student \d+$/.test(o.text)));
+    expect(names).toHaveLength(95);
   });
 });
