@@ -13,6 +13,8 @@ export interface PieceEdge {
   darts?: number[];
   /** the dart each of `darts` belongs to (Dart.id), in the same order */
   dartIds?: string[];
+  /** a name to show for the line (drawn pieces: "Line 3"); drafted lines are named in tools.ts */
+  label?: string;
 }
 
 export interface Notch {
@@ -43,6 +45,8 @@ export interface PatternPiece {
    * piece it is sewn to (one place per piece cut: two hip pockets, two places).
    */
   appliedTo?: { piece: string; places: { dx: number; dy: number; sx?: number }[] };
+  /** drawn freehand on the mat (core/drawn.ts): it keeps its own place on the mat */
+  drawn?: boolean;
 }
 
 export interface PieceMark {
@@ -77,6 +81,8 @@ export interface Pattern {
   dimensions: Record<string, number>;
   /** edges held in place in 3D instead of sewn (a wrapper tied at the waist) */
   anchors?: { piece: string; edge: string; note: string }[];
+  /** where each drawn piece goes on the body (core/drawn.ts), by piece id */
+  placements?: Record<string, { zone: 'front' | 'back' | 'around' | 'armR' | 'armL' | 'flat'; dx: number; dy: number }>;
 }
 
 export function sewingLoop(piece: PatternPiece): Vec2[] {

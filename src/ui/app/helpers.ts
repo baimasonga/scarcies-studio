@@ -30,8 +30,9 @@ export function storedNum(key: string, fallback: number): number {
 
 /** Copy for a history step. Assets (possibly large photos) are shared, never edited in place. */
 export function cloneProject(p: Project): Project {
-  const { assets, ...rest } = p;
-  return { ...structuredClone(rest), assets: { ...assets } } as Project;
+  // assets and sketch pictures are never changed in place, so history steps share them
+  const { assets, sketches, ...rest } = p;
+  return { ...structuredClone(rest), assets: { ...assets }, ...(sketches ? { sketches } : {}) } as Project;
 }
 
 /** A parameter's value as a drag on it starts: an automatic (0) value counts as what the draft uses. */

@@ -231,7 +231,7 @@ export function MenuBar({ menus, commands, onRan }: MenuBarProps) {
 
 // ---------- workflow stages ----------
 
-export type StageId = 'measure' | 'design' | 'fit' | 'print';
+export type StageId = 'sketch' | 'measure' | 'design' | 'fit' | 'print';
 
 export interface Stage {
   id: StageId;
@@ -245,6 +245,7 @@ export interface Stage {
 
 const STAGE_ICONS: Record<StageId, string> = {
   // a tape measure, a pencil on a block, a figure, scissors
+  sketch: 'M4 20c2-1 3-3 4-6l8-9 3 3-9 8c-3 1-5 2-6 4zM14 7l3 3M4 4h7M4 8h4',
   measure: 'M3.5 12a7 7 0 1014 0 7 7 0 10-14 0M10.5 12h11v4h-11M10.5 9.5a2.5 2.5 0 110 5',
   design: 'M4 20l3.5-11L15 4.5 19.5 9 15 16.5zM4 20l6.5-6.5',
   fit: 'M12 3.5a2 2 0 110 4 2 2 0 110-4M7 9.5h10l-1.5 5h-2l.5 6h-4l.5-6h-2z',

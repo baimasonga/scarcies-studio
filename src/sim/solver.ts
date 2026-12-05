@@ -174,12 +174,16 @@ export function initialPlacement(pattern: Pattern, mesh: ClothMesh, body: BodyMo
     return [R * Math.sin(phi), L.waistY + 20 - y, R * Math.cos(phi)];
   };
   const trousers = trouserPlacement(pattern, body);
+  const drawn = drawnPlacement(pattern, body, Y0, unroll, zAt, clear, layer);
   for (const pr of mesh.pieces) {
+    const pl = pattern.placements?.[pr.id];
     for (let k = pr.start; k < pr.start + pr.count; k++) {
       const x = mesh.rest2D[2 * k];
       const y = mesh.rest2D[2 * k + 1];
       let X: number, Y: number, Z: number;
-      if (SHEET.has(pr.id)) {
+      if (pl) {
+        [X, Y, Z] = drawn(pr.id, pl, x, y);
+      } else if (SHEET.has(pr.id)) {
         // a skirt, peplum or hem ruffle sewn on below is drafted in the bodice's frame, so it hangs on below it
         const s = pr.id.endsWith('ack') ? -1 : 1;
         X = unroll(x);
@@ -248,6 +252,69 @@ export function initialPlacement(pattern: Pattern, mesh: ClothMesh, body: BodyMo
     }
   }
   return out;
+}
+
+/**
+ * Pieces drawn freehand (core/drawn.ts) start where the tailor placed them:
+ * on the curved sheet in front of or behind the body (the same frame as a
+ * drafted bodice), wrapped round the body as a tube, or round an arm as a sleeve.
+ * Each starts at its rest size, so nothing snaps in the first frames.
+ */
+function drawnPlacement(
+  pattern: Pattern,
+  body: BodyModel,
+  Y0: number,
+  unroll: (s: number) => number,
+  zAt: (X: number) => number,
+  clear: (right: boolean, along: number, rho: number) => number,
+  layer: number,
+) {
+  const L = body.landmarks;
+  const loops = new Map<string, { loop: Vec2[]; minX: number; maxX: number; minY: number; maxY: number }>();
+  const shape = (id: string) => {
+    let s = loops.get(id);
+    if (!s) {
+      const pc = pattern.pieces.find((p) => p.id === id);
+      const loop = pc ? sewingLoop(pc) : [];
+      let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+      for (const q of loop) (minX = Math.min(minX, q.x)), (maxX = Math.max(maxX, q.x)), (minY = Math.min(minY, q.y)), (maxY = Math.max(maxY, q.y));
+      s = { loop, minX, maxX, minY, maxY };
+      loops.set(id, s);
+    }
+    return s;
+  };
+  // half the body's width between two heights (body Y, up)
+  const torsoHalf = (yTop: number, yBottom: number) => {
+    let w = 0;
+    for (const st of body.torso) if (st.y <= yTop + 40 && st.y >= yBottom - 40) w = Math.max(w, st.l + st.r);
+    return w || Math.max(0, ...body.torso.map((st) => st.l + st.r));
+  };
+  return (id: string, pl: NonNullable<Pattern['placements']>[string], x: number, y: number): [number, number, number] => {
+    const by = y + pl.dy;
+    if (pl.zone === 'front' || pl.zone === 'back') {
+      const X = unroll(x + pl.dx);
+      return [X, Y0 - by, (pl.zone === 'back' ? -1 : 1) * zAt(X)];
+    }
+    const s = shape(id);
+    if (pl.zone === 'around') {
+      const W = Math.max(1, s.maxX - s.minX);
+      const cx = (s.minX + s.maxX) / 2;
+      const R = Math.max(W / (2 * Math.PI), torsoHalf(Y0 - (s.minY + pl.dy), Y0 - (s.maxY + pl.dy)) + 25 + 25 * layer);
+      const phi = (x - cx) / R;
+      return [R * Math.sin(phi), Y0 - by, R * Math.cos(phi)];
+    }
+    // a sleeve: each row of the piece is a ring round the arm, its middle on top
+    const right = pl.zone === 'armR';
+    const J = right ? L.armJointR : L.armJointL;
+    const d = right ? L.armDirR : L.armDirL;
+    const upv = [(right ? 1 : -1) * -d[1], Math.abs(d[0]), 0];
+    const along = 10 + (y - s.minY) + Math.max(0, pl.dy + s.minY);
+    const [lo, hi] = spanAt(s.loop, y);
+    const hw = Math.max(1, (hi - lo) / 2);
+    const rho = clear(right, along, Math.max(hw / Math.PI, 20) + 15 * layer);
+    const phi = (Math.PI * (x - (lo + hi) / 2)) / hw;
+    return [J[0] + d[0] * along + rho * Math.cos(phi) * upv[0], J[1] + d[1] * along + rho * Math.cos(phi) * upv[1], J[2] - rho * Math.sin(phi)];
+  };
 }
 
 /** Left and right edge of a piece's outline at height y (piece coordinates). */
