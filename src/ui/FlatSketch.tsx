@@ -11,11 +11,26 @@ import type { PartCategory } from '../core/partsLibrary';
 const path = (pts: Vec2[], close = true) => pts.map((q, i) => `${i ? 'L' : 'M'}${q.x.toFixed(1)} ${q.y.toFixed(1)}`).join(' ') + (close ? ' Z' : '');
 
 /** The sleeve laid out from the armhole, front half only, arm held out. */
-function sleeveShape(front: PatternPiece, sleeve: PatternPiece, cuff: PatternPiece | undefined, side: 1 | -1, armholeDepth: number, ruffleDepth = 0) {
-  const sh = front.edges.find((e) => e.id === 'shoulderR')!.points[1];
-  const arm = front.edges.find((e) => e.id === 'armholeR')!.points;
+/**
+ * A line's points on any of these pieces: whole, or joined back from its two
+ * parts when princess seams cut it (`${id}~1` then `${id}~2`). Null if missing.
+ */
+function edgePts(pieces: PatternPiece[], id: string): Vec2[] | null {
+  const find = (x: string) => pieces.flatMap((pc) => pc.edges).find((e) => e.id === x)?.points;
+  const whole = find(id);
+  if (whole) return whole;
+  const a = find(`${id}~1`);
+  const b = find(`${id}~2`);
+  return a && b ? [...a, ...b.slice(1)] : (a ?? b ?? null);
+}
+
+function sleeveShape(fronts: PatternPiece[], sleeve: PatternPiece, cuff: PatternPiece | undefined, side: 1 | -1, armholeDepth: number, ruffleDepth = 0) {
+  const shoulder = edgePts(fronts, 'shoulderR');
+  const arm = edgePts(fronts, 'armholeR');
+  const capF = edgePts([sleeve], 'capFront');
+  if (!shoulder || !arm || !capF) return null;
+  const sh = shoulder[shoulder.length - 1];
   const U = arm[arm.length - 1];
-  const capF = sleeve.edges.find((e) => e.id === 'capFront')!.points;
   const T = Math.max(1, -capF[0].x);
   const d = v(Math.sin(0.95), Math.cos(0.95));
   const map = (q: Vec2) => {
@@ -63,9 +78,13 @@ export function FlatSketch({ pattern, highlight, size = 120, label }: { pattern:
   const keep = (pts: Vec2[]) => (all.push(...pts), pts);
   const hi = (cats: PartCategory[]) => (highlight && cats.includes(highlight) ? 'hi' : '');
 
-  const sleeves = front && sleeve ? ([1, -1] as const).map((sd) => sleeveShape(front, sleeve, cuff, sd, D.armholeDepth, sleeveRuffle ? D.sleeveRuffleDepth ?? 80 : 0)) : [];
+  // princess seams cut the front into a centre panel and side panels: the body is drawn from all three
+  const sideFronts = ['sideFront#R', 'sideFront#L'].map(piece).filter((x): x is PatternPiece => !!x);
+  const fronts = front ? [front, ...sideFronts] : [];
+  const sleeves = front && sleeve ? ([1, -1] as const).map((sd) => sleeveShape(fronts, sleeve, cuff, sd, D.armholeDepth, sleeveRuffle ? D.sleeveRuffleDepth ?? 80 : 0)).filter((x): x is NonNullable<typeof x> => !!x) : [];
   sleeves.forEach((x) => (keep(x.outline), x.band && keep(x.band), x.ruffle && keep(x.ruffle)));
   const body = front ? keep(sewingLoop(front)) : null;
+  const sidePanels = sideFronts.map((x) => keep(sewingLoop(x)));
   const skirt = sf ? keep(sewingLoop(sf)) : null;
   const pep = peplum ? keep(sewingLoop(peplum)) : null;
   // the hem ruffle drawn gathered: as wide as the hem it is sewn to, its lower edge waved
@@ -140,6 +159,9 @@ export function FlatSketch({ pattern, highlight, size = 120, label }: { pattern:
       {sleeves.map((x, i) => x.ruffle && <path key={`r${i}`} d={path(x.ruffle)} className={`pc ${hi(['ruffle'])}`} />)}
       {hat && <path d={path(hat)} className={`pc ${hi(['headwear'])}`} />}
       {body && <path d={path(body)} className={`pc ${hi(['body', 'length', 'hem'])}`} />}
+      {sidePanels.map((x, i) => (
+        <path key={`sp${i}`} d={path(x)} className={`pc ${hi(['body', 'length', 'hem'])}`} />
+      ))}
       {yoke && <path d={path(sewingLoop(yoke))} className={`pc yoke ${hi(['yoke'])}`} />}
       {collarBand && <path d={path(collarBand)} className={`pc ${hi(['collar'])}`} />}
       {neckLine && <path d={path(neckLine, false)} className={`line neck ${hi(['neckline'])}`} />}

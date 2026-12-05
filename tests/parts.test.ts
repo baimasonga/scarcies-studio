@@ -1,4 +1,7 @@
 import { describe, it, expect } from 'vitest';
+import { createElement } from 'react';
+import { renderToString } from 'react-dom/server';
+import { FlatSketch } from '../src/ui/FlatSketch';
 import { draftParts, DEFAULT_PARTS, PARTS_PARAM_INFO, necklineShape, partsParamShown } from '../src/core/parts';
 import { GARMENT_PARTS, OUTFITS, PART_CATEGORIES, outfitDesign, partInUse, withPart, partById } from '../src/core/partsLibrary';
 import { DEFAULT_MEASUREMENTS, Measurements } from '../src/core/measurements';
@@ -267,6 +270,18 @@ describe('peplum, ruffles and headwear', () => {
     const ease = (mm: typeof m) => draftParts(mm, { ...DEFAULT_PARTS, body: 2, princess: 1 }).seams.find((x) => x.id === 'princessFR')!.ease;
     expect(ease({ ...m, underBust: m.chest - 220 })).toBeGreaterThan(ease({ ...m, underBust: m.chest - 80 }));
     expect(partById('body-princess')!.sets.princess).toBe(1);
+  });
+
+  it('the flat sketch draws princess panels with every sleeve and cuff, as the Parts panel shows them', () => {
+    const m = { ...DEFAULT_MEASUREMENTS, bustPoint: 250, bustSpan: 190, underBust: 760 } as Measurements;
+    for (const princess of [0, 1, 2])
+      for (let sleeve = 0; sleeve < PARTS_PARAM_INFO.length && sleeve < 6; sleeve++)
+        for (const cuff of [0, 1]) {
+          const pat = draftParts(m, { ...DEFAULT_PARTS, body: 2, princess, sleeve, cuff });
+          const html = renderToString(createElement(FlatSketch, { pattern: pat, size: 92 }));
+          expect(html).toMatch(/<svg/);
+          if (princess) expect((html.match(/class="pc/g) ?? []).length).toBeGreaterThanOrEqual(3);
+        }
   });
 
   it('a princess-line kaba drapes on the body with its panels sewn', () => {
