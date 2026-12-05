@@ -34,7 +34,7 @@ import { LearnPanel, LearnTab, TermProvider } from './Learn';
 import { LESSONS, LearnAction, LearnEvent, LearnProgress, parseProgress } from '../learn/lessons';
 import { learnState } from '../learn/state';
 import { termById } from '../learn/glossary';
-import { Assignment, Exercise, grade as gradeAssignment } from '../learn/assignments';
+import { Assignment, EXERCISES, Exercise, grade as gradeAssignment } from '../learn/assignments';
 import { exerciseProject } from '../learn/start';
 import { worksheet } from '../export/worksheet';
 import { buildPdf } from '../export/pdf';
@@ -49,6 +49,8 @@ import { useGrading } from './app/useGrading';
 import { useCuttingRoom } from './app/useCuttingRoom';
 import { useWorkshop } from './app/useWorkshop';
 import { useCollections } from './app/useCollections';
+import { useCourses } from './app/useCourses';
+import { recordScore } from '../learn/courses';
 import { MirrorPanel, CLOTH_VIEWS } from './app/MirrorPanel';
 import type { ClothView } from './FittingRoom';
 import { POSES, poseById } from '../sim/pose';
@@ -899,7 +901,7 @@ export function App() {
         saveProject(e.shiftKey);
         return;
       }
-      if (typing || tab !== 'studio' || libTab || partsTab || paletteOpen || newOpen || sheetOpen || cbook.open || grading.open || cutroom.open || workshop.open || collections.open) return;
+      if (typing || tab !== 'studio' || libTab || partsTab || paletteOpen || newOpen || sheetOpen || cbook.open || grading.open || cutroom.open || workshop.open || collections.open || courses.open) return;
       if (mod && e.key.toLowerCase() === 'z') {
         e.preventDefault();
         e.shiftKey ? redo() : undo();
@@ -1290,6 +1292,17 @@ export function App() {
     setProgress({ ...progress, student: st });
     if (assignment && !assignment.submittedAt) updateTop((p) => (p.assignment!.student = { ...st }), 'Student name', 'student-name');
   };
+  // courses: lessons and exercises in units, marks kept from Check my work, certificates and the class register
+  const courses = useCourses({
+    progress,
+    onStudent: setStudent,
+    onLesson: startLesson,
+    onExercise: (id) => {
+      const ex = EXERCISES.find((x) => x.id === id);
+      if (ex) startExercise(ex);
+    },
+    setNotice,
+  });
   const saveWorksheet = async () => {
     const lessonsDone = LESSONS.filter((l) => (progress.done[l.id]?.length ?? 0) >= l.steps.length).map((l) => l.title);
     // marked on the main garment, whichever garment tab is open
@@ -1381,6 +1394,7 @@ export function App() {
     ...cbook.commands,
     ...workshop.commands,
     ...collections.commands,
+    ...courses.commands,
     // Library
     ...LIB_NAMES.map(([t, label, keys]) => ({ id: `lib.${t}`, group: 'Library', label, keys, run: () => setLibTab(t) })),
     // Tools
@@ -1464,7 +1478,7 @@ export function App() {
     />
   );
   const commandMap = new Map(commandList.map((c) => [c.id, c]));
-  const overlayOpen = paletteOpen || newOpen || sheetOpen || !!libTab || !!partsTab || cbook.open || grading.open || cutroom.open || workshop.open || collections.open;
+  const overlayOpen = paletteOpen || newOpen || sheetOpen || !!libTab || !!partsTab || cbook.open || grading.open || cutroom.open || workshop.open || collections.open || courses.open;
   useHotkeys(commandList, overlayOpen, pushRecent);
   const initials = project.client.name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('') || '?';
 
@@ -1779,6 +1793,7 @@ export function App() {
       {cutroom.dialogs}
       {workshop.dialogs}
       {collections.dialogs}
+      {courses.dialogs}
       {sheetOpen && (
         <ShortcutSheet
           menus={MENUS}
@@ -1823,6 +1838,7 @@ export function App() {
           onHandIn={handIn}
           onWorksheet={saveWorksheet}
           onMakeAssignment={makeAssignment}
+          onScored={(id, percent) => EXERCISES.some((x) => x.id === id) && setProgress(recordScore(progress, id, percent, new Date().toISOString().slice(0, 10)))}
         />
       )}
     </div>
