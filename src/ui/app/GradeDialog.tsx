@@ -74,6 +74,7 @@ export function GradeDialog({ project, charts, onCharts, onResetCharts, initial,
   const shown = nest.find((n) => n.key === pieceKey) ?? nest[0];
   const shownRow = table.find((r) => r.id === shown?.key);
   const problems = graded.flatMap((s) => s.problems.map((p) => `${s.size}: ${p}`));
+  const sampleProblems = graded[0]?.sampleProblems ?? 0;
   const n1 = (mm: number) => (unit === 'cm' ? (mm / 10).toFixed(1) : (mm / 25.4).toFixed(2));
   const toggle = (s: SizeId) => setSizes(sizes.includes(s) ? sizes.filter((x) => x !== s) : [...sizes, s]);
   const step = (vals: Partial<Record<SizeId, number>>, s: SizeId) => {
@@ -301,7 +302,9 @@ export function GradeDialog({ project, charts, onCharts, onResetCharts, initial,
             <h3>Seam check</h3>
             {problems.length === 0 ? (
               <p className="sub" data-testid="grade-seams-ok">
-                Every seam meets in every size.
+                {sampleProblems
+                  ? `Grading breaks no seam. The design itself has ${sampleProblems} seam${sampleProblems > 1 ? 's' : ''} that do not meet, the same in every size: fix ${sampleProblems > 1 ? 'them' : 'it'} on the mat (Garment > Seam check).`
+                  : 'Every seam meets in every size.'}
               </p>
             ) : (
               <ul className="grade-problems" data-testid="grade-problems">

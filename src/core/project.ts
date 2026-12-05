@@ -19,6 +19,8 @@ import { bounds, round } from './geometry';
 import { Pattern, sewingLoop } from './pattern';
 import { Alteration, Fitting, PieceFabric, effectiveGarment, visibleShapes } from './layers';
 import { applyShapes } from './shape';
+import { DrawnPattern, withDrawn } from './drawn';
+import type { SketchBook } from './sketch';
 import type { Assignment } from '../learn/assignments';
 
 export const PROJECT_FORMAT = 'scarcies-studio-project';
@@ -130,6 +132,13 @@ export interface Project {
   parts?: EnsemblePart[];
   /** a class assignment or practice exercise: the brief, its checks, and who handed it in */
   assignment?: Assignment;
+  /**
+   * Pattern pieces the tailor drew freehand on the mat, and how they are sewn
+   * (core/drawn.ts). They belong to the main garment. Optional: older apps drop them.
+   */
+  drawn?: DrawnPattern;
+  /** fashion sketches and flats drawn in the Sketch workspace (core/sketch.ts). Optional. */
+  sketches?: SketchBook;
 }
 
 /** One garment of an ensemble, other than the main one. */
@@ -385,7 +394,7 @@ export function designParams(p: Project): GarmentParams {
 }
 
 export function draftProject(p: Project): Pattern {
-  return applyShapes(projectGarment(p).draft(p.client.measurements, designParams(p)), visibleShapes(p.alterations));
+  return applyShapes(withDrawn(projectGarment(p).draft(p.client.measurements, designParams(p)), p.drawn), visibleShapes(p.alterations));
 }
 
 /** Fabric for one piece: the Fabric Fill choice for that piece, else the main fabric. */
@@ -419,6 +428,8 @@ export function partView(p: Project, index: number): Project {
     pieceFabrics: part.pieceFabrics,
     motifs: part.motifs,
     trims: part.trims,
+    // drawn pieces belong to the main garment
+    drawn: undefined,
   };
 }
 
@@ -439,6 +450,7 @@ export function writePartView(full: Project, index: number, view: Project): Proj
     pieceFabrics: full.pieceFabrics,
     motifs: full.motifs,
     trims: full.trims,
+    drawn: full.drawn,
     parts,
   };
 }
