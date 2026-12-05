@@ -25,7 +25,7 @@ export const MENUS: Menu[] = [
     id: 'view',
     label: 'View',
     mnemonic: 'V',
-    items: ['stage.measure', 'stage.design', 'stage.fit', 'stage.print', '-', 'view.zoomIn', 'view.zoomOut', 'view.fit', '-', { label: 'Fitting mirror', items: ['mirror.window', 'mirror.float', 'mirror.dock', '-', 'mirror.front', 'mirror.side', 'mirror.back', '-', 'cloth.print', 'cloth.check', 'cloth.stretch', 'cloth.ease', '-', 'mirror.pull', 'mirror.resew', 'sim.pause'] }, { label: 'Mannequin pose', items: POSES.map((ps) => `pose.${ps.id}`) }, 'view.ghost', 'view.seamLengths', '-', 'panel.inspector', 'panel.mirror', 'panel.layers', 'panel.history', '-', 'panel.dock', 'panel.collapse', 'view.focus'],
+    items: ['stage.measure', 'stage.design', 'stage.fit', 'stage.print', '-', 'view.zoomIn', 'view.zoomOut', 'view.fit', '-', { label: 'Fitting mirror', items: ['mirror.window', 'mirror.float', 'mirror.dock', '-', 'mirror.front', 'mirror.side', 'mirror.back', '-', 'cloth.print', 'cloth.check', 'cloth.stretch', 'cloth.ease', '-', 'mirror.layers', 'mirror.pull', 'mirror.resew', 'sim.pause'] }, { label: 'Mannequin pose', items: POSES.map((ps) => `pose.${ps.id}`) }, 'view.ghost', 'view.seamLengths', '-', 'panel.inspector', 'panel.mirror', 'panel.layers', 'panel.history', '-', 'panel.dock', 'panel.collapse', 'view.focus'],
   },
   { id: 'help', label: 'Help', mnemonic: 'H', items: ['help.learn', 'help.practice', 'help.glossary', 'help.beginner', '-', 'help.shortcuts', 'app.palette', '-', 'help.about'] },
 ];

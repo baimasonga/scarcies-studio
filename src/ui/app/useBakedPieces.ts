@@ -43,7 +43,7 @@ export function useBakedPieces(project: Project, pattern: Pattern, worn: ReturnT
     }, 120);
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pattern, project.fabric, project.pieceFabrics, project.motifs, project.trims, images, worn, active]);
+  }, [pattern, project.fabric, project.pieceFabrics, project.motifs, project.trims, project.textureLayers, project.layerOrder, images, worn, active]);
 
   return { baked, bakedUrls, bakedAll };
 }

@@ -1028,6 +1028,50 @@ try {
   check('Seam lengths: every piece on the mat shows its edge lengths, and the kaftan seams all match their partners', seamLabels.groups > 2 && seamLabels.ok > 4 && seamLabels.bad === 0, seamLabels);
   await page.click('[data-testid=menu-view]');
   await page.click('[data-testid="cmd-view.seamLengths"]');
+  // --- texture layers: a piece's stack of prints, dyes, topstitching, motifs and trims, edited from the mirror ---
+  const TX = '[data-testid=mirror-textures] ';
+  await page.click('[data-testid=mirror-tex]');
+  await page.selectOption(`${TX}[data-testid=mirror-tex-piece]`, 'front');
+  const texBefore = await frontPixels();
+  await page.click(`${TX}[data-testid=tex-add-colour]`);
+  await page.fill(`${TX}[data-testid=tex-colour]`, '#c0392b');
+  await page.click(`${TX}[data-testid=mirror-tex-back]`);
+  await page.click(`${TX}[data-testid=tex-add-print]`);
+  await page.check(`${TX}[data-testid=tex-band]`);
+  await page.click(`${TX}[data-testid=mirror-tex-back]`);
+  await page.click(`${TX}[data-testid=tex-add-stitch]`);
+  await page.click(`${TX}[data-testid=mirror-tex-back]`);
+  await page.waitForTimeout(1200);
+  const texLayers = await H(() => window.__scarcies.getProject().textureLayers.map((l) => ({ id: l.id, kind: l.kind, band: !!l.band, colour: l.colour })));
+  const texOrder = await H(() => [...document.querySelectorAll('[data-testid=mirror-textures] [data-testid^=tex-row-]')].map((e) => e.dataset.testid.slice(8)));
+  const texAfter = await frontPixels();
+  let texChanged = 0;
+  for (let i = 0; i < texBefore.data.length; i += 4) if (Math.abs(texBefore.data[i] - texAfter.data[i]) + Math.abs(texBefore.data[i + 2] - texAfter.data[i + 2]) > 60) texChanged++;
+  const texBaked = await H(() => window.__scarcies.baked('front'));
+  await page.screenshot({ path: `${OUT}/texture-layers.png` });
+  check('Texture layers: a dye, a border print and topstitching on the front show on the garment in the mirror, the stitching with relief and shine', texLayers.length === 3 && texLayers[0].colour === '#c0392b' && texLayers[1].band && texChanged > 3000 && texBaked?.relief && texBaked?.rough && texOrder[0] === texLayers[2].id, { texLayers, texOrder, texChanged, texBaked });
+  // the stitching to the bottom of the stack, then click the garment to pick a piece
+  const stitchId = texLayers[2].id;
+  for (let k = 0; k < 6; k++) {
+    const btn = page.locator(`${TX}[data-testid=tex-down-${stitchId}]`);
+    if (await btn.isDisabled()) break;
+    await btn.click();
+  }
+  const orderAfter = await H(() => window.__scarcies.getProject().layerOrder.front);
+  await page.click('[data-testid=mirror-tex]');
+  const texBox = await page.locator('[data-testid=mirror] .fitting-host canvas').boundingBox();
+  let pickedPiece = null;
+  for (const [fx, fy] of [[0.5, 0.5], [0.5, 0.6], [0.48, 0.42], [0.52, 0.7]]) {
+    await page.mouse.click(texBox.x + texBox.width * fx, texBox.y + texBox.height * fy);
+    await page.waitForTimeout(300);
+    pickedPiece = await H(() => document.querySelector('[data-testid=mirror-tex-piece]')?.value ?? null);
+    if (pickedPiece) break;
+  }
+  await page.click(`${TX}[data-testid=tex-pick-${stitchId}]`);
+  await page.click(`${TX}[data-testid=tex-delete]`);
+  const texLeft = await H(() => window.__scarcies.getProject().textureLayers.length);
+  check('Texture layers: reorder moves the stitching to just above the fabric, a click on the garment opens its piece, and a layer can be deleted', orderAfter[0] === stitchId && ['front', 'back'].includes(pickedPiece) && texLeft === 2, { orderAfter, pickedPiece, texLeft });
+  await page.click('[data-testid=mirror-tex]');
   // --- client book, and the fabric and price calculator ---
   await page.click('[data-testid=menu-view]');
   await page.click('[data-testid="cmd-stage.measure"]');
