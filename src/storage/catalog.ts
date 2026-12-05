@@ -31,6 +31,7 @@ export const STORED_RECORDS: StoredRecord[] = [
   { key: 'scarcies.mirror', what: 'Fit mirror docked, floating or in its own window', sync: 'device' },
   { key: 'scarcies.dockW', what: 'Right-hand dock width', sync: 'device' },
   { key: 'scarcies.dockSplit', what: 'Dock split between panels', sync: 'device' },
+  { key: 'scarcies.drapeQuality', what: 'Drape detail: automatic, full or phone', sync: 'device' },
   { key: 'scarcies.dockSplitFit', what: 'Dock split on the Fit stage', sync: 'device' },
 ];
 

@@ -169,7 +169,8 @@ export function CuttingMat(props: Props) {
   const RULER = 24;
   const fit = () => {
     const pad = 50;
-    const s = Math.min((size.w - RULER - 2 * pad) / extent.w, (size.h - RULER - 2 * pad - 60) / extent.h);
+    // small screens (a phone on its side) can leave less room than the padding: never fit to a zero or flipped scale
+    const s = Math.max(0.04, Math.min((size.w - RULER - 2 * pad) / extent.w, (size.h - RULER - 2 * pad - 60) / extent.h));
     setView({ s, tx: RULER + (size.w - RULER - extent.w * s) / 2, ty: RULER + pad + 10 });
   };
   // keep the whole pattern in view as the window settles, until the user pans or zooms
@@ -225,6 +226,48 @@ export function CuttingMat(props: Props) {
     };
     el.addEventListener('wheel', onWheel, { passive: false });
     return () => el.removeEventListener('wheel', onWheel);
+  }, []);
+
+  // phones and tablets: two fingers pinch to zoom and slide to move the mat
+  // (one finger still draws and drags like the mouse, through pointer events)
+  useEffect(() => {
+    const el = wrap.current!;
+    let last: { d: number; x: number; y: number } | null = null;
+    const two = (e: TouchEvent) => {
+      const [a, b] = [e.touches[0], e.touches[1]];
+      const r = el.getBoundingClientRect();
+      return { d: Math.hypot(a.clientX - b.clientX, a.clientY - b.clientY) || 1, x: (a.clientX + b.clientX) / 2 - r.left, y: (a.clientY + b.clientY) / 2 - r.top };
+    };
+    const start = (e: TouchEvent) => {
+      if (e.touches.length !== 2) return;
+      e.preventDefault();
+      last = two(e);
+      setDrag(null); // the first finger's stroke is not a drawing after all
+    };
+    const move = (e: TouchEvent) => {
+      if (e.touches.length !== 2 || !last) return;
+      e.preventDefault();
+      const n = two(e);
+      const prev = last;
+      fitted.current = true;
+      setView((vw) => ({ ...vw, tx: vw.tx + n.x - prev.x, ty: vw.ty + n.y - prev.y }));
+      zoomAt(n.x, n.y, n.d / prev.d);
+      last = n;
+    };
+    const end = (e: TouchEvent) => {
+      if (e.touches.length < 2) last = null;
+    };
+    el.addEventListener('touchstart', start, { passive: false });
+    el.addEventListener('touchmove', move, { passive: false });
+    el.addEventListener('touchend', end);
+    el.addEventListener('touchcancel', end);
+    return () => {
+      el.removeEventListener('touchstart', start);
+      el.removeEventListener('touchmove', move);
+      el.removeEventListener('touchend', end);
+      el.removeEventListener('touchcancel', end);
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const screen = (e: { clientX: number; clientY: number }) => {

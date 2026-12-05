@@ -1,7 +1,12 @@
 // The fitting mirror: the 3D view of the garment on the client, with its view
 // buttons. It floats over the mat, sits in the panel dock or has its own window.
+import { lazy, Suspense } from 'react';
 import type { ComponentPropsWithoutRef, PointerEvent, RefObject } from 'react';
-import { ClothView, FittingRoom, FittingRoomHandle } from '../FittingRoom';
+import type { ClothView, FittingRoom as FittingRoomType, FittingRoomHandle } from '../FittingRoom';
+
+// The 3D engine (three.js) and the mirror load as their own chunk, after the
+// pattern tools are on screen: a phone on slow data sees the app sooner.
+const FittingRoom = lazy(() => import('../FittingRoom').then((m) => ({ default: m.FittingRoom })));
 import type { FittedMannequin } from '../../sim/mannequin';
 import { POSES, poseById } from '../../sim/pose';
 
@@ -20,7 +25,7 @@ export interface MirrorPanelProps {
   paused: boolean;
   fitting: RefObject<FittingRoomHandle>;
   /** what the 3D view shows */
-  room: ComponentPropsWithoutRef<typeof FittingRoom>;
+  room: ComponentPropsWithoutRef<typeof FittingRoomType>;
   /** the realistic mannequin fitted to the client, or null for the simple shape */
   fit: FittedMannequin | null;
   armAngleDeg: number;
@@ -105,7 +110,9 @@ export function MirrorPanel({ mirrorAt, paused, fitting, room, fit, armAngleDeg,
           </select>
         </label>
       </div>
-      <FittingRoom ref={fitting} {...room} />
+      <Suspense fallback={<div className="mirror-loading">Loading the fitting mirror…</div>}>
+        <FittingRoom ref={fitting} {...room} />
+      </Suspense>
       <details className="approx">
         <summary>What the avatar and cloth approximate</summary>
         {fit ? (

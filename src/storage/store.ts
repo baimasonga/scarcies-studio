@@ -86,3 +86,21 @@ export function appStore(): KeyValueStore {
 export function setAppStore(s: KeyValueStore | null) {
   current = s;
 }
+
+/**
+ * Web build: keep records in IndexedDB (moving any from local storage across).
+ * The Windows app keeps local storage, unchanged. Falls back to local storage if
+ * IndexedDB is missing or refuses to open (some private-browsing modes).
+ */
+export async function startIndexedDbIfWeb(isDesktop: boolean): Promise<'indexeddb' | 'localstorage'> {
+  if (isDesktop || typeof indexedDB === 'undefined') return 'localstorage';
+  try {
+    const { cachedStore, indexedDbBackend } = await import('./idb');
+    const s = await cachedStore(await indexedDbBackend(), { legacy: localStore, onWriteError: (key, e) => console.error(`could not save ${key} on this device`, e) });
+    setAppStore(s);
+    return 'indexeddb';
+  } catch (e) {
+    console.warn('IndexedDB unavailable, keeping records in local storage', e);
+    return 'localstorage';
+  }
+}
