@@ -1082,6 +1082,25 @@ try {
     gradeCols >= 6 && nestLoops >= 6 && seamsOk === 1 && widths.length >= 5 && widths.every((w, i) => i === 0 || w > widths[i - 1]) && gradeCols2 === gradeCols + 1 && /graded-nest\.pdf$/.test(gradeDl.suggestedFilename()),
     { gradeCols, gradeCols2, nestLoops, seamsOk, widths, file: gradeDl.suggestedFilename() });
   await page.keyboard.press('Escape');
+
+  // Cutting room: a marker for a run of sizes through layers, bundles and tickets
+  await page.click('[data-testid=menu-garment]');
+  await page.click('[data-testid="cmd-garment.cut"]');
+  await page.waitForSelector('[data-testid=cut-marker]');
+  const oneLen = parseFloat((await page.textContent('[data-testid=cut-length]')) ?? '');
+  await page.click('[data-testid=cut-more-M]');
+  await page.click('[data-testid=cut-more-L]');
+  await page.fill('[data-testid=cut-plies]', '12');
+  await page.waitForFunction(() => /36 garments/.test(document.querySelector('[data-testid=cut-stats]')?.textContent ?? ''), null, { timeout: 30000 });
+  const runLen = parseFloat((await page.textContent('[data-testid=cut-length]')) ?? '');
+  const eff = parseFloat((await page.textContent('[data-testid=cut-efficiency]')) ?? '');
+  const bundleRows = await page.locator('[data-testid=cut-bundles] tbody tr').count();
+  await page.screenshot({ path: `${OUT}/cutting-room.png` });
+  const [cutDl] = await Promise.all([page.waitForEvent('download', { timeout: 15000 }), page.click('[data-testid=cut-print-all]')]);
+  check('Cutting room: a marker for three garments is longer than for one, uses the cloth well, 12 layers make 36 garments in bundles, the cutting order and tickets print',
+    oneLen > 0 && runLen > oneLen && eff >= 50 && bundleRows >= 6 && /cutting-order\.pdf$/.test(cutDl.suggestedFilename()),
+    { oneLen, runLen, eff, bundleRows, file: cutDl.suggestedFilename() });
+  await page.keyboard.press('Escape');
   check('no network requests outside the app (bundled assets only)', external.length === 0, { external });
   check('no page errors', errors.length === 0, { errors });
 } catch (e) {
