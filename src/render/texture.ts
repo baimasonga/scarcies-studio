@@ -135,23 +135,14 @@ function clipBand(ctx: CanvasRenderingContext2D, band: Band | undefined, minX: n
 }
 
 /**
- * Draw one stack entry. `paint` is null for the real colours (the colour
- * channel), or '#fff' / '#000' for the relief and shine channels, where only
- * the entry's shape matters; the caller sets how strongly with globalAlpha.
+ * Draw one stack entry in its own colours, in piece millimetres.
  */
-function drawEntry(ctx: CanvasRenderingContext2D, e: StackEntry, piece: PatternPiece, images: Map<string, HTMLImageElement>, area: { minX: number; minY: number; widthMm: number; heightMm: number }, paint: '#fff' | '#000' | null) {
+function drawEntry(ctx: CanvasRenderingContext2D, e: StackEntry, piece: PatternPiece, images: Map<string, HTMLImageElement>, area: { minX: number; minY: number; widthMm: number; heightMm: number }) {
   const { minX, minY, widthMm, heightMm } = area;
-  // a shape in one flat grey: draw the image, then fill over it keeping its alpha
-  const silhouette = (draw: () => void) => {
-    if (!paint) return draw();
-    ctx.filter = paint === '#fff' ? 'brightness(0) invert(1)' : 'brightness(0)';
-    draw();
-    ctx.filter = 'none';
-  };
   if (e.kind === 'trim') {
     const ed = piece.edges.find((x) => x.id === e.item.edgeId);
     const img = images.get(e.item.assetId);
-    if (ed && img) silhouette(() => drawTrim(ctx, bridgedPoints(ed), img, e.item.widthMm));
+    if (ed && img) drawTrim(ctx, bridgedPoints(ed), img, e.item.widthMm);
     return;
   }
   if (e.kind === 'motif') {
@@ -162,24 +153,21 @@ function drawEntry(ctx: CanvasRenderingContext2D, e: StackEntry, piece: PatternP
     ctx.save();
     ctx.translate(m.x, m.y);
     ctx.rotate((m.rotationDeg * Math.PI) / 180);
-    silhouette(() => ctx.drawImage(img, -m.widthMm / 2, -h / 2, m.widthMm, h));
+    ctx.drawImage(img, -m.widthMm / 2, -h / 2, m.widthMm, h);
     ctx.restore();
     return;
   }
   const l = e.item;
   ctx.save();
   if (l.kind === 'stitch') {
-    drawStitch(ctx, piece, l, paint ?? l.colour ?? '#f3e7c9');
+    drawStitch(ctx, piece, l, l.colour ?? '#f3e7c9');
     ctx.restore();
     return;
   }
   clipBand(ctx, l.band, minX, widthMm);
   const top = l.band ? Math.min(l.band.top, l.band.bottom) : minY;
   const bottom = l.band ? Math.max(l.band.top, l.band.bottom) : minY + heightMm;
-  if (paint) {
-    ctx.fillStyle = paint;
-    ctx.fillRect(minX, top, widthMm, bottom - top);
-  } else if (l.kind === 'colour') {
+  if (l.kind === 'colour') {
     if (l.fadeTo) {
       const g = ctx.createLinearGradient(0, top, 0, bottom);
       g.addColorStop(0, l.colour ?? '#ffffff');
@@ -248,36 +236,49 @@ export function bakePiece(piece: PatternPiece, project: Project, images: Map<str
     ctx.save();
     ctx.globalAlpha = look.opacity;
     ctx.globalCompositeOperation = compositeOp(look.blend);
-    drawEntry(ctx, e, piece, images, area, null);
+    drawEntry(ctx, e, piece, images, area);
     ctx.restore();
   }
   const out: BakedPiece = { pieceId: piece.id, canvas, minX, minY, widthMm, heightMm, pxPerMm: k };
   // relief and shine only exist where something raised or glossy was added
-  if (stack.some((x) => x.look.relief > 0)) {
-    const { c, x } = make();
-    x.fillStyle = '#000';
-    x.fillRect(minX, minY, widthMm, heightMm);
-    // only raised things add height: a dye over embroidery leaves the embroidery raised
-    for (const { e, look } of stack.filter((y) => y.look.relief > 0)) {
+  const raised = stack.filter((y) => y.look.relief > 0 || y.look.shine > 0);
+  if (raised.length) {
+    const relief = stack.some((y) => y.look.relief > 0) ? make() : null;
+    const rough = stack.some((y) => y.look.shine > 0) ? make() : null;
+    if (relief) (relief.x.fillStyle = '#000'), relief.x.fillRect(minX, minY, widthMm, heightMm);
+    if (rough) (rough.x.fillStyle = grey(ROUGH_CLOTH)), rough.x.fillRect(minX, minY, widthMm, heightMm);
+    // each entry's shape, drawn once in colour on a scratch canvas and turned into a flat mask
+    const scratch = make();
+    const px = (x: CanvasRenderingContext2D) => x.setTransform(1, 0, 0, 1, 0, 0);
+    const mm = (x: CanvasRenderingContext2D) => x.setTransform(k, 0, 0, k, -minX * k, -minY * k);
+    const mask = (colour: string) => {
+      const x = scratch.x;
       x.save();
-      x.globalAlpha = look.opacity * look.relief;
-      drawEntry(x, e, piece, images, area, '#fff');
+      px(x);
+      x.globalCompositeOperation = 'source-in';
+      x.fillStyle = colour;
+      x.fillRect(0, 0, scratch.c.width, scratch.c.height);
       x.restore();
-    }
-    out.relief = c;
-  }
-  if (stack.some((x) => x.look.shine > 0)) {
-    const { c, x } = make();
-    x.fillStyle = grey(ROUGH_CLOTH);
-    x.fillRect(minX, minY, widthMm, heightMm);
-    for (const { e, look } of stack.filter((y) => y.look.shine > 0)) {
-      x.save();
+    };
+    const stamp = (into: CanvasRenderingContext2D, alpha: number) => {
+      into.save();
+      px(into);
+      into.globalAlpha = alpha;
+      into.drawImage(scratch.c, 0, 0);
+      into.restore();
+    };
+    for (const { e, look } of raised) {
+      px(scratch.x);
+      scratch.x.clearRect(0, 0, scratch.c.width, scratch.c.height);
+      mm(scratch.x);
+      drawEntry(scratch.x, e, piece, images, area);
+      // only raised things add height: a dye over embroidery leaves the embroidery raised
+      if (relief && look.relief > 0) (mask('#fff'), stamp(relief.x, look.opacity * look.relief));
       // black over the cloth's grey at this strength leaves ROUGH_CLOTH - (ROUGH_CLOTH - ROUGH_SHINY) * shine
-      x.globalAlpha = (look.opacity * (ROUGH_CLOTH - ROUGH_SHINY) * look.shine) / ROUGH_CLOTH;
-      drawEntry(x, e, piece, images, area, '#000');
-      x.restore();
+      if (rough && look.shine > 0) (mask('#000'), stamp(rough.x, (look.opacity * (ROUGH_CLOTH - ROUGH_SHINY) * look.shine) / ROUGH_CLOTH));
     }
-    out.rough = c;
+    if (relief) out.relief = relief.c;
+    if (rough) out.rough = rough.c;
   }
   return out;
 }
