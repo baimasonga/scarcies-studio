@@ -43,6 +43,16 @@ export function markerOps(m: Marker, ink: Record<string, string>, opts: { labels
   for (const p of m.placed) {
     const c = ink[p.size] ?? '#000000';
     ops.push({ t: 'path', pts: p.loop, closed: true, width: 0.6, stroke: c, fill: opts.fill ? '#ffffff' : undefined });
+    // notches, dart legs, slashes and placement lines, with drill holes, as on the single pattern
+    for (const l of p.lines ?? []) ops.push({ t: 'path', pts: l, width: 0.4, stroke: c });
+    for (const h of p.holes ?? [])
+      ops.push({
+        t: 'path',
+        pts: Array.from({ length: 12 }, (_, k) => v(h.x + 1.5 * Math.cos((k / 12) * 2 * Math.PI), h.y + 1.5 * Math.sin((k / 12) * 2 * Math.PI))),
+        closed: true,
+        width: 0.4,
+        stroke: c,
+      });
     const ctr = centroid(p.loop);
     const b = bounds(p.loop);
     const h = Math.min(140, (b.maxY - b.minY) * 0.6);

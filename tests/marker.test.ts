@@ -86,6 +86,39 @@ describe('marker', () => {
     expect(area / (m.lengthMm * m.laidWidthMm)).toBeCloseTo(m.efficiency, 6);
   });
 
+  it('carries notches, dart legs, drill holes and slashes onto the marker, moved with each piece', () => {
+    const shirt = draftProject(tpl('shirt-classic'));
+    const m = makeMarker([{ size: 'M', pattern: shirt, ratio: 1 }], { widthMm: 1524, fold: 'open', oneWay: false, plies: 1 });
+    const placedLines = m.placed.reduce((n, p) => n + p.lines.length, 0);
+    expect(placedLines).toBeGreaterThan(5);
+    // every mark lies on or inside its own piece's cutting line
+    for (const p of m.placed)
+      for (const l of p.lines)
+        for (const q of l) {
+          const b = bounds(p.loop);
+          expect(q.x).toBeGreaterThan(b.minX - 0.5);
+          expect(q.x).toBeLessThan(b.maxX + 0.5);
+          expect(q.y).toBeGreaterThan(b.minY - 0.5);
+          expect(q.y).toBeLessThan(b.maxY + 0.5);
+        }
+    // the placket slash keeps its length
+    const front = shirt.pieces.find((x) => (x.marks ?? []).some((mk) => mk.kind === 'slash'))!;
+    const slash = front.marks!.find((mk) => mk.kind === 'slash')!.pts;
+    const len = (pts: { x: number; y: number }[]) => pts.slice(1).reduce((s, q, i) => s + Math.hypot(q.x - pts[i].x, q.y - pts[i].y), 0);
+    const onMarker = m.placed.filter((p) => p.name === front.name).flatMap((p) => p.lines).filter((l) => Math.abs(len(l) - len(slash)) < 0.01);
+    expect(onMarker.length).toBeGreaterThan(0);
+    // on folded cloth a half keeps only the marks on its own half, inside it
+    const folded = makeMarker([{ size: 'M', pattern: draftProject(tpl('kaftan-classic')), ratio: 1 }], { widthMm: 1524, fold: 'folded', oneWay: false, plies: 1 });
+    for (const p of folded.placed.filter((x) => x.onFold)) for (const l of p.lines) for (const q of l) expect(q.x).toBeGreaterThanOrEqual(bounds(p.loop).minX - 0.5);
+  });
+
+  it('never turns a half on the fold across the grain: it would no longer unfold to the piece', () => {
+    const p = tpl('iro-buba');
+    p.garment = { ...p.garment, wrapperLength: 500 } as typeof p.garment;
+    const m = makeMarker([{ size: 'M', pattern: draftProject(p), ratio: 1 }], { widthMm: 1143, fold: 'folded', oneWay: false, plies: 1 });
+    expect(m.placed.filter((x) => x.onFold && x.crossGrain)).toHaveLength(0);
+  });
+
   it('warns about a piece too wide for the cloth', () => {
     const m = makeMarker([{ size: 'M', pattern: draftProject(tpl('agbada')), ratio: 1 }], { widthMm: 1143, fold: 'open', oneWay: false, plies: 1 });
     expect(m.warnings.join(' ')).toMatch(/wider than the cloth/);
