@@ -36,7 +36,7 @@ describe('garment from parts', () => {
       for (let k = 0; k < styles[i].choices!.length; k++) walk(i + 1, { ...cur, [styles[i].key]: k });
     };
     walk(0, {});
-    expect(n).toBe(3 * 5 * 2 * 2 * 3 * 2 * 5 * 2 * 4 * 4);
+    expect(n).toBe(3 * 5 * 3 * 2 * 3 * 2 * 5 * 2 * 4 * 4);
     n = 0;
     styles = laterStyles;
     walk(0, {});
@@ -191,6 +191,22 @@ describe('peplum, ruffles and headwear', () => {
     const mesh = buildClothMesh(kaftan, 30);
     expect(mesh.pieces.map((x) => x.id)).not.toContain('filaCrown');
     expect(mesh.pieces.map((x) => x.id)).toContain('front');
+  });
+
+  it('a shawl collar is sewn round the V neck, widest at the back, its outer edge longer so it rolls', () => {
+    const pat = draftParts(m, withPart({ ...DEFAULT_PARTS, body: 2 }, partById('collar-shawl')!));
+    expect(diagnose(pat).problems).toEqual([]);
+    const col = pat.pieces.find((x) => x.id === 'collar')!;
+    expect(col.name).toBe('Shawl collar');
+    const len = (id: string) => polylineLength(col.edges.find((e) => e.id === id)!.points);
+    const neck = len('neckFrontR') + len('neckBack') + len('neckFrontL');
+    expect(len('top')).toBeGreaterThan(neck * 1.05);
+    const top = col.edges.find((e) => e.id === 'top')!.points;
+    const bottom = col.edges.find((e) => e.id === 'neckBack')!.points;
+    const midW = bottom[Math.floor(bottom.length / 2)].y - top[Math.floor(top.length / 2)].y;
+    const endW = col.edges.find((e) => e.id === 'endR')!.points.reduce((a, q, i, arr) => (i ? a + Math.hypot(q.x - arr[i - 1].x, q.y - arr[i - 1].y) : 0), 0);
+    expect(midW).toBeCloseTo(95, 0);
+    expect(endW).toBeLessThan(midW * 0.75);
   });
 
   it('the abeti aja: two sides sewn front, back and over the ridge, ear flaps below the headline, not draped', () => {

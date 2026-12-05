@@ -70,6 +70,7 @@ export const GARMENT_PARTS: GarmentPart[] = [
   part('collar-none', 'collar', 'No collar', { collar: 0 }, 'The neckline is faced or bound.', ['Buba', 'Dashiki']),
   part('collar-mandarin', 'collar', 'Mandarin collar', { collar: 1, collarHeight: 35 }, 'A short stand round the neck, cut in two (outer and inner) and sewn to the neckline. The senator and shirt collar.', ['Senator', 'Kaftan', 'Shirt']),
   part('collar-high', 'collar', 'High stand collar', { collar: 1, collarHeight: 55 }, 'A taller stand for a formal kaftan.', ['Kaftan']),
+  part('collar-shawl', 'collar', 'Shawl collar', { collar: 2, collarHeight: 95, neckline: 1, neckWidth: 210, frontNeckDepth: 240, placket: 0 }, 'A wide band sewn round a V neck, widest at the back and narrowing to the V where its ends lap. Its outer edge is cut longer so it rolls over and lies on the chest. Seen on smoking-style kaftans, agbada inner tunics and wrap dresses.', ['Kaftan', 'Senator', 'Wrap dress']),
   // opening
   part('open-none', 'opening', 'No opening', { placket: 0 }, 'Pulled over the head: the neckline must be wide enough (check the neck opening in Finished sizes).', ['Dashiki', 'Buba']),
   part('open-placket', 'opening', 'Kaftan front placket', { placket: 1, placketLength: 260, placketWidth: 30, buttons: 5 }, 'A slash at centre front finished with two placket strips folded in half, buttoned. Lets a closer neck or a collar go over the head.', ['Kaftan', 'Senator']),

@@ -34,7 +34,7 @@ export const PARTS_DRAFT_VERSION = 1;
 // The name of each value of each style parameter (0, 1, 2…).
 export const BODY_STYLES = ['None', 'Drop shoulder (kaftan cut)', 'Fitted bodice (set-in sleeve)'];
 export const NECKLINES = ['Round', 'V-neck', 'Square', 'Sweetheart', 'Keyhole'];
-export const COLLARS = ['None', 'Mandarin stand collar'];
+export const COLLARS = ['None', 'Mandarin stand collar', 'Shawl collar (rolled, on a V neck)'];
 export const PLACKETS = ['None', 'Front placket, buttoned'];
 export const SLEEVES = ['None (sleeveless)', 'Plain sleeve', 'Gathered (puff) sleeve'];
 export const CUFFS = ['Hemmed', 'Cuff band'];
@@ -220,7 +220,7 @@ export const PARTS_PARAM_INFO: ParamInfo[] = [
   { key: 'sleeveGather', label: 'Sleeve head gathers (puff sleeve)', min: 0, max: 300, step: 5, group: 'design' },
   { key: 'bandWidth', label: 'Cuff band round', min: 160, max: 400, step: 5, group: 'design' },
   { key: 'cuffDepth', label: 'Cuff band depth', min: 25, max: 120, step: 1, group: 'design' },
-  { key: 'collarHeight', label: 'Collar stand height', min: 20, max: 70, step: 1, group: 'design' },
+  { key: 'collarHeight', label: 'Collar height (shawl: width at the back)', min: 20, max: 140, step: 1, group: 'design' },
   { key: 'placketLength', label: 'Front opening length', min: 100, max: 450, step: 5, group: 'design' },
   { key: 'placketWidth', label: 'Front placket width', min: 20, max: 60, step: 1, group: 'design' },
   { key: 'buttons', label: 'Buttons on the placket', min: 2, max: 10, step: 1, group: 'design' },
@@ -618,7 +618,7 @@ export function draftParts(m: Measurements, params: GarmentParams): Pattern {
     }
 
     // ---------- collar ----------
-    if (c.collar === 1) {
+    if (c.collar >= 1) {
       const neckFR = polylineLength(front.edges.find((e) => e.id === 'necklineR')!.points);
       const neckFL = polylineLength(front.edges.find((e) => e.id === 'necklineL')!.points);
       const neckB = polylineLength(back.edges.find((e) => e.id === 'neckline')!.points);
@@ -638,10 +638,20 @@ export function draftParts(m: Measurements, params: GarmentParams): Pattern {
       const bw = (lo + hi) / 2;
       const bottom = curve(bw, H).reverse();
       const [cFR, cB, cFL] = splitAtLengths(bottom, [neckFR, neckB]);
-      const top = curve(bw, 0);
+      const shawl = c.collar === 2;
+      // a shawl collar: widest at the back, narrowing to the V where its ends lap; its outer
+      // edge is cut longer than the neck edge so it rolls over and lies flat on the chest
+      const roll = shawl ? 0.09 : 0;
+      const top = shawl
+        ? curve(bw, H).map((q) => {
+            const f = q.x / bw;
+            const w = H * (0.42 + 0.58 * Math.cos((f * Math.PI) / 2) ** 0.7);
+            return v(q.x * (1 + roll), q.y - w);
+          })
+        : curve(bw, 0);
       pieces.push({
         id: 'collar',
-        name: 'Collar stand',
+        name: shawl ? 'Shawl collar' : 'Collar stand',
         edges: [
           { id: 'top', kind: 'open', points: top, allowance: SA },
           { id: 'endR', kind: 'open', points: [top[top.length - 1], bottom[0]], allowance: SA },
@@ -659,6 +669,7 @@ export function draftParts(m: Measurements, params: GarmentParams): Pattern {
         cutQuantity: 2,
         mirror: 'single',
         labelAt: v(0, H * 0.35),
+        ...(shawl ? { marks: [{ kind: 'placement' as const, pts: [v(-bw * 0.5, H * 0.75), v(bw * 0.5, H * 0.75)], label: 'Cut one in cloth, one facing; the ends lap at the V, right over left' }] } : {}),
       });
       add('collarFR', 'Collar to right front neck', ['front', 'necklineR', false], ['collar', 'neckFrontR', false]);
       add('collarB', 'Collar to back neck', ['back', 'neckline', true], ['collar', 'neckBack', false]);
@@ -1210,7 +1221,7 @@ export function partsParamShown(key: string, params: GarmentParams): boolean {
     waistEase: (body && c.body === 2) || joined, hipEase: (body && c.body === 2) || joined,
     sleeveLength: sleeve, cuffWidth: sleeve, sleeveEase: sleeve && c.body === 2, sleeveGather: sleeve && c.sleeve === 2,
     bandWidth: sleeve && c.cuff === 1, cuffDepth: sleeve && c.cuff === 1,
-    collarHeight: body && c.collar === 1,
+    collarHeight: body && c.collar >= 1,
     placketLength: body && (c.placket === 1 || c.neckline === 4), placketWidth: body && c.placket === 1, buttons: body && c.placket === 1,
     skirtLength: joined, skirtFlare: joined, skirtGather: c.skirt === 2, skirtSlit: c.skirt === 1, flareFrom: c.skirt === 3,
     wrapperWidth: c.skirt === 4, wrapperLength: c.skirt === 4,
