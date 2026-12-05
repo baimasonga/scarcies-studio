@@ -15,9 +15,9 @@ import { ClothSolver, initialPlacement, presetById } from '../src/sim/solver';
 const m = DEFAULT_MEASUREMENTS;
 const styles = PARTS_PARAM_INFO.filter((x) => x.group === 'style');
 // peplum, ruffles and headwear are walked against the parts they touch (every combination of all of them passes too, but takes minutes)
-const LATER = ['peplum', 'ruffle', 'headwear'];
+const LATER = ['peplum', 'ruffle', 'headwear', 'princess'];
 const firstStyles = styles.filter((x) => !LATER.includes(x.key));
-const laterStyles = styles.filter((x) => ['body', 'sleeve', 'cuff', 'skirt', 'panel', 'pockets', ...LATER].includes(x.key));
+const laterStyles = styles.filter((x) => ['body', 'sleeve', 'cuff', 'skirt', 'panel', 'pockets', ...LATER.filter((k) => k !== 'princess')].includes(x.key));
 const ids = (p: ReturnType<typeof draftParts>) => p.pieces.map((x) => x.id);
 
 describe('garment from parts', () => {
@@ -227,6 +227,60 @@ describe('peplum, ruffles and headwear', () => {
     expect(buildClothMesh(cap, 30).pieces.map((x) => x.id)).not.toContain('abetiR');
     expect(partById('hw-abeti')!.sets.headwear).toBe(4);
   });
+
+  it('princess seams cut the fitted front and back into panels, and everything sewn to them is cut to match', () => {
+    const keys = ['princess', 'sleeve', 'collar', 'skirt', 'peplum', 'ruffle', 'pockets'];
+    const info = keys.map((k) => PARTS_PARAM_INFO.find((x) => x.key === k)!);
+    let n = 0;
+    const walk = (i: number, cur: Record<string, number>) => {
+      if (i === info.length) {
+        if (!cur.princess) return;
+        const pat = draftParts(m, { ...DEFAULT_PARTS, body: 2, ...cur });
+        const d = diagnose(pat);
+        if (d.problems.length) throw new Error(`${JSON.stringify(cur)}: ${d.problems.join('; ')}`);
+        n++;
+        return;
+      }
+      for (let k = 0; k < info[i].choices!.length; k++) walk(i + 1, { ...cur, [info[i].key]: k });
+    };
+    walk(0, {});
+    expect(n).toBe(2 * 3 * 3 * 5 * 3 * 4 * 4);
+    for (const pr of [1, 2]) {
+      const pat = draftParts(m, { ...DEFAULT_PARTS, body: 2, princess: pr, sleeve: 1 });
+      expect(ids(pat)).toEqual(expect.arrayContaining(['front', 'sideFront#R', 'sideFront#L', 'back', 'sideBack#R', 'sideBack#L']));
+      expect(pat.pieces.find((x) => x.id === 'front')!.name).toBe('Centre front');
+      // the panels still go round the body: the hem pieces add up to the undivided hem
+      const plain = draftParts(m, { ...DEFAULT_PARTS, body: 2, sleeve: 1 });
+      const hemOf = (pt: typeof pat, idsOf: string[]) => idsOf.reduce((a, id) => a + polylineLength(pt.pieces.find((x) => x.id === id)!.edges.find((e) => e.id === 'hem')!.points), 0);
+      expect(hemOf(pat, ['front', 'sideFront#R', 'sideFront#L'])).toBeCloseTo(hemOf(plain, ['front']), 0);
+      // the sleeve cap is cut where the armhole princess seam meets it, and sewn to both panels
+      if (pr === 1) {
+        const capSeams = pat.seams.filter((x) => x.b.piece === 'sleeve#R' || x.a.piece === 'sleeve#R').map((x) => [x.a.piece, x.b.piece].join('/'));
+        expect(capSeams.some((x) => x.includes('sideFront#R'))).toBe(true);
+        expect(capSeams.some((x) => x.includes('front/') || x.includes('/front'))).toBe(true);
+      }
+      // the side panels start in the 3D drape in front of and behind the body
+      expect(pat.placements!['sideFront#R'].zone).toBe('front');
+      expect(pat.placements!['sideBack#L'].zone).toBe('back');
+    }
+    // the front panels bow out over the bust: more with a fuller bust, eased in on the seam
+    const ease = (mm: typeof m) => draftParts(mm, { ...DEFAULT_PARTS, body: 2, princess: 1 }).seams.find((x) => x.id === 'princessFR')!.ease;
+    expect(ease({ ...m, underBust: m.chest - 220 })).toBeGreaterThan(ease({ ...m, underBust: m.chest - 80 }));
+    expect(partById('body-princess')!.sets.princess).toBe(1);
+  });
+
+  it('a princess-line kaba drapes on the body with its panels sewn', () => {
+    const body = buildBody(m);
+    const pat = draftParts(m, { ...outfitDesign(DEFAULT_PARTS, OUTFITS.find((o) => o.id === 'kaba-slit')!), body: 2, princess: 1 });
+    const mesh = buildClothMesh(pat, 30);
+    expect(mesh.pieces.map((x) => x.id)).toEqual(expect.arrayContaining(['sideFront#R', 'sideBack#L']));
+    const s = new ClothSolver(mesh, initialPlacement(pat, mesh, body), body, presetById('ankara'));
+    for (let f = 0; f < 300; f++) s.step();
+    const st = s.stats();
+    expect(st.maxSeamGap).toBeLessThan(10);
+    expect(st.maxPenetration).toBeLessThan(3);
+    expect(st.meanStretch).toBeLessThan(0.03);
+  }, 240000);
 
   it('a kaba with peplum and a flounce gown drape: ruffles gathered on, seams closed, on the body', () => {
     const body = buildBody(m);
