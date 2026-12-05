@@ -47,6 +47,8 @@ export interface PatternPiece {
   appliedTo?: { piece: string; places: { dx: number; dy: number; sx?: number }[] };
   /** drawn freehand on the mat (core/drawn.ts): it keeps its own place on the mat */
   drawn?: boolean;
+  /** fish-eye darts inside the piece (core/darts.ts), drawn and printed; closed for the drape */
+  fishEyes?: import('./darts').FishEye[];
 }
 
 export interface PieceMark {

@@ -441,6 +441,30 @@ try {
     await page.waitForTimeout(300);
     const d4 = await darts();
     check('Dart: undo takes it out again', d4.R === 0 && d4.layer.length === 0, d4);
+    // a fish-eye dart: click inside the front, away from its lines
+    const inFront = await H(() => {
+      const f = window.__scarcies.getPattern().pieces.find((x) => x.id === 'front');
+      const pts = f.edges.flatMap((e) => e.points);
+      const xs = pts.map((q) => q.x), ys = pts.map((q) => q.y);
+      const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+      const m = document.querySelector('[data-piece="front"]').getScreenCTM();
+      const pt = new DOMPoint(x0 + (x1 - x0) * 0.3, y0 + (y1 - y0) * 0.45).matrixTransform(m);
+      return { x: pt.x, y: pt.y };
+    });
+    await page.mouse.move(inFront.x, inFront.y);
+    await page.mouse.click(inFront.x, inFront.y);
+    await page.waitForTimeout(300);
+    const fishes = () => H(() => ({ shown: (window.__scarcies.getPattern().pieces.find((x) => x.id === 'front').fishEyes ?? []).length, layer: window.__scarcies.getProject().alterations.flatMap((a) => a.shape?.front?.darts ?? []).filter((d) => d.kind === 'fisheye') }));
+    const f1 = await fishes();
+    await page.fill('[data-testid=fisheye-width]', '3');
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(300);
+    const f2 = await fishes();
+    check('Fish-eye dart: clicking inside the front adds one with its mirror, and typing 3 cm sets both', f1.shown === 2 && f1.layer.length === 2 && f2.layer.every((d) => d.width === 30) && (await page.locator('[data-testid=fisheye-front]').count()) === 2, { f1, f2 });
+    for (let i = 0; i < 2; i++) await page.keyboard.press('Control+z');
+    await page.waitForTimeout(300);
+    const f3 = await fishes();
+    check('Fish-eye dart: undo takes it out again', f3.shown === 0 && f3.layer.length === 0, f3);
     await page.keyboard.press('a');
   }
   const _k3 = await state();
