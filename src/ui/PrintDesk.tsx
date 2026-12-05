@@ -20,12 +20,14 @@ interface Props {
   onExported?(what: 'pattern' | 'techsheet'): void;
   /** open the fabric and price calculator */
   onQuote?(): void;
+  /** open Grade sizes */
+  onGrade?(): void;
 }
 
 const today = () => new Date().toISOString().slice(0, 10);
 const slug = (s: string) => s.replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '-').toLowerCase() || 'kaftan';
 
-export function PrintDesk({ project, pattern, fitting, onNotice, onExported, onQuote }: Props) {
+export function PrintDesk({ project, pattern, fitting, onNotice, onExported, onQuote, onGrade }: Props) {
   const meta: PatternMeta = { projectName: project.name, clientName: project.client.name, garment: projectGarment(project).name, draftVersion: pattern.draftVersion, date: today(), units: project.client.unit };
   const tiled = useMemo(() => tiledSheets(pattern, meta), [pattern, project.name, project.client.name]);
   const plotter = useMemo(() => plotterSheet(pattern, meta), [pattern, project.name, project.client.name]);
@@ -154,6 +156,18 @@ export function PrintDesk({ project, pattern, fitting, onNotice, onExported, onQ
           </button>
         </div>
       </section>
+
+      {onGrade && (
+        <section className="card">
+          <h2>Every size</h2>
+          <p className="sub">This design graded into a size range (S to XXL or your own chart): the sizes nested on each piece at 1:1, a grade chart, and each size's own tiled pattern.</p>
+          <div className="row">
+            <button onClick={onGrade} data-testid="print-grade">
+              Grade sizes…
+            </button>
+          </div>
+        </section>
+      )}
 
       {onQuote && (
         <section className="card">

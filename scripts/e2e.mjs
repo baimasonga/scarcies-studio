@@ -1064,6 +1064,24 @@ try {
     book?.clients?.length === 1 && book.clients[0].phone === '+232 76 123 456' && /owes Le 500/.test(owes) && dueRows === 1 && yd(buy45) >= 3 && yd(buy45) <= 5 && yd(buy60) < yd(buy45) && quoteTotal > 0 && order?.price === quoteTotal && order?.quote?.length > 3 && (await H(() => window.__scarcies.getProject().client.bookId)) === book.clients[0].id,
     { owes, dueRows, buy45, buy60, quoteTotal, orderPrice: order?.price });
   await page.keyboard.press('Escape');
+
+  // Grade sizes: the design in S to XXL at once, nested, every seam still meeting
+  await page.keyboard.press('Escape');
+  await page.click('[data-testid=menu-garment]');
+  await page.click('[data-testid="cmd-garment.grade"]');
+  await page.waitForSelector('[data-testid=grade-dialog]');
+  const gradeCols = await page.locator('[data-testid=grade-body-table] thead th').count();
+  const nestLoops = await page.locator('[data-testid=grade-nest] path').count();
+  const seamsOk = await page.locator('[data-testid=grade-seams-ok]').count();
+  const widths = (await page.locator('[data-testid=grade-piece-table] tbody tr').first().locator('td').allTextContents()).slice(1).map((t) => parseFloat(t));
+  await page.screenshot({ path: `${OUT}/grade-sizes.png` });
+  await page.click('[data-testid=grade-size-3XL]');
+  const gradeCols2 = await page.locator('[data-testid=grade-body-table] thead th').count();
+  const [gradeDl] = await Promise.all([page.waitForEvent('download', { timeout: 15000 }), page.click('[data-testid=grade-print-nest]')]);
+  check('Grade sizes: S to XXL drafted at once, every size nested on the piece and growing, seams meet, 3XL can be added, the nest prints',
+    gradeCols >= 6 && nestLoops >= 6 && seamsOk === 1 && widths.length >= 5 && widths.every((w, i) => i === 0 || w > widths[i - 1]) && gradeCols2 === gradeCols + 1 && /graded-nest\.pdf$/.test(gradeDl.suggestedFilename()),
+    { gradeCols, gradeCols2, nestLoops, seamsOk, widths, file: gradeDl.suggestedFilename() });
+  await page.keyboard.press('Escape');
   check('no network requests outside the app (bundled assets only)', external.length === 0, { external });
   check('no page errors', errors.length === 0, { errors });
 } catch (e) {
