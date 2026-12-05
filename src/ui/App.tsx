@@ -10,6 +10,11 @@ import { garmentDef } from '../core/garments';
 import { printablePieces } from '../core/kaftan';
 import { diagnose } from '../core/pattern';
 import { Alteration, History, historyStart, historyPush, historyGo, canUndo, canRedo, newId, visibleShapes, hasShape } from '../core/layers';
+import { withDrawn, DrawnPattern, emptyDrawn, isDrawnId, removeDrawnPiece, rectanglePiece } from '../core/drawn';
+import { DrawMode } from './DrawTools';
+import { Sketchbook } from './sketch/Sketchbook';
+import type { SketchBook } from '../core/sketch';
+import { bodyGuide } from './app/bodyGuide';
 import { ShapeEdits, ShapeOptions, mirrorEdgeId, applyShapes, resolvePiece, trueSleeveToArmholes, moveNode, deleteNode, nodeName, selfIntersects, ResolvedNode, shapePiece, combineShapes } from '../core/shape';
 import { v, polylineLength } from '../core/geometry';
 import { addDart, updateDart, removeDart, findDart, defaultDart, dartTowards, bustApexes, newDartId } from '../core/darts';
@@ -71,7 +76,7 @@ export function App() {
   const worn = useMemo(() => wornGarments(fullProject), [fullProject]);
   const [path, setPath] = useState<string | null>(null);
   const [dirty, setDirty] = useState(false);
-  const [tab, setTab] = useState<'studio' | 'print'>('studio');
+  const [tab, setTab] = useState<'studio' | 'print' | 'sketch'>('studio');
   const [workspace, setWorkspace] = useState<'measure' | 'design' | 'fit'>('design');
   // one panel dock on the right, like a photo editor: Properties (or the docked mirror) above, Layers | History below
   const [dockShown, setDockShown] = useState(true);
@@ -135,6 +140,9 @@ export function App() {
   const [pullCloth, setPullCloth] = useState(false);
   const [seamLengths, setSeamLengths] = useState(false);
   const [shapeOpts, setShapeOpts] = useState<ShapeOptions>({ mirror: true, link: true });
+  // own pieces: how Draw Piece draws, and the client's body chalked on the mat to draw over
+  const [drawMode, setDrawMode] = useState<DrawMode>('pen');
+  const [showGuide, setShowGuide] = useState(true);
   const [edgeAnchor, setEdgeAnchor] = useState<'start' | 'end'>('start');
   const [paused, setPaused] = useState(false);
   const [simInfo, setSimInfo] = useState<{ s: SimStats; ms: number } | null>(null);
@@ -271,9 +279,35 @@ export function App() {
   const garment = projectGarment(project);
   const design = useMemo(() => designParams(project), [project.garment, project.alterations, garment]);
   // free-form point edits of every visible layer, applied on top of the drafted block
+  /** Draw Piece, Scissors and Sew: the tailor's own pieces belong to the main (outer) garment */
+  const onDrawn = (fn: (d: DrawnPattern) => DrawnPattern, label: string, key?: string, select?: Selection) => {
+    if (activeRef.current !== 0) {
+      setNotice({ kind: 'warn', text: 'Pieces you draw belong to the outer garment. Switch to its tab to draw, cut and sew them.' });
+      return;
+    }
+    learned('drawn:edit');
+    update((p) => ({ ...p, drawn: fn(p.drawn ?? emptyDrawn()) }), label, key);
+    if (select) setSelection(select);
+  };
+  /** a length of fabric (115 cm wide, 2 m long) beside the body guide, to cut pieces from with the Scissors */
+  const layFabric = () => {
+    const g = bodyGuide(project.client.measurements);
+    const x0 = g.origin.x + g.halfWidth + 250;
+    const others = (projectRef.current.drawn?.pieces ?? []).filter((x) => x.name.startsWith('Fabric')).length;
+    const pc = rectanglePiece(others ? `Fabric ${others + 1}` : 'Fabric', v(x0 + others * 1300, 0), v(x0 + others * 1300 + 1150, 2000));
+    onDrawn((d) => ({ ...d, pieces: [...d.pieces, { ...pc, dx: -(x0 + others * 1300 + 575), dy: 0 }] }), 'Laid out a length of fabric', undefined, { kind: 'piece', id: pc.id });
+    setTool('scissors');
+    setNotice({ kind: 'info', text: 'A 115 cm by 2 m length of fabric is on the mat. Cut your pieces from it with the Scissors (X), then delete what is left over.' });
+  };
   const shapesAll = useMemo(() => visibleShapes(project.alterations), [project.alterations]);
-  const basePattern = useMemo(() => garment.draft(project.client.measurements, design), [project.client.measurements, design, garment]);
+  const basePattern = useMemo(() => withDrawn(garment.draft(project.client.measurements, design), project.drawn), [project.client.measurements, design, garment, project.drawn]);
   const pattern = useMemo(() => applyShapes(basePattern, shapesAll), [basePattern, shapesAll]);
+  // the body chalked on the mat: while drawing your own pieces, and on a mat with only drawn pieces (or none)
+  const ownPiecesOnly = pattern.pieces.every((x) => x.drawn);
+  const guide = useMemo(
+    () => (showGuide && (tool === 'draw' || tool === 'scissors' || tool === 'sew' || ownPiecesOnly) ? bodyGuide(project.client.measurements) : null),
+    [showGuide, tool, ownPiecesOnly, project.client.measurements],
+  );
   // the parts library previews a design on this client, with this garment's alterations when it is already built from parts
   const draftWith = useCallback(
     (params: GarmentParams) => draftProject({ ...project, template: { ...project.template, garment: 'parts' }, garment: params, alterations: garment.id === 'parts' ? project.alterations : [] }),
@@ -313,9 +347,12 @@ export function App() {
 
   // ---------- file actions ----------
   /** true once the work is on disk (false if the person cancelled the Save dialog or it failed) */
+  const sketchFlush = useRef<(() => SketchBook | undefined) | null>(null);
   const saveProject = async (as: boolean): Promise<boolean> => {
     try {
-      const text = serializeProject(fullProject, BUNDLED_ASSETS);
+      // strokes from the last half second are still only on the sketch canvases
+      const sketches = sketchFlush.current?.();
+      const text = serializeProject(sketches ? { ...fullProject, sketches } : fullProject, BUNDLED_ASSETS);
       const safeName = project.name.replace(/[^\w\- ,]+/g, '').trim() || garment.name.toLowerCase().replace(/\s+/g, '-');
       const written = await saveBytes(`${safeName}.scarcies`, text, PROJECT_FILTER, 'application/json', as ? null : path);
       if (written) {
@@ -826,7 +863,11 @@ export function App() {
 
   const deleteSelected = () => {
     const s = selectionRef.current;
-    if (s.kind === 'alteration') {
+    if (s.kind === 'piece' && isDrawnId(s.id)) {
+      const pc = projectRef.current.drawn?.pieces.find((x) => x.id === s.id);
+      if (pc) update((p) => ({ ...p, drawn: removeDrawnPiece(p.drawn ?? emptyDrawn(), s.id) }), `Deleted ${pc.name}`);
+      setSelection({ kind: 'block' });
+    } else if (s.kind === 'alteration') {
       update((p) => ((p.alterations = p.alterations.filter((x) => x.id !== s.id)), p), 'Deleted alteration');
       setSelection({ kind: 'block' });
     } else if (s.kind === 'motif') {
@@ -992,9 +1033,10 @@ export function App() {
   const inspector = () => renderInspector(inspectorCtx, selection);
 
   // ---------- menu bar, workflow stages and command palette ----------
-  const stage: StageId = tab === 'print' ? 'print' : workspace;
+  const stage: StageId = tab === 'print' ? 'print' : tab === 'sketch' ? 'sketch' : workspace;
   const goStage = (s: StageId) => {
     if (s === 'print') return setTab('print');
+    if (s === 'sketch') return setTab('sketch');
     setTab('studio');
     setWorkspace(s);
     if (s === 'measure') setSelection({ kind: 'client' });
@@ -1005,7 +1047,16 @@ export function App() {
   };
   const seamProblems = diagnostics.problems.length;
   const cutCount = printablePieces(pattern).length;
+  const sketchPages = fullProject.sketches?.pages.length ?? 0;
   const stages: Stage[] = [
+    {
+      id: 'sketch',
+      label: 'Sketch',
+      keys: 'Ctrl+0',
+      tone: sketchPages ? 'ok' : 'idle',
+      status: sketchPages ? `${sketchPages} page${sketchPages > 1 ? 's' : ''}` : 'Blank sketchbook',
+      hint: 'Sketch the design first: fashion figures, flats, pencil, marker, fabric prints, layers.',
+    },
     {
       id: 'measure',
       label: 'Measure',
@@ -1130,7 +1181,7 @@ export function App() {
   const studioClass = [
     'studio',
     `stage-${workspace}`,
-    tab === 'print' ? 'hidden' : '',
+    tab !== 'studio' ? 'hidden' : '',
     dockOpen ? '' : 'no-dock',
     dockCollapsed ? 'dock-collapsed' : '',
     dockCollapsed && flyout ? 'fly' : '',
@@ -1202,7 +1253,7 @@ export function App() {
     else if (kind === 'focus') focusMeasurement(arg);
   };
   const learnNow = useMemo(
-    () => (learnOpen ? learnState(project, { stage, tool, selection: selection.kind, seams: diagnostics.seams.length, seamProblems: diagnostics.problems.length, events: learnEvents }) : null),
+    () => (learnOpen ? learnState(project, { stage: stage === 'sketch' ? 'design' : stage, tool, selection: selection.kind, seams: diagnostics.seams.length, seamProblems: diagnostics.problems.length, events: learnEvents }) : null),
     [learnOpen, project, stage, tool, selection.kind, diagnostics, learnEvents],
   );
   // ---------- practice, assignments and the student worksheet ----------
@@ -1222,7 +1273,7 @@ export function App() {
   const assignmentState = useMemo(() => {
     if (!assignment || !learnOpen) return null;
     const d = active === 0 ? diagnostics : diagnose(mainPattern);
-    return learnState(mainView, { stage, tool, selection: selection.kind, seams: d.seams.length, seamProblems: d.problems.length, events: learnEvents });
+    return learnState(mainView, { stage: stage === 'sketch' ? 'design' : stage, tool, selection: selection.kind, seams: d.seams.length, seamProblems: d.problems.length, events: learnEvents });
   }, [assignment, learnOpen, active, diagnostics, mainPattern, mainView, stage, tool, selection.kind, learnEvents]);
   const studentNow = assignment?.student ?? progress.student ?? { name: '', group: '' };
   const startExercise = (ex: Exercise) => {
@@ -1334,7 +1385,7 @@ export function App() {
     // Tools
     ...TOOL_ORDER.map((id) => {
       const t = TOOLS.find((x) => x.id === id)!;
-      return { id: `tool.${t.id}`, group: 'Tools', label: t.name, keys: t.key, bind: false, checked: tool === t.id, keywords: `${t.like} ${t.workroom}`, hint: t.workroom, run: () => (tab === 'print' && goStage('design'), setTool(t.id)) };
+      return { id: `tool.${t.id}`, group: 'Tools', label: t.name, keys: t.key, bind: false, checked: tool === t.id, keywords: `${t.like} ${t.workroom}`, hint: t.workroom, run: () => (tab !== 'studio' && goStage('design'), setTool(t.id)) };
     }),
     // View
     ...stages.map((s) => ({ id: `stage.${s.id}`, group: 'View', label: s.id === 'print' ? 'Cut & print' : `${s.label} workspace`, keys: s.keys, checked: stage === s.id, hint: s.hint, keywords: 'stage workflow', run: () => goStage(s.id) })),
@@ -1497,6 +1548,11 @@ export function App() {
             onShowGhost={setShowGhost}
             shapeOpts={shapeOpts}
             onShapeOpts={setShapeOpts}
+            drawMode={drawMode}
+            onDrawMode={setDrawMode}
+            showGuide={showGuide}
+            onShowGuide={setShowGuide}
+            onLayFabric={layFabric}
           />
           <nav className="part-tabs" aria-label="Garments in this ensemble">
             {worn.length > 1 &&
@@ -1522,7 +1578,7 @@ export function App() {
             </select>
           </nav>
           </div>
-{pattern.pieces.length === 0 && <EmptyMat blankCanvas={garment.id === 'parts'} clientName={project.client.name} snapParts={snapParts} onOpenParts={setPartsTab} />}
+{pattern.pieces.length === 0 && tool !== 'draw' && tool !== 'scissors' && tool !== 'sew' && <EmptyMat blankCanvas={garment.id === 'parts'} clientName={project.client.name} snapParts={snapParts} onOpenParts={setPartsTab} onDraw={() => (setTool('draw'), setDrawMode('pen'), setShowGuide(true))} onLayFabric={layFabric} />}
           <CuttingMat
             seamLengths={seamLengths}
             pattern={pattern}
@@ -1551,6 +1607,11 @@ export function App() {
             onShape={onShape}
             onShapeEnd={onShapeEnd}
             onDart={(base, id, label, patch, dragId) => editDart(base, id, label, (s) => updateDart(s, base, id, patch), dragId)}
+            drawn={project.drawn}
+            drawMode={drawMode}
+            guide={guide}
+            onDrawn={onDrawn}
+            onNotice={(text, kind) => setNotice({ kind: kind ?? 'info', text })}
           />
         </section>
         <aside className="dockcol" aria-label="Panels">
@@ -1725,6 +1786,18 @@ export function App() {
             { group: 'On the cutting mat', items: [['Pan (hold)', 'Space'], ['Nudge a point 1 mm', '←'], ['Nudge 10 mm', 'Shift+←']] },
           ]}
           onClose={() => setSheetOpen(false)}
+        />
+      )}
+      {tab === 'sketch' && (
+        <Sketchbook
+          book={fullProject.sketches}
+          measurements={fullProject.client.measurements}
+          fabrics={fabricAssets}
+          projectName={fullProject.name}
+          onChange={(b, label, key) => updateTop((p) => void (p.sketches = b), label, key)}
+          onNotice={(text, kind) => setNotice({ kind: kind ?? 'info', text })}
+          onDrew={() => learned('sketch:draw')}
+          flushRef={sketchFlush}
         />
       )}
       {tab === 'print' && <PrintDesk project={project} pattern={pattern} fitting={fitting} baked={baked} onNotice={(t, k) => setNotice({ kind: k ?? 'info', text: t })} onExported={(what) => learned(what === 'pattern' ? 'print:pattern' : 'print:techsheet')} onQuote={cbook.openQuote} onGrade={grading.openGrade} onCut={cutroom.openCut} />}
