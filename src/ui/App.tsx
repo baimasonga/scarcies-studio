@@ -42,6 +42,7 @@ import { useDrape } from './app/useDrape';
 import { useClientBook } from './app/useClientBook';
 import { useGrading } from './app/useGrading';
 import { useCuttingRoom } from './app/useCuttingRoom';
+import { useWorkshop } from './app/useWorkshop';
 import { MirrorPanel, CLOTH_VIEWS } from './app/MirrorPanel';
 import type { ClothView } from './FittingRoom';
 import { POSES, poseById } from '../sim/pose';
@@ -170,6 +171,8 @@ export function App() {
   const grading = useGrading({ project: fullProject, setNotice });
   // the cutting room: marker, spread, bundle tickets (Garment menu)
   const cutroom = useCuttingRoom({ project: fullProject, setNotice });
+  // the workshop: job board, people, stock (Clients menu), linked to the client book
+  const workshop = useWorkshop({ project: fullProject, book: cbook.book, setBook: cbook.setBook, setNotice });
   // ensemble: wear another garment with this one, or take one off (both undoable)
   const wearWith = (type: GarmentType) => {
     const cur = history.entries[history.index].state;
@@ -840,7 +843,7 @@ export function App() {
         saveProject(e.shiftKey);
         return;
       }
-      if (typing || tab !== 'studio' || libTab || partsTab || paletteOpen || newOpen || sheetOpen || cbook.open || grading.open || cutroom.open) return;
+      if (typing || tab !== 'studio' || libTab || partsTab || paletteOpen || newOpen || sheetOpen || cbook.open || grading.open || cutroom.open || workshop.open) return;
       if (mod && e.key.toLowerCase() === 'z') {
         e.preventDefault();
         e.shiftKey ? redo() : undo();
@@ -1310,6 +1313,7 @@ export function App() {
     ...cutroom.commands,
     // Clients
     ...cbook.commands,
+    ...workshop.commands,
     // Library
     ...LIB_NAMES.map(([t, label, keys]) => ({ id: `lib.${t}`, group: 'Library', label, keys, run: () => setLibTab(t) })),
     // Tools
@@ -1393,7 +1397,7 @@ export function App() {
     />
   );
   const commandMap = new Map(commandList.map((c) => [c.id, c]));
-  const overlayOpen = paletteOpen || newOpen || sheetOpen || !!libTab || !!partsTab || cbook.open || grading.open || cutroom.open;
+  const overlayOpen = paletteOpen || newOpen || sheetOpen || !!libTab || !!partsTab || cbook.open || grading.open || cutroom.open || workshop.open;
   useHotkeys(commandList, overlayOpen, pushRecent);
   const initials = project.client.name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('') || '?';
 
@@ -1696,6 +1700,7 @@ export function App() {
       {cbook.dialogs}
       {grading.dialogs}
       {cutroom.dialogs}
+      {workshop.dialogs}
       {sheetOpen && (
         <ShortcutSheet
           menus={MENUS}

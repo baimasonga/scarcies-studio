@@ -1101,6 +1101,37 @@ try {
     oneLen > 0 && runLen > oneLen && eff >= 50 && bundleRows >= 6 && /cutting-order\.pdf$/.test(cutDl.suggestedFilename()),
     { oneLen, runLen, eff, bundleRows, file: cutDl.suggestedFilename() });
   await page.keyboard.press('Escape');
+
+  // Workshop: the design becomes a job with its steps, given to an apprentice, cloth taken from stock, moved on the board
+  await page.click('[data-testid=menu-clients]');
+  await page.click('[data-testid="cmd-clients.workshop"]');
+  await page.waitForSelector('[data-testid=workshop]');
+  await page.click('[data-testid=ws-tab-staff]');
+  await page.fill('[data-testid=ws-staff-name]', 'Fatmata');
+  await page.click('[data-testid=ws-staff-add]');
+  await page.click('[data-testid=ws-tab-stock]');
+  await page.click('[data-testid=ws-stock-add]');
+  await page.fill('[data-testid=ws-stock-name]', 'Sunburst wax print');
+  await page.fill('[data-testid=ws-stock-qty]', '12');
+  await page.click('[data-testid=ws-stock-in]');
+  await page.click('[data-testid=ws-tab-jobs]');
+  await page.click('[data-testid=ws-new-job]');
+  await page.waitForSelector('[data-testid=ws-job]');
+  const steps = await page.locator('[data-testid=ws-steps] li').count();
+  await page.selectOption('[data-testid=ws-assign]', { label: 'Fatmata (apprentice)' });
+  await page.click('[data-testid=ws-issue]');
+  await page.locator('[data-testid=ws-steps] li input[type=checkbox]').first().check();
+  await page.waitForTimeout(200);
+  const inSewing = await page.locator('[data-testid=ws-col-sewing] [data-testid=ws-card]').count();
+  await page.screenshot({ path: `${OUT}/workshop-job.png` });
+  await page.waitForTimeout(600);
+  const wsData = await H(() => JSON.parse(localStorage.getItem('scarcies-studio.workshop.v1')));
+  const wsJob = wsData?.jobs?.[wsData.jobs.length - 1];
+  check('Workshop: the design becomes a job with its sewing steps, given to an apprentice, cloth taken from stock, the first step done moves it to sewing',
+    steps >= 6 && inSewing >= 1 && wsJob?.assignee === wsData.staff[0]?.id && wsData.stock[0].qty < 12 && wsData.moves.some((m) => m.jobId === wsJob.id) && wsJob.ops[0].done === true,
+    { steps, inSewing, stockLeft: wsData?.stock?.[0]?.qty, assignee: wsJob?.assignee });
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
   check('no network requests outside the app (bundled assets only)', external.length === 0, { external });
   check('no page errors', errors.length === 0, { errors });
 } catch (e) {
