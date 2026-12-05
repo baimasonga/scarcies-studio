@@ -22,9 +22,10 @@
 // All values in millimetres, y down, y = 0 at the high point of shoulder,
 // x = 0 at centre front or back.
 
-import { Measurements } from './measurements';
-import { Pattern, PatternPiece, PieceEdge, PieceMark, Seam } from './pattern';
-import { Vec2, v, ellipseArc, polylineLength, resample, splitAtLengths } from './geometry';
+import { splitPiece } from './princess';
+import { Measurements, isTaken } from './measurements';
+import { Pattern, PatternPiece, PieceEdge, PieceMark, Seam, sewingLoop } from './pattern';
+import { Vec2, v, ellipseArc, pointAt, pointInPolygon, polylineLength, resample, splitAtLengths } from './geometry';
 import { GarmentDef, GarmentParams, Handle, ParamInfo, WarpZone, bodyDepths, roundAtChest, roundAtWaist } from './garment';
 import { cubic, mirrorX, smoothThrough } from './iroBuba';
 import { splitAtY } from './shirt';
@@ -34,7 +35,7 @@ export const PARTS_DRAFT_VERSION = 1;
 // The name of each value of each style parameter (0, 1, 2…).
 export const BODY_STYLES = ['None', 'Drop shoulder (kaftan cut)', 'Fitted bodice (set-in sleeve)'];
 export const NECKLINES = ['Round', 'V-neck', 'Square', 'Sweetheart', 'Keyhole'];
-export const COLLARS = ['None', 'Mandarin stand collar'];
+export const COLLARS = ['None', 'Mandarin stand collar', 'Shawl collar (rolled, on a V neck)'];
 export const PLACKETS = ['None', 'Front placket, buttoned'];
 export const SLEEVES = ['None (sleeveless)', 'Plain sleeve', 'Gathered (puff) sleeve'];
 export const CUFFS = ['Hemmed', 'Cuff band'];
@@ -44,7 +45,8 @@ export const PANELS = ['None', 'Neck embroidery panel', 'Front bib panel', 'Hem 
 export const POCKETS = ['None', 'Chest pocket', 'Two hip pockets', 'Chest and hip pockets'];
 export const PEPLUMS = ['None', 'Flared peplum', 'Gathered peplum'];
 export const RUFFLES = ['None', 'Hem ruffle', 'Sleeve ruffles', 'Hem and sleeve ruffles'];
-export const HEADWEAR = ['None', 'Gele (head tie)', 'Fila: round cap (kufi)', 'Fila: gobi (tall, folded)'];
+export const PRINCESS = ['None', 'Armhole princess seams', 'Shoulder princess seams'];
+export const HEADWEAR = ['None', 'Gele (head tie)', 'Fila: round cap (kufi)', 'Fila: gobi (tall, folded)', 'Fila: abeti aja (dog-ear)'];
 
 export type PartsParams = {
   body: number;
@@ -60,6 +62,8 @@ export type PartsParams = {
   peplum: number;
   ruffle: number;
   headwear: number;
+  /** princess seams on a fitted bodice: 0 none, 1 from the armhole, 2 from the shoulder */
+  princess: number;
   /** top, HPS to hem at the side seam, finished (not used when a skirt is joined at the waist) */
   length: number;
   chestEase: number;
@@ -174,6 +178,7 @@ export const DEFAULT_PARTS: PartsParams = {
   peplum: 0,
   ruffle: 0,
   headwear: 0,
+  princess: 0,
   peplumLength: 200,
   peplumFlare: 160,
   peplumGather: 300,
@@ -205,6 +210,7 @@ export const PARTS_PARAM_INFO: ParamInfo[] = [
   style('peplum', 'Peplum', PEPLUMS),
   style('ruffle', 'Ruffles', RUFFLES),
   style('headwear', 'Headwear', HEADWEAR),
+  style('princess', 'Princess seams (fitted bodice)', PRINCESS),
   { key: 'length', label: 'Top length (HPS to hem at the side)', min: 380, max: 1700, step: 5, group: 'design', note: 'Not used when a skirt is sewn on at the waist' },
   { key: 'hemCurveFront', label: 'Hem drop at centre front', min: 0, max: 300, step: 5, group: 'design', note: '0 for a straight hem; more for a curved (shirt-tail) hem' },
   { key: 'hemCurveBack', label: 'Hem drop at centre back', min: 0, max: 400, step: 5, group: 'design', note: 'More than the front for a high-low hem' },
@@ -220,7 +226,7 @@ export const PARTS_PARAM_INFO: ParamInfo[] = [
   { key: 'sleeveGather', label: 'Sleeve head gathers (puff sleeve)', min: 0, max: 300, step: 5, group: 'design' },
   { key: 'bandWidth', label: 'Cuff band round', min: 160, max: 400, step: 5, group: 'design' },
   { key: 'cuffDepth', label: 'Cuff band depth', min: 25, max: 120, step: 1, group: 'design' },
-  { key: 'collarHeight', label: 'Collar stand height', min: 20, max: 70, step: 1, group: 'design' },
+  { key: 'collarHeight', label: 'Collar height (shawl: width at the back)', min: 20, max: 140, step: 1, group: 'design' },
   { key: 'placketLength', label: 'Front opening length', min: 100, max: 450, step: 5, group: 'design' },
   { key: 'placketWidth', label: 'Front placket width', min: 20, max: 60, step: 1, group: 'design' },
   { key: 'buttons', label: 'Buttons on the placket', min: 2, max: 10, step: 1, group: 'design' },
@@ -272,6 +278,7 @@ export function partChoices(params: GarmentParams) {
     peplum: pick(p.peplum, PEPLUMS.length),
     ruffle: pick(p.ruffle, RUFFLES.length),
     headwear: pick(p.headwear, HEADWEAR.length),
+    princess: pick(p.princess, PRINCESS.length),
   };
 }
 
@@ -618,7 +625,7 @@ export function draftParts(m: Measurements, params: GarmentParams): Pattern {
     }
 
     // ---------- collar ----------
-    if (c.collar === 1) {
+    if (c.collar >= 1) {
       const neckFR = polylineLength(front.edges.find((e) => e.id === 'necklineR')!.points);
       const neckFL = polylineLength(front.edges.find((e) => e.id === 'necklineL')!.points);
       const neckB = polylineLength(back.edges.find((e) => e.id === 'neckline')!.points);
@@ -638,10 +645,20 @@ export function draftParts(m: Measurements, params: GarmentParams): Pattern {
       const bw = (lo + hi) / 2;
       const bottom = curve(bw, H).reverse();
       const [cFR, cB, cFL] = splitAtLengths(bottom, [neckFR, neckB]);
-      const top = curve(bw, 0);
+      const shawl = c.collar === 2;
+      // a shawl collar: widest at the back, narrowing to the V where its ends lap; its outer
+      // edge is cut longer than the neck edge so it rolls over and lies flat on the chest
+      const roll = shawl ? 0.09 : 0;
+      const top = shawl
+        ? curve(bw, H).map((q) => {
+            const f = q.x / bw;
+            const w = H * (0.42 + 0.58 * Math.cos((f * Math.PI) / 2) ** 0.7);
+            return v(q.x * (1 + roll), q.y - w);
+          })
+        : curve(bw, 0);
       pieces.push({
         id: 'collar',
-        name: 'Collar stand',
+        name: shawl ? 'Shawl collar' : 'Collar stand',
         edges: [
           { id: 'top', kind: 'open', points: top, allowance: SA },
           { id: 'endR', kind: 'open', points: [top[top.length - 1], bottom[0]], allowance: SA },
@@ -659,12 +676,15 @@ export function draftParts(m: Measurements, params: GarmentParams): Pattern {
         cutQuantity: 2,
         mirror: 'single',
         labelAt: v(0, H * 0.35),
+        ...(shawl ? { marks: [{ kind: 'placement' as const, pts: [v(-bw * 0.5, H * 0.75), v(bw * 0.5, H * 0.75)], label: 'Cut one in cloth, one facing; the ends lap at the V, right over left' }] } : {}),
       });
       add('collarFR', 'Collar to right front neck', ['front', 'necklineR', false], ['collar', 'neckFrontR', false]);
       add('collarB', 'Collar to back neck', ['back', 'neckline', true], ['collar', 'neckBack', false]);
       add('collarFL', 'Collar to left front neck', ['front', 'necklineL', false], ['collar', 'neckFrontL', false]);
       dims.collarLength = B;
       dims.collarHeight = H;
+      // the 3D drape starts a shawl collar turned over onto the chest
+      if (shawl) dims.collarRoll = 1;
     }
 
     // ---------- front opening: placket or keyhole ----------
@@ -1063,11 +1083,53 @@ export function draftParts(m: Measurements, params: GarmentParams): Pattern {
     add('gobiSideR', 'Gobi right side', ['gobiFront', 'sideR', false], ['gobiBack', 'sideR', false]);
     add('gobiSideL', 'Gobi left side', ['gobiFront', 'sideL', false], ['gobiBack', 'sideL', false]);
     Object.assign(dims, { headRound: C, filaHeight: H });
+  } else if (c.headwear === 4) {
+    // abeti aja ("like a dog's ears"): two side panels sewn at centre front, centre back
+    // and along a ridge over the top, with an ear flap on each side worn turned up
+    const C = m.head + p.filaEase;
+    const H = p.filaHeight;
+    const q = C / 4; // half a panel's headline: the panel runs centre front (-q) to centre back (+q)
+    const ends = H * 0.42; // the ridge drops to here at the front and back
+    const ear = Math.min(95, Math.max(50, H * 0.45));
+    // the ridge, from the back over the top to the front: highest in the middle
+    const ridge = Array.from({ length: 17 }, (_, i) => {
+      const t = i / 16;
+      return v(q * 0.96 * (1 - 2 * t), ends * (2 * t - 1) ** 2);
+    });
+    // the hem along the headline, front to back, round the ear flap over the ear
+    const e0 = -q * 0.3;
+    const ew = q * 0.6;
+    const hem = [v(-q, H), v(e0, H), v(e0 + ew * 0.1, H + ear * 0.7), v(e0 + ew * 0.35, H + ear), v(e0 + ew * 0.65, H + ear), v(e0 + ew * 0.9, H + ear * 0.7), v(e0 + ew, H), v(q, H)];
+    const panel = (id: 'abetiR' | 'abetiL'): PatternPiece => ({
+      id,
+      name: id === 'abetiR' ? 'Abeti aja right side' : 'Abeti aja left side',
+      edges: [
+        { id: 'ridge', kind: 'seam', points: ridge, allowance: SA },
+        { id: 'front', kind: 'seam', points: [ridge[ridge.length - 1], v(-q, H)], allowance: SA },
+        { id: 'hem', kind: 'hem', points: hem, allowance: p.hemAllowance },
+        { id: 'back', kind: 'seam', points: [v(q, H), ridge[0]], allowance: SA },
+      ],
+      grainline: [v(0, H * 0.35), v(0, H * 0.9)],
+      notches: [{ edgeId: 'ridge', t: 0.5, count: 1 }],
+      cutQuantity: 2,
+      mirror: 'single',
+      labelAt: v(0, H * 0.6),
+      flatOnly: true,
+      marks: [
+        { kind: 'slash', pts: [v(e0, H), v(e0 + ew, H)], label: 'Ear flap: turned up along here when worn' },
+        { kind: 'placement', pts: [v(-q * 0.8, H * 0.8), v(q * 0.8, H * 0.8)], label: 'Cut a pair in cloth and a pair in lining; interface the cloth' },
+      ],
+    });
+    pieces.push(panel('abetiR'), panel('abetiL'));
+    add('abetiRidge', 'Abeti aja ridge (over the top)', ['abetiR', 'ridge', false], ['abetiL', 'ridge', false]);
+    add('abetiFront', 'Abeti aja centre front', ['abetiR', 'front', false], ['abetiL', 'front', false]);
+    add('abetiBack', 'Abeti aja centre back', ['abetiR', 'back', false], ['abetiL', 'back', false]);
+    Object.assign(dims, { headRound: C, filaHeight: H, abetiEar: ear });
   }
 
   if (!hasBody && !joined && c.skirt !== 4) Object.assign(dims, { length: 0, panelWidth: 0, armholeDepth: 0, sleevePieceLength: 0, cuff: 0, hemWidthPerPanel: 0 });
 
-  return {
+  const out: Pattern = {
     garment: 'parts',
     draftVersion: PARTS_DRAFT_VERSION,
     pieces,
@@ -1075,6 +1137,81 @@ export function draftParts(m: Measurements, params: GarmentParams): Pattern {
     dimensions: dims,
     ...(anchors.length ? { anchors } : {}),
   };
+  if (hasBody && c.body === 2 && c.princess > 0) return princessSeams(out, m, c.princess, { s, yU, yW, yH, yE, cw, ww, hipQ, SA });
+  return out;
+}
+
+/**
+ * Princess seams: the fitted front and back cut into a centre panel and a side
+ * panel each side, along a line from the armhole (or the middle of the shoulder)
+ * over the bust point and down through the waist to the hem. The front side
+ * seams bow out over the bust so the panels shape the cloth round it (from the
+ * bust measurements when taken). The seams they cross are split to match.
+ */
+function princessSeams(pat: Pattern, m: Measurements, style: number, g: { s: number; yU: number; yW: number; yH: number; yE: number; cw: number; ww: number; hipQ: number; SA: number }): Pattern {
+  let out = pat;
+  const bustSpan = isTaken(m, 'bustSpan') ? m.bustSpan! : 0;
+  const bustPoint = isTaken(m, 'bustPoint') ? m.bustPoint! : 0;
+  const underBust = isTaken(m, 'underBust') ? m.underBust! : 0;
+  for (const id of ['front', 'back'] as const) {
+    const pc = out.pieces.find((x) => x.id === id);
+    if (!pc) continue;
+    const isF = id === 'front';
+    // an edge, or its two parts when the other piece's princess seam already cut it to match
+    const edge = (e: string) => {
+      const whole = pc.edges.find((x) => x.id === e)?.points;
+      if (whole) return whole;
+      const a = pc.edges.find((x) => x.id === `${e}~1`)?.points;
+      const b = pc.edges.find((x) => x.id === `${e}~2`)?.points;
+      return a && b ? [...a, ...b.slice(1)] : undefined;
+    };
+    const junction = (e: string) => pc.edges.find((x) => x.id === `${e}~1`)?.points.at(-1);
+    const arm = edge('armholeR');
+    const sh = edge('shoulderR');
+    const bottom = edge('hem') ?? edge('waist');
+    if (!arm || !sh || !bottom) continue;
+    // shoulder princess: the back starts where the front's seam meets the shoulder
+    const start = style === 2 ? (junction('shoulderR') ?? pointAt(sh, 0.5).p) : pointAt(arm, 0.45).p;
+    // the bust point (front) or shoulder blade (back), then the waist, the hip and the hem
+    const xb = isF ? Math.min(g.cw * 0.62, Math.max(65, bustSpan ? bustSpan / 2 : g.cw * 0.42)) : g.cw * 0.48;
+    const yb = isF ? Math.min(g.yW - 40, Math.max(g.yU - 20, bustPoint ? Math.sqrt(Math.max(0, bustPoint ** 2 - (xb - 0) ** 2)) * 0.98 : g.yU + 25)) : g.yU - 30;
+    const xw = Math.min(g.ww * 0.55, xb);
+    const yBottom = Math.max(...bottom.map((q) => q.y));
+    const xe = g.yE <= g.yW + 5 ? xw : Math.min(xw + (g.hipQ * 0.5 - xw) * Math.min(1, (g.yE - g.yW) / Math.max(1, g.yH - g.yW)), Math.max(...bottom.map((q) => Math.abs(q.x))) * 0.7);
+    const knots = [start, v(xb + (start.x - xb) * 0.35, start.y + (yb - start.y) * 0.6), v(xb, yb)];
+    if (g.yW < yBottom - 30) knots.push(v(xw, g.yW));
+    if (g.yH < yBottom - 30) knots.push(v(xe, g.yH));
+    // end on the hem (or waist) where it is at that width: a curved hem is lower at the centre
+    let yEnd = yBottom;
+    for (let k = 1; k < bottom.length; k++) {
+      const a = bottom[k - 1], b = bottom[k];
+      if ((a.x - xe) * (b.x - xe) <= 0 && a.x !== b.x) yEnd = a.y + ((b.y - a.y) * (xe - a.x)) / (b.x - a.x);
+    }
+    knots.push(v(xe, yEnd));
+    const line = smoothThrough(knots, 10);
+    // bust shaping, front only: most at the bust point, none at the armhole and below the waist
+    const bowMm = isF ? Math.max(4, Math.min(16, underBust ? (m.chest - underBust) * 0.07 : (m.chest - m.waist) * 0.035)) : 0;
+    const weight = (_t: number, q: Vec2) => (q.y <= yb ? Math.sin((Math.PI / 2) * Math.max(0, Math.min(1, (q.y - start.y) / Math.max(1, yb - start.y)))) : Math.max(0, 1 - (q.y - yb) / Math.max(1, g.yW - yb)));
+    const name = isF ? 'front' : 'back';
+    const sideId = isF ? 'sideFront' : 'sideBack';
+    const label = isF ? 'Side front' : 'Side back';
+    for (const side of ['R', 'L'] as const) {
+      const ln = side === 'R' ? line : line.map((q) => v(-q.x, q.y));
+      out = splitPiece(out, id, {
+        line: ln,
+        keepAt: v(0, (g.yU + g.yW) / 2),
+        keepName: isF ? 'Centre front' : 'Centre back',
+        other: { id: `${sideId}${side}`, name: `${label} (${side === 'R' ? 'right' : 'left'})` },
+        edgeId: `princess${side}`,
+        seamId: `princess${isF ? 'F' : 'B'}${side}`,
+        seamName: `${side === 'R' ? 'Right' : 'Left'} ${name} princess seam`,
+        seamAllowance: g.SA,
+        bow: bowMm > 0 ? { mm: bowMm, weight } : undefined,
+        zone: isF ? 'front' : 'back',
+      });
+    }
+  }
+  return { ...out, dimensions: { ...out.dimensions, princess: style } };
 }
 
 function partsHandles(pattern: Pattern, p: GarmentParams): Handle[] {
@@ -1136,6 +1273,17 @@ function partsHandles(pattern: Pattern, p: GarmentParams): Handle[] {
       { id: 'wrapper:end', pieceId: 'wrapper', at: v(D.wrapperWidth / 2, D.wrapperLength / 2), axis: 'x', param: 'wrapperWidth', factor: 2, label: 'Wrapper end: drag out for more wrap' },
     );
   }
+  // with princess seams a handle at the side sits on the side panel (same frame as the centre panel)
+  if (D.princess) {
+    for (const h of out) {
+      if (h.pieceId !== 'front' && h.pieceId !== 'back') continue;
+      const mine = piece(h.pieceId);
+      if (mine && pointInPolygon(h.at, sewingLoop(mine))) continue;
+      const side = h.pieceId === 'front' ? 'sideFront' : 'sideBack';
+      const other = [`${side}R`, `${side}L`].map(piece).find((pc) => pc && pointInPolygon(h.at, sewingLoop(pc)));
+      if (other) h.pieceId = other.id;
+    }
+  }
   return out;
 }
 
@@ -1168,7 +1316,8 @@ export function partsParamShown(key: string, params: GarmentParams): boolean {
     waistEase: (body && c.body === 2) || joined, hipEase: (body && c.body === 2) || joined,
     sleeveLength: sleeve, cuffWidth: sleeve, sleeveEase: sleeve && c.body === 2, sleeveGather: sleeve && c.sleeve === 2,
     bandWidth: sleeve && c.cuff === 1, cuffDepth: sleeve && c.cuff === 1,
-    collarHeight: body && c.collar === 1,
+    collarHeight: body && c.collar >= 1,
+    princess: body && c.body === 2,
     placketLength: body && (c.placket === 1 || c.neckline === 4), placketWidth: body && c.placket === 1, buttons: body && c.placket === 1,
     skirtLength: joined, skirtFlare: joined, skirtGather: c.skirt === 2, skirtSlit: c.skirt === 1, flareFrom: c.skirt === 3,
     wrapperWidth: c.skirt === 4, wrapperLength: c.skirt === 4,

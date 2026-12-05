@@ -44,9 +44,11 @@ export interface PatternPiece {
    * place maps a point q of this piece to (q.x * sx + dx, q.y + dy) on the
    * piece it is sewn to (one place per piece cut: two hip pockets, two places).
    */
-  appliedTo?: { piece: string; places: { dx: number; dy: number; sx?: number }[] };
+  appliedTo?: { piece: string; places: { dx: number; dy: number; sx?: number; /** this place is on another piece (princess panels) */ piece?: string }[] };
   /** drawn freehand on the mat (core/drawn.ts): it keeps its own place on the mat */
   drawn?: boolean;
+  /** fish-eye darts inside the piece (core/darts.ts), drawn and printed; closed for the drape */
+  fishEyes?: import('./darts').FishEye[];
 }
 
 export interface PieceMark {

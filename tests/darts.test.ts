@@ -5,7 +5,8 @@ import { DEFAULT_MEASUREMENTS } from '../src/core/measurements';
 import { edgeLength, cuttingLoop, sewingLoop, diagnose } from '../src/core/pattern';
 import { polylineLength, pointInPolygon } from '../src/core/geometry';
 import { applyShapes, combineShapes, isEmptyShape } from '../src/core/shape';
-import { addDart, updateDart, removeDart, splitDarts, dartsOf } from '../src/core/darts';
+import { addDart, updateDart, removeDart, splitDarts, dartsOf, addFishEye, closeFishEyes, isFishEye } from '../src/core/darts';
+import { bounds } from '../src/core/geometry';
 import { buildClothMesh } from '../src/sim/clothMesh';
 
 const kaftan = draftKaftan(DEFAULT_MEASUREMENTS, DEFAULT_KAFTAN);
@@ -80,5 +81,54 @@ describe('darts', () => {
     const e = edge(p, 'legBack#R', 'waist');
     expect(e.darts).toHaveLength(1);
     expect(() => buildClothMesh(p)).not.toThrow();
+  });
+
+  describe('fish-eye darts', () => {
+    const size = { width: 30, length: 120, down: 140 };
+    const at = { u: 0.32, v: 0.45 };
+
+    it('sits inside the piece, with its twin mirrored across the centre; the sewing line is untouched', () => {
+      const { shapes, id } = addFishEye({}, 'front', at, size, true);
+      expect(dartsOf(shapes, 'front').filter(isFishEye)).toHaveLength(2);
+      const p = applyShapes(kaftan, shapes);
+      const f = piece(p, 'front');
+      expect(f.fishEyes).toHaveLength(2);
+      const [a, b] = f.fishEyes!;
+      expect(a.bottom.y - a.top.y).toBeCloseTo(260, 6);
+      expect(a.right.x - a.left.x).toBeCloseTo(30, 6);
+      const bb = bounds(sewingLoop(piece(kaftan, 'front')));
+      // mirrored about the middle of the piece
+      expect(a.centre.x - bb.minX).toBeCloseTo(bb.maxX - b.centre.x, 6);
+      for (const q of [a.top, a.bottom, a.left, a.right]) expect(pointInPolygon(q, sewingLoop(f))).toBe(true);
+      // no edge length changes, so seams still match
+      expect(edgeLength(edge(p, 'front', 'sideR'))).toBeCloseTo(edgeLength(edge(kaftan, 'front', 'sideR')), 6);
+      // moving one moves its twin the other way
+      const moved = applyShapes(kaftan, updateDart(shapes, 'front', id, { u: 0.3 }));
+      const [c, d] = piece(moved, 'front').fishEyes!;
+      expect(c.centre.x - bb.minX).toBeCloseTo(bb.maxX - d.centre.x, 6);
+      expect(c.centre.x).toBeLessThan(a.centre.x);
+      expect(piece(applyShapes(kaftan, removeDart(shapes, 'front', id)), 'front').fishEyes).toBeUndefined();
+    });
+
+    it('closed for the drape: the piece is a dart width narrower at the centre line and unchanged above and below', () => {
+      const { shapes } = addFishEye({}, 'front', at, size, true);
+      const p = applyShapes(kaftan, shapes);
+      const f = piece(p, 'front');
+      const fe = f.fishEyes![0];
+      const closed = piece(closeFishEyes(p), 'front');
+      const widthAt = (pc: typeof f, y: number) => {
+        const xs: number[] = [];
+        const loop = sewingLoop(pc);
+        loop.forEach((q, i) => {
+          const r = loop[(i + 1) % loop.length];
+          if ((q.y - y) * (r.y - y) <= 0 && q.y !== r.y) xs.push(q.x + ((y - q.y) / (r.y - q.y)) * (r.x - q.x));
+        });
+        return Math.max(...xs) - Math.min(...xs);
+      };
+      expect(widthAt(f, fe.centre.y) - widthAt(closed, fe.centre.y)).toBeCloseTo(60, 0);
+      expect(widthAt(closed, fe.top.y - 20)).toBeCloseTo(widthAt(f, fe.top.y - 20), 0);
+      expect(widthAt(closed, fe.bottom.y + 20)).toBeCloseTo(widthAt(f, fe.bottom.y + 20), 0);
+      expect(buildClothMesh(p).seamPairs.length).toBeGreaterThan(0);
+    });
   });
 });

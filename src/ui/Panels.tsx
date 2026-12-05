@@ -494,7 +494,7 @@ export function ToolOptions(p: OptionsProps) {
           <label className="check" title="A dart on one half gets a matching dart on the other half">
             <input type="checkbox" checked={p.shapeOpts.mirror} onChange={(e) => p.onShapeOpts({ ...p.shapeOpts, mirror: e.target.checked })} data-testid="opt-mirror-dart" /> Mirror left and right
           </label>
-          <span className="hint-inline">Click a line to add a dart; drag its point to lengthen or tilt it.</span>
+          <span className="hint-inline">Click a line to add a dart, or inside a piece for a fish-eye dart; drag a dart to change it.</span>
         </span>
       )}
       {p.tool === 'draw' && p.onDrawMode && (
