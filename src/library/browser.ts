@@ -5,6 +5,7 @@ import { colorKey, libraryColourway, EMPTY_USER_LIBRARY, USER_LIBRARY_FORMAT } f
 import { gradientMap, extractPalette } from './recolour';
 import { Palette, UserLibrary } from './types';
 import { BlockLibrary, BLOCKS_FORMAT, serializeBlocks } from '../core/blocks';
+import { appStore } from '../storage/store';
 
 function loadImg(src: string): Promise<HTMLImageElement> {
   return new Promise((resolve, reject) => {
@@ -97,7 +98,7 @@ const KEY = 'scarcies-studio.user-library.v1';
 
 export function loadUserLibrary(): UserLibrary {
   try {
-    const raw = JSON.parse(localStorage.getItem(KEY) ?? 'null');
+    const raw = JSON.parse(appStore().get(KEY) ?? 'null');
     if (raw && raw.format === USER_LIBRARY_FORMAT)
       return { version: 1, palettes: raw.palettes ?? [], prints: raw.prints ?? [], motifs: raw.motifs ?? [], trims: raw.trims ?? [] };
   } catch {
@@ -109,7 +110,7 @@ export function loadUserLibrary(): UserLibrary {
 /** Returns an error message if the library could not be stored. */
 export function storeUserLibrary(lib: UserLibrary): string | null {
   try {
-    localStorage.setItem(KEY, JSON.stringify({ format: USER_LIBRARY_FORMAT, ...lib }));
+    appStore().set(KEY, JSON.stringify({ format: USER_LIBRARY_FORMAT, ...lib }));
     return null;
   } catch (e) {
     return `Your library could not be saved on this computer (${(e as Error).name}). Remove some large photos, or export the library to a file.`;
@@ -122,7 +123,7 @@ const BLOCKS_KEY = 'scarcies-studio.blocks.v1';
 
 export function loadBlocks(): BlockLibrary {
   try {
-    const raw = JSON.parse(localStorage.getItem(BLOCKS_KEY) ?? 'null');
+    const raw = JSON.parse(appStore().get(BLOCKS_KEY) ?? 'null');
     if (raw && raw.format === BLOCKS_FORMAT && Array.isArray(raw.blocks)) return { version: 1, blocks: raw.blocks };
   } catch {
     /* unreadable: start empty */
@@ -133,7 +134,7 @@ export function loadBlocks(): BlockLibrary {
 /** Returns an error message if the blocks could not be stored. */
 export function storeBlocks(lib: BlockLibrary): string | null {
   try {
-    localStorage.setItem(BLOCKS_KEY, serializeBlocks(lib));
+    appStore().set(BLOCKS_KEY, serializeBlocks(lib));
     return null;
   } catch (e) {
     return `Your workshop blocks could not be saved on this computer (${(e as Error).name}). Export them to a file.`;

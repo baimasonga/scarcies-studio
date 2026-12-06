@@ -5,6 +5,7 @@
 import { invoke } from '@tauri-apps/api/core';
 import { getCurrentWindow } from '@tauri-apps/api/window';
 import { save, open } from '@tauri-apps/plugin-dialog';
+import { appStore } from './storage/store';
 
 export const isDesktop = () => typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 
@@ -105,17 +106,17 @@ const AUTOSAVE_KEY = 'scarcies.autosave';
 
 export async function autosaveWrite(text: string): Promise<void> {
   if (isDesktop()) return invoke('autosave_write', { text });
-  localStorage.setItem(AUTOSAVE_KEY, text);
+  appStore().set(AUTOSAVE_KEY, text);
 }
 
 export async function autosaveRead(): Promise<string | null> {
   if (isDesktop()) return invoke<string | null>('autosave_read');
-  return localStorage.getItem(AUTOSAVE_KEY);
+  return appStore().get(AUTOSAVE_KEY);
 }
 
 export async function autosaveClear(): Promise<void> {
   if (isDesktop()) return invoke('autosave_clear');
-  localStorage.removeItem(AUTOSAVE_KEY);
+  appStore().remove(AUTOSAVE_KEY);
 }
 
 /**
