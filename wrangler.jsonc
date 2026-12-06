@@ -1,0 +1,14 @@
+// Cloudflare Workers deploy for the web version (`npx wrangler deploy` after `npm run build`).
+// A static-assets Worker: no server code, Cloudflare serves the built files from ./dist.
+// Having this file means Wrangler deploys these settings directly instead of trying to
+// auto-configure the Vite project (which needs Vite 6+).
+{
+  "$schema": "https://unpkg.com/wrangler/config-schema.json",
+  "name": "scarcies-studio",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "directory": "./dist",
+    // one page app: any unknown address gets index.html
+    "not_found_handling": "single-page-application"
+  }
+}
