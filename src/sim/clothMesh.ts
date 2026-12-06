@@ -4,7 +4,7 @@
 
 import Delaunator from 'delaunator';
 import { Pattern, sewingLoop, sidePoints } from '../core/pattern';
-import { splitDarts } from '../core/darts';
+import { splitDarts, closeFishEyes } from '../core/darts';
 import { Vec2, polylineLength, resample, pointInPolygon, distToLoop, bounds } from '../core/geometry';
 
 export interface PieceRange {
@@ -41,7 +41,8 @@ export interface ClothMesh {
 
 export function buildClothMesh(drafted: Pattern, spacing = 30): ClothMesh {
   // darts: split the edge at each dart and sew its two legs together
-  const split = splitDarts(drafted);
+  // fish-eye darts: the piece drawn in round the waist as the dart closes it
+  const split = closeFishEyes(splitDarts(drafted));
   // pieces sewn flat or worn off the body (a placket strip, a cap) are not draped, nor their seams
   const flat = new Set(split.pieces.filter((x) => x.flatOnly).map((x) => x.id));
   const draped = (sd: { piece: string }) => !flat.has(sd.piece);

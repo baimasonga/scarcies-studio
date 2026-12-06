@@ -175,5 +175,5 @@ export function useClientBook({ project, update, setNotice }: Args) {
     </>
   );
 
-  return { book, linked, commands, dialogs, open: bookOpen !== null || quoteFor !== null, saveToBook, openBook: () => setBookOpen({ view: 'clients' }), openQuote: () => setQuoteFor({}) };
+  return { book, setBook, linked, commands, dialogs, open: bookOpen !== null || quoteFor !== null, saveToBook, openBook: () => setBookOpen({ view: 'clients' }), openQuote: () => setQuoteFor({}) };
 }

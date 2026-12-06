@@ -5,3 +5,4 @@ test-output
 *.log
 target/
 scratch/
+.wrangler/

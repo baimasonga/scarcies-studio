@@ -6,6 +6,7 @@ import { GarmentParams } from '../../core/garment';
 import { garmentDef } from '../../core/garments';
 import { visibleShapes } from '../../core/layers';
 import { ShapeEdits, applyShapes } from '../../core/shape';
+import { DrawnPattern, withDrawn } from '../../core/drawn';
 import { buildBody } from '../../sim/body';
 import { fitFigure, loadMannequins, mannequinBody, MannequinData, resolveFigure, resolveLook } from '../../sim/mannequin';
 import { dressLayers } from '../../sim/ensemble';
@@ -21,12 +22,12 @@ export function useDrape(fullProject: Project, worn: ReturnType<typeof wornGarme
       m: fullProject.client.measurements,
       a: fullProject.avatar.armAngleDeg,
       f: resolveFigure(fullProject.avatar, fullProject.template.garment),
-      w: worn.map((x) => ({ prefix: x.prefix, t: projectGarment(x.view).id, g: designParams(x.view), s: visibleShapes(x.view.alterations) })),
+      w: worn.map((x) => ({ prefix: x.prefix, t: projectGarment(x.view).id, g: designParams(x.view), s: visibleShapes(x.view.alterations), d: x.view.drawn })),
     }),
     350,
   );
-  const simInputs = useMemo(() => JSON.parse(simKey) as { m: Project['client']['measurements']; a: number; f: string; w: { prefix: string; t: string; g: GarmentParams; s: ShapeEdits }[] }, [simKey]);
-  const simLayers = useMemo(() => simInputs.w.map((x) => ({ prefix: x.prefix, pattern: applyShapes(garmentDef(x.t).draft(simInputs.m, x.g), x.s) })), [simInputs]);
+  const simInputs = useMemo(() => JSON.parse(simKey) as { m: Project['client']['measurements']; a: number; f: string; w: { prefix: string; t: string; g: GarmentParams; s: ShapeEdits; d?: DrawnPattern }[] }, [simKey]);
+  const simLayers = useMemo(() => simInputs.w.map((x) => ({ prefix: x.prefix, pattern: applyShapes(withDrawn(garmentDef(x.t).draft(simInputs.m, x.g), x.d), x.s) })), [simInputs]);
   // the realistic mannequins are a separate chunk: until it arrives the simple shape stands in
   const [mannequins, setMannequins] = useState<MannequinData | null>(null);
   useEffect(() => {

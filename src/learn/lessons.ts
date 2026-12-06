@@ -22,7 +22,9 @@ export type LearnEvent =
   | 'mirror:view'
   | 'print:pattern'
   | 'print:techsheet'
-  | 'glossary:open';
+  | 'glossary:open'
+  | 'drawn:edit'
+  | 'sketch:draw';
 
 export interface LearnState {
   garment: GarmentType;
@@ -510,6 +512,8 @@ export interface LearnProgress {
   seen?: boolean;
   /** the student's name and class, filled in once for worksheets and assignments */
   student?: { name: string; group: string };
+  /** each practice exercise's best mark (0 to 100), when it was made, and how many checks so far */
+  scores?: Record<string, { best: number; at: string; tries?: number }>;
 }
 
 export const EMPTY_PROGRESS: LearnProgress = { done: {}, mode: 'pro' };
@@ -546,7 +550,11 @@ export function parseProgress(text: string | null): LearnProgress {
       for (const [k, v] of Object.entries(raw.done)) if (Array.isArray(v)) done[k] = v.filter((x) => Number.isInteger(x) && x >= 0);
     const st = raw?.student;
     const student = st && typeof st.name === 'string' ? { name: String(st.name).slice(0, 80), group: typeof st.group === 'string' ? st.group.slice(0, 80) : '' } : undefined;
-    return { done, mode: raw?.mode === 'beginner' ? 'beginner' : 'pro', seen: !!raw?.seen, ...(student ? { student } : {}) };
+    const scores: NonNullable<LearnProgress['scores']> = {};
+    if (raw?.scores && typeof raw.scores === 'object')
+      for (const [k, v] of Object.entries(raw.scores as Record<string, { best?: unknown; at?: unknown; tries?: unknown }>))
+        if (v && typeof v.best === 'number') scores[k] = { best: Math.max(0, Math.min(100, Math.round(v.best))), at: typeof v.at === 'string' ? v.at : '', ...(typeof v.tries === 'number' ? { tries: v.tries } : {}) };
+    return { done, mode: raw?.mode === 'beginner' ? 'beginner' : 'pro', seen: !!raw?.seen, ...(student ? { student } : {}), ...(Object.keys(scores).length ? { scores } : {}) };
   } catch {
     return { ...EMPTY_PROGRESS };
   }

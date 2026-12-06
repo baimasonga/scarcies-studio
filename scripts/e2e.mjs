@@ -443,6 +443,30 @@ try {
     await page.waitForTimeout(300);
     const d4 = await darts();
     check('Dart: undo takes it out again', d4.R === 0 && d4.layer.length === 0, d4);
+    // a fish-eye dart: click inside the front, away from its lines
+    const inFront = await H(() => {
+      const f = window.__scarcies.getPattern().pieces.find((x) => x.id === 'front');
+      const pts = f.edges.flatMap((e) => e.points);
+      const xs = pts.map((q) => q.x), ys = pts.map((q) => q.y);
+      const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+      const m = document.querySelector('[data-piece="front"]').getScreenCTM();
+      const pt = new DOMPoint(x0 + (x1 - x0) * 0.3, y0 + (y1 - y0) * 0.45).matrixTransform(m);
+      return { x: pt.x, y: pt.y };
+    });
+    await page.mouse.move(inFront.x, inFront.y);
+    await page.mouse.click(inFront.x, inFront.y);
+    await page.waitForTimeout(300);
+    const fishes = () => H(() => ({ shown: (window.__scarcies.getPattern().pieces.find((x) => x.id === 'front').fishEyes ?? []).length, layer: window.__scarcies.getProject().alterations.flatMap((a) => a.shape?.front?.darts ?? []).filter((d) => d.kind === 'fisheye') }));
+    const f1 = await fishes();
+    await page.fill('[data-testid=fisheye-width]', '3');
+    await page.keyboard.press('Enter');
+    await page.waitForTimeout(300);
+    const f2 = await fishes();
+    check('Fish-eye dart: clicking inside the front adds one with its mirror, and typing 3 cm sets both', f1.shown === 2 && f1.layer.length === 2 && f2.layer.every((d) => d.width === 30) && (await page.locator('[data-testid=fisheye-front]').count()) === 2, { f1, f2 });
+    for (let i = 0; i < 2; i++) await page.keyboard.press('Control+z');
+    await page.waitForTimeout(300);
+    const f3 = await fishes();
+    check('Fish-eye dart: undo takes it out again', f3.shown === 0 && f3.layer.length === 0, f3);
     await page.keyboard.press('a');
   }
   const _k3 = await state();
@@ -935,7 +959,7 @@ try {
   const moreTools = await tools();
   await page.click('[data-testid=rail-more]');
   await page.click('[data-testid=mode-pro]');
-  check('Learn: Beginner mode keeps the main tools on the rail, More… shows the rest, Pro shows them all', proTools.length === 10 && beginTools.length === 6 && !beginTools.includes('pen') && moreTools.length === 10 && (await tools()).length === 10, { proTools, beginTools, moreTools });
+  check('Learn: Beginner mode keeps the main tools on the rail, More… shows the rest, Pro shows them all', proTools.length === 13 && beginTools.length === 9 && !beginTools.includes('pen') && beginTools.includes('draw') && moreTools.length === 13 && (await tools()).length === 13, { proTools, beginTools, moreTools });
   // practice exercise: start one, check the work, fix it, mark it, and save the worksheet PDF
   await page.click('[data-testid=learn-tab-practice]');
   await page.fill('[data-testid=student-name]', 'Ama Test');
@@ -1030,6 +1054,50 @@ try {
   check('Seam lengths: every piece on the mat shows its edge lengths, and the kaftan seams all match their partners', seamLabels.groups > 2 && seamLabels.ok > 4 && seamLabels.bad === 0, seamLabels);
   await page.click('[data-testid=menu-view]');
   await page.click('[data-testid="cmd-view.seamLengths"]');
+  // --- texture layers: a piece's stack of prints, dyes, topstitching, motifs and trims, edited from the mirror ---
+  const TX = '[data-testid=mirror-textures] ';
+  await page.click('[data-testid=mirror-tex]');
+  await page.selectOption(`${TX}[data-testid=mirror-tex-piece]`, 'front');
+  const texBefore = await frontPixels();
+  await page.click(`${TX}[data-testid=tex-add-colour]`);
+  await page.fill(`${TX}[data-testid=tex-colour]`, '#c0392b');
+  await page.click(`${TX}[data-testid=mirror-tex-back]`);
+  await page.click(`${TX}[data-testid=tex-add-print]`);
+  await page.check(`${TX}[data-testid=tex-band]`);
+  await page.click(`${TX}[data-testid=mirror-tex-back]`);
+  await page.click(`${TX}[data-testid=tex-add-stitch]`);
+  await page.click(`${TX}[data-testid=mirror-tex-back]`);
+  await page.waitForTimeout(1200);
+  const texLayers = await H(() => window.__scarcies.getProject().textureLayers.map((l) => ({ id: l.id, kind: l.kind, band: !!l.band, colour: l.colour })));
+  const texOrder = await H(() => [...document.querySelectorAll('[data-testid=mirror-textures] [data-testid^=tex-row-]')].map((e) => e.dataset.testid.slice(8)));
+  const texAfter = await frontPixels();
+  let texChanged = 0;
+  for (let i = 0; i < texBefore.data.length; i += 4) if (Math.abs(texBefore.data[i] - texAfter.data[i]) + Math.abs(texBefore.data[i + 2] - texAfter.data[i + 2]) > 60) texChanged++;
+  const texBaked = await H(() => window.__scarcies.baked('front'));
+  await page.screenshot({ path: `${OUT}/texture-layers.png` });
+  check('Texture layers: a dye, a border print and topstitching on the front show on the garment in the mirror, the stitching with relief and shine', texLayers.length === 3 && texLayers[0].colour === '#c0392b' && texLayers[1].band && texChanged > 3000 && texBaked?.relief && texBaked?.rough && texOrder[0] === texLayers[2].id, { texLayers, texOrder, texChanged, texBaked });
+  // the stitching to the bottom of the stack, then click the garment to pick a piece
+  const stitchId = texLayers[2].id;
+  for (let k = 0; k < 6; k++) {
+    const btn = page.locator(`${TX}[data-testid=tex-down-${stitchId}]`);
+    if (await btn.isDisabled()) break;
+    await btn.click();
+  }
+  const orderAfter = await H(() => window.__scarcies.getProject().layerOrder.front);
+  await page.click('[data-testid=mirror-tex]');
+  const texBox = await page.locator('[data-testid=mirror] .fitting-host canvas').boundingBox();
+  let pickedPiece = null;
+  for (const [fx, fy] of [[0.5, 0.5], [0.5, 0.6], [0.48, 0.42], [0.52, 0.7]]) {
+    await page.mouse.click(texBox.x + texBox.width * fx, texBox.y + texBox.height * fy);
+    await page.waitForTimeout(300);
+    pickedPiece = await H(() => document.querySelector('[data-testid=mirror-tex-piece]')?.value ?? null);
+    if (pickedPiece) break;
+  }
+  await page.click(`${TX}[data-testid=tex-pick-${stitchId}]`);
+  await page.click(`${TX}[data-testid=tex-delete]`);
+  const texLeft = await H(() => window.__scarcies.getProject().textureLayers.length);
+  check('Texture layers: reorder moves the stitching to just above the fabric, a click on the garment opens its piece, and a layer can be deleted', orderAfter[0] === stitchId && ['front', 'back'].includes(pickedPiece) && texLeft === 2, { orderAfter, pickedPiece, texLeft });
+  await page.click('[data-testid=mirror-tex]');
   // --- client book, and the fabric and price calculator ---
   await page.click('[data-testid=menu-view]');
   await page.click('[data-testid="cmd-stage.measure"]');
@@ -1066,6 +1134,293 @@ try {
     book?.clients?.length === 1 && book.clients[0].phone === '+232 76 123 456' && /owes Le 500/.test(owes) && dueRows === 1 && yd(buy45) >= 3 && yd(buy45) <= 5 && yd(buy60) < yd(buy45) && quoteTotal > 0 && order?.price === quoteTotal && order?.quote?.length > 3 && (await H(() => window.__scarcies.getProject().client.bookId)) === book.clients[0].id,
     { owes, dueRows, buy45, buy60, quoteTotal, orderPrice: order?.price });
   await page.keyboard.press('Escape');
+  // --- your own pieces: a dress drawn on a blank canvas, cut, sewn and draped, no library parts ---
+  await newFrom('blank');
+  await page.click('[data-testid=start-draw]');
+  // a floating mirror would cover the right-hand piece: hide it while sewing
+  if (await page.locator('[data-testid=float-mirror]').count()) await page.click('[data-testid=float-mirror] button[aria-label="Hide the mirror"]').catch(() => {});
+  await page.waitForTimeout(300);
+  const matXY = (x, y) => H(([x, y]) => {
+    const g = document.querySelector('[data-testid=cutting-mat] svg > g[transform]');
+    const m = g.getAttribute('transform').match(/translate\(([-\d.]+) ([-\d.]+)\) scale\(([-\d.]+)\)/);
+    const r = document.querySelector('[data-testid=cutting-mat] svg').getBoundingClientRect();
+    return [r.left + +m[1] + x * +m[3], r.top + +m[2] + y * +m[3]];
+  }, [x, y]);
+  const G0 = { x: 650, y: 160 };
+  const dressPts = [[-80, 0], [-190, 40], [-180, 230], [-330, 1050], [330, 1050], [180, 230], [190, 40], [80, 0], [0, 120]];
+  for (const [x, y] of [...dressPts, dressPts[0]]) {
+    const [sx, sy] = await matXY(G0.x + x, G0.y + y);
+    await page.mouse.click(sx, sy);
+    await page.waitForTimeout(40);
+  }
+  await page.waitForSelector('[data-testid=drawn-inspector]');
+  await page.click('[data-testid=drawn-copy-back]');
+  await page.waitForTimeout(200);
+  const drawn0 = await H(() => window.__scarcies.getProject().drawn);
+  const dxBack = drawn0.pieces[1].nodes[0].x - drawn0.pieces[0].nodes[0].x;
+  await page.click('[data-testid=tool-sew]');
+  for (const [i, j] of [[0, 1], [2, 3], [4, 5], [6, 7]]) {
+    const mx = (dressPts[i][0] + dressPts[j][0]) / 2, my = (dressPts[i][1] + dressPts[j][1]) / 2;
+    let [sx, sy] = await matXY(G0.x + mx, G0.y + my);
+    await page.mouse.click(sx, sy);
+    await page.waitForTimeout(60);
+    [sx, sy] = await matXY(G0.x + dxBack + mx, G0.y + my);
+    await page.mouse.click(sx, sy);
+    await page.waitForTimeout(100);
+  }
+  const ownPattern = await H(() => {
+    const p = window.__scarcies.getPattern();
+    return { pieces: p.pieces.length, drawn: p.pieces.filter((x) => x.drawn).length, seams: p.seams.length };
+  });
+  const ownSeams = await page.textContent('[data-testid=stage-design]');
+  await page.screenshot({ path: `${OUT}/own-pieces-sewn.png` });
+  // the re-drape after the last seam starts a moment later (it waits for editing to pause)
+  await page.waitForTimeout(1500);
+  await page.keyboard.press('Control+3');
+  const ownStats = await waitSettled();
+  await page.waitForTimeout(500);
+  await page.screenshot({ path: `${OUT}/own-pieces-draped.png` });
+  check('Own pieces: a dress front drawn with the pen on a blank canvas, copied for the back and sewn at shoulders and sides drapes on the mannequin with no library parts',
+    ownPattern.pieces === 2 && ownPattern.drawn === 2 && ownPattern.seams === 4 && /4 seams match/.test(ownSeams) && ownStats.phase === 'settled' && ownStats.maxSeamGap < 10 && ownStats.maxPenetration < 3,
+    { ownPattern, ownSeams, gap: ownStats.maxSeamGap, pen: ownStats.maxPenetration });
+  // scissors: cut the front at the waist into a bodice and a skirt
+  await page.keyboard.press('Control+2');
+  await page.click('[data-testid=tool-scissors]');
+  {
+    const [ax, ay] = await matXY(G0.x - 450, G0.y + 420);
+    const [bx, by] = await matXY(G0.x + 450, G0.y + 430);
+    await page.mouse.move(ax, ay);
+    await page.mouse.down();
+    for (let k = 1; k <= 20; k++) await page.mouse.move(ax + ((bx - ax) * k) / 20, ay + ((by - ay) * k) / 20);
+    await page.mouse.up();
+  }
+  await page.waitForTimeout(300);
+  const afterCut = await H(() => {
+    const d = window.__scarcies.getProject().drawn;
+    return { pieces: d.pieces.map((p) => p.name), seams: d.seams.length };
+  });
+  await page.screenshot({ path: `${OUT}/own-pieces-cut.png` });
+  check('Scissors: a stroke across the drawn front cuts it into two pieces; its seams stay on the half they belong to',
+    afterCut.pieces.length === 3 && afterCut.pieces.some((n) => / top$/.test(n)) && afterCut.pieces.some((n) => / bottom$/.test(n)) && afterCut.seams === 4, afterCut);
+  // --- the sketchbook: draw over a croquis, fill with a print ---
+  await page.click('[data-testid=stage-sketch]');
+  await page.waitForSelector('[data-testid=sketchbook]');
+  const pageXY = (x, y) => H(([x, y]) => { const r = document.querySelector('.sk-paper').getBoundingClientRect(); return [r.left + (x * r.width) / 1200, r.top + (y * r.height) / 1700]; }, [x, y]);
+  await page.click('[data-testid=sk-ink]');
+  await page.click('[data-testid="sk-layer-Lines"]');
+  await page.click('[data-testid=sk-symmetry]');
+  {
+    const pts = [[530, 300], [450, 330], [470, 520], [490, 640], [300, 1150], [600, 1180]];
+    let [x, y] = await pageXY(...pts[0]);
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    for (let i = 1; i < pts.length; i++)
+      for (let t = 1; t <= 10; t++) {
+        [x, y] = await pageXY(pts[i - 1][0] + ((pts[i][0] - pts[i - 1][0]) * t) / 10, pts[i - 1][1] + ((pts[i][1] - pts[i - 1][1]) * t) / 10);
+        await page.mouse.move(x, y);
+      }
+    await page.mouse.up();
+    [x, y] = await pageXY(530, 300);
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    for (let t = 1; t <= 10; t++) {
+      [x, y] = await pageXY(530 + 7 * t, 300 + 10 * t);
+      await page.mouse.move(x, y);
+    }
+    await page.mouse.up();
+  }
+  await page.click('[data-testid=sk-symmetry]');
+  await page.click('[data-testid="sk-layer-Colour"]');
+  await page.click('[data-testid=sk-fill]');
+  await page.locator('[data-testid^=sk-print-]').first().click();
+  {
+    const [x, y] = await pageXY(600, 800);
+    await page.mouse.click(x, y);
+  }
+  await page.waitForTimeout(1200);
+  const sketchState = await H(() => {
+    const sk = window.__scarcies.getProject().sketches;
+    const fill = document.querySelector('[data-testid="sk-layer-canvas-Colour"]').getContext('2d').getImageData(0, 0, 1200, 1700).data;
+    let filled = 0;
+    for (let i = 3; i < fill.length; i += 4) if (fill[i] > 0) filled++;
+    return { pages: sk?.pages.length, lines: (sk?.pages[0].layers.find((l) => l.name === 'Lines')?.png ?? '').length, filled: filled / (1200 * 1700), figure: !!document.querySelector('[data-testid=sk-figure-art]') };
+  });
+  await page.screenshot({ path: `${OUT}/sketchbook.png` });
+  check('Sketch: ink lines drawn with Mirror over the fashion figure, and a print filled inside them, are kept in the project',
+    sketchState.pages === 1 && sketchState.lines > 2000 && sketchState.filled > 0.05 && sketchState.filled < 0.5 && sketchState.figure, sketchState);
+  await page.keyboard.press('Control+z');
+  await page.waitForTimeout(300);
+  const unfilled = await H(() => {
+    const d = document.querySelector('[data-testid="sk-layer-canvas-Colour"]').getContext('2d').getImageData(0, 0, 1200, 1700).data;
+    let n = 0;
+    for (let i = 3; i < d.length; i += 4) if (d[i] > 0) n++;
+    return n;
+  });
+  check('Sketch: Ctrl+Z takes the fill back off', unfilled === 0, { unfilled });
+  // a stroke made just before leaving Sketch is kept
+  const colourPng = () => H(() => (window.__scarcies.getProject().sketches?.pages[0].layers.find((l) => l.name === 'Colour')?.png ?? '').length);
+  await page.waitForTimeout(700);
+  const pngBefore = await colourPng();
+  await page.click('[data-testid=sk-marker]');
+  {
+    let [x, y] = await pageXY(200, 1400);
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    for (let t = 1; t <= 8; t++) {
+      [x, y] = await pageXY(200 + 80 * t, 1400);
+      await page.mouse.move(x, y);
+    }
+    await page.mouse.up();
+  }
+  await page.keyboard.press('Control+2');
+  await page.waitForTimeout(200);
+  const pngAfter = await colourPng();
+  check('Sketch: a stroke made just before leaving is saved', pngAfter !== pngBefore && pngAfter > 0, { pngBefore, pngAfter });
+
+  // Grade sizes: the design in S to XXL at once, nested, every seam still meeting
+  await page.keyboard.press('Escape');
+  await page.click('[data-testid=menu-garment]');
+  await page.click('[data-testid="cmd-garment.grade"]');
+  await page.waitForSelector('[data-testid=grade-dialog]');
+  const gradeCols = await page.locator('[data-testid=grade-body-table] thead th').count();
+  const nestLoops = await page.locator('[data-testid=grade-nest] path').count();
+  // grading never breaks a seam (any the design already has are told apart)
+  const seamsOk = await page.locator('[data-testid=grade-seams-ok]').count();
+  const widths = (await page.locator('[data-testid=grade-piece-table] tbody tr').first().locator('td').allTextContents()).slice(1).map((t) => parseFloat(t));
+  await page.screenshot({ path: `${OUT}/grade-sizes.png` });
+  await page.click('[data-testid=grade-size-3XL]');
+  const gradeCols2 = await page.locator('[data-testid=grade-body-table] thead th').count();
+  const [gradeDl] = await Promise.all([page.waitForEvent('download', { timeout: 15000 }), page.click('[data-testid=grade-print-nest]')]);
+  check('Grade sizes: S to XXL drafted at once, every size nested on the piece and growing, no seam broken by grading, 3XL can be added, the nest prints',
+    gradeCols >= 6 && nestLoops >= 6 && seamsOk === 1 && widths.length >= 5 && widths.every((w, i) => i === 0 || w > widths[i - 1]) && gradeCols2 === gradeCols + 1 && /graded-nest\.pdf$/.test(gradeDl.suggestedFilename()),
+    { gradeCols, gradeCols2, nestLoops, seamsOk, widths, file: gradeDl.suggestedFilename() });
+  await page.keyboard.press('Escape');
+
+  // Cutting room: a marker for a run of sizes through layers, bundles and tickets
+  await page.click('[data-testid=menu-garment]');
+  await page.click('[data-testid="cmd-garment.cut"]');
+  await page.waitForSelector('[data-testid=cut-marker]');
+  const oneLen = parseFloat((await page.textContent('[data-testid=cut-length]')) ?? '');
+  await page.click('[data-testid=cut-more-M]');
+  await page.click('[data-testid=cut-more-L]');
+  await page.fill('[data-testid=cut-plies]', '12');
+  await page.waitForFunction(() => /36 garments/.test(document.querySelector('[data-testid=cut-stats]')?.textContent ?? ''), null, { timeout: 30000 });
+  const runLen = parseFloat((await page.textContent('[data-testid=cut-length]')) ?? '');
+  const eff = parseFloat((await page.textContent('[data-testid=cut-efficiency]')) ?? '');
+  const bundleRows = await page.locator('[data-testid=cut-bundles] tbody tr').count();
+  await page.screenshot({ path: `${OUT}/cutting-room.png` });
+  const [cutDl] = await Promise.all([page.waitForEvent('download', { timeout: 15000 }), page.click('[data-testid=cut-print-all]')]);
+  check('Cutting room: a marker for three garments is longer than for one, uses the cloth well, 12 layers make 36 garments in bundles, the cutting order and tickets print',
+    oneLen > 0 && runLen > oneLen && eff >= 50 && bundleRows >= 6 && /cutting-order\.pdf$/.test(cutDl.suggestedFilename()),
+    { oneLen, runLen, eff, bundleRows, file: cutDl.suggestedFilename() });
+  await page.keyboard.press('Escape');
+
+  // Workshop: the design becomes a job with its steps, given to an apprentice, cloth taken from stock, moved on the board
+  // the blank drawn dress before this uses no cloth from stock, so start from a kaftan
+  await newFrom('kaftan-classic');
+  await page.click('[data-testid=menu-clients]');
+  await page.click('[data-testid="cmd-clients.workshop"]');
+  await page.waitForSelector('[data-testid=workshop]');
+  await page.click('[data-testid=ws-tab-staff]');
+  await page.fill('[data-testid=ws-staff-name]', 'Fatmata');
+  await page.click('[data-testid=ws-staff-add]');
+  await page.click('[data-testid=ws-tab-stock]');
+  await page.click('[data-testid=ws-stock-add]');
+  await page.fill('[data-testid=ws-stock-name]', 'Sunburst wax print');
+  await page.fill('[data-testid=ws-stock-qty]', '12');
+  await page.click('[data-testid=ws-stock-in]');
+  await page.click('[data-testid=ws-tab-jobs]');
+  await page.click('[data-testid=ws-new-job]');
+  await page.waitForSelector('[data-testid=ws-job]');
+  const steps = await page.locator('[data-testid=ws-steps] li').count();
+  await page.selectOption('[data-testid=ws-assign]', { label: 'Fatmata (apprentice)' });
+  await page.click('[data-testid=ws-issue]');
+  await page.locator('[data-testid=ws-steps] li input[type=checkbox]').first().check();
+  await page.waitForTimeout(200);
+  const inSewing = await page.locator('[data-testid=ws-col-sewing] [data-testid=ws-card]').count();
+  await page.screenshot({ path: `${OUT}/workshop-job.png` });
+  await page.waitForTimeout(600);
+  const wsData = await H(() => JSON.parse(localStorage.getItem('scarcies-studio.workshop.v1')));
+  const wsJob = wsData?.jobs?.[wsData.jobs.length - 1];
+  check('Workshop: the design becomes a job with its sewing steps, given to an apprentice, cloth taken from stock, the first step done moves it to sewing',
+    steps >= 6 && inSewing >= 1 && wsJob?.assignee === wsData.staff[0]?.id && wsData.stock[0].qty < 12 && wsData.moves.some((m) => m.jobId === wsJob.id) && wsJob.ops[0].done === true,
+    { steps, inSewing, stockLeft: wsData?.stock?.[0]?.qty, assignee: wsJob?.assignee });
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  // Collections: a mood board with a colour chip and a note, the design added to the line, a palette and colourways
+  await page.click('[data-testid=menu-collections]');
+  await page.click('[data-testid="cmd-collections.open"]');
+  await page.waitForSelector('[data-testid=collections]');
+  await page.click('[data-testid=col-new]');
+  await page.fill('[data-testid=col-name]', 'Harmattan line');
+  await page.click('[data-testid=col-add-colour]');
+  await page.click('[data-testid=col-add-note]');
+  await page.keyboard.type('Indigo and gold');
+  await page.click('[data-testid=col-name]');
+  await page.click('[data-testid=col-add-design]');
+  await page.waitForSelector('[data-testid=col-look]');
+  await page.click('[data-testid=col-tab-board]');
+  const colItems = await page.locator('[data-testid=col-board] [data-testid^=col-it-]').count();
+  await page.click('[data-testid=col-take-palette]');
+  await page.waitForFunction(() => document.querySelectorAll('[data-testid=col-palette] .col-chip:not(.add)').length >= 2, null, { timeout: 10000 });
+  await page.click('[data-testid=col-tab-line]');
+  await page.click('[data-testid=col-ways]');
+  await page.waitForTimeout(700);
+  const colData = await H(() => JSON.parse(localStorage.getItem('scarcies-studio.collections.v1')));
+  const colC = colData?.collections?.[colData.collections.length - 1];
+  const colLook = colC?.looks?.[0];
+  check('Collections: a mood board with a chip, a note and the design; the design is look 1 with its picture and cloth; palette and colourways from the board',
+    colItems === 3 && colC?.name === 'Harmattan line' && colC.board.some((i) => i.kind === 'note' && i.text === 'Indigo and gold') && /^data:image/.test(colLook?.image ?? '') && colLook.fabrics.length >= 1 && colC.palette.length >= 2 && colLook.colourways.length >= 2,
+    { colItems, palette: colC?.palette, looks: colC?.looks?.length, fabrics: colLook?.fabrics?.length, ways: colLook?.colourways?.length, hasImage: !!colLook?.image });
+  // Lookbook: cover + one page per look + line sheet, A4, with the pictures; and a client sheet
+  await page.click('[data-testid=col-lookbook]');
+  await page.fill('[data-testid=col-studio]', 'Scarcies Couture');
+  const dlBook = page.waitForEvent('download');
+  await page.click('[data-testid=col-print-book]');
+  const bookPath = `${OUT}/e2e-lookbook.pdf`;
+  await (await dlBook).saveAs(bookPath);
+  const lbPdf = readFileSync(bookPath).toString('latin1');
+  const bookPages = [...lbPdf.matchAll(/\/MediaBox \[0 0 ([\d.]+) ([\d.]+)\]/g)].map((m) => [Number(m[1]) * 25.4 / 72, Number(m[2]) * 25.4 / 72]);
+  await page.keyboard.press('Escape');
+  await page.click('[data-testid=col-client-sheet]');
+  await page.fill('[data-testid=col-client-name]', 'Aminata Conteh');
+  const dlClient = page.waitForEvent('download');
+  await page.click('[data-testid=col-client-print]');
+  const clientPath = `${OUT}/e2e-client-sheet.pdf`;
+  await (await dlClient).saveAs(clientPath);
+  const clientPdf = readFileSync(clientPath).toString('latin1');
+  check('Lookbook: cover, a page for the look and a line sheet on A4 with the pictures; a client sheet with the colourways to tick',
+    bookPages.length === 3 && bookPages.every(([w, h]) => Math.abs(w - 210) < 0.01 && Math.abs(h - 297) < 0.01) && (lbPdf.match(/\/Subtype \/Image/g) ?? []).length >= 3 && lbPdf.includes('(Harmattan line)') && lbPdf.includes('(LINE SHEET)') && clientPdf.includes('(Prepared for Aminata Conteh)') && clientPdf.includes('(CHOOSE YOUR COLOURWAY)'),
+    { pages: bookPages.length, images: (lbPdf.match(/\/Subtype \/Image/g) ?? []).length });
+  await page.keyboard.press('Escape');
+  await page.keyboard.press('Escape');
+  // Courses: start an exercise from a course, check the work, the mark shows on the course; a teacher's own course is kept
+  await page.click('[data-testid=menu-help]');
+  await page.click('[data-testid="cmd-help.courses"]');
+  await page.waitForSelector('[data-testid=courses]');
+  const crsCount = await page.locator('[data-testid=crs-course]').count();
+  await page.locator('[data-testid=crs-start]').nth(1).click();
+  await page.waitForTimeout(400);
+  if (await page.locator('[data-testid=save-changes]').count()) await page.click('[data-testid=save-changes-discard]');
+  await page.waitForSelector('[data-testid=assignment]');
+  const crsExercise = await page.locator('[data-testid=assignment] h2').textContent();
+  await page.click('[data-testid=check-work]');
+  await page.keyboard.press('Control+Shift+U');
+  await page.waitForSelector('[data-testid=courses]');
+  const crsMark = await page.locator('[data-testid=crs-item]').nth(1).locator('.crs-mark').textContent();
+  await page.click('[data-testid=crs-tab-make]');
+  await page.click('[data-testid=crs-new]');
+  await page.fill('[data-testid=crs-edit-title]', 'Kaftan in a week');
+  await page.selectOption('[data-testid=crs-add-item]', 'lesson:measure');
+  await page.selectOption('[data-testid=crs-add-item]', 'exercise:ex-short-kaftan');
+  await page.waitForTimeout(300);
+  const crsOwn = await H(() => JSON.parse(localStorage.getItem('scarcies-studio.courses.v1')));
+  const crsLearn = await H(() => JSON.parse(localStorage.getItem('scarcies.learn')));
+  check('Courses: two built-in courses; an exercise started from a course and checked keeps its mark; a teacher course with a lesson and an exercise is kept',
+    crsCount === 2 && /measurements/i.test(crsExercise ?? '') && /^best \d+%/.test(crsMark ?? '') && typeof crsLearn?.scores?.['ex-measure-inches']?.best === 'number' && crsOwn?.courses?.[0]?.title === 'Kaftan in a week' && crsOwn.courses[0].units[0].items.length === 2,
+    { crsCount, crsExercise, crsMark, own: crsOwn?.courses?.[0]?.units?.[0]?.items });
+  await page.keyboard.press('Escape');
+
   // the web version keeps its records in IndexedDB (up to hundreds of MB), not local storage
   await page.waitForTimeout(500);
   const where = await H(async () => {

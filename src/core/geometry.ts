@@ -135,7 +135,7 @@ export function offsetLoop(loop: Vec2[], distances: number[]): Vec2[] {
     } else {
       const s = cross(sub(b, a), t1) / den;
       q = add(a, scale(t0, s));
-      const limit = 3 * Math.max(d0, d1);
+      const limit = 3 * Math.max(Math.abs(d0), Math.abs(d1));
       if (dist(q, p) > limit) q = add(p, scale(norm(sub(q, p)), limit));
     }
     out.push(q);
