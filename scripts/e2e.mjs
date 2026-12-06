@@ -1455,6 +1455,7 @@ try {
   const tutErrors = [];
   tut.on('pageerror', (e) => tutErrors.push(e.message));
   await tut.goto(`http://localhost:${PORT}/tutorial.html`);
+  const tutList = await tut.$$eval('[data-testid^=tutorial-]', (els) => els.map((e) => e.getAttribute('data-testid')));
   await tut.click('[data-testid=tutorial-kaftan]');
   await tut.waitForSelector('[data-testid=tutorial-view] canvas', { timeout: 20000 });
   const tutSteps = [];
@@ -1469,6 +1470,21 @@ try {
   await tut.click('[data-testid=tutorial-try] a >> nth=2');
   const lessonOpen = await tut.waitForSelector('[data-testid=lesson-view]', { timeout: 20000 }).then(() => true, () => false);
   check('Online tutorial: the kaftan replay steps from flat pieces to settled on a phone screen, and "try it" opens the Reshape lesson in the studio', tutSteps.length === 4 && tutSteps[0] === -2 && tutSteps[3] >= 1 && lessonOpen && tutErrors.length === 0, { tutSteps, tryHref, lessonOpen, tutErrors });
+  // the other recorded tutorials open and settle too
+  for (const id of ['iro-buba']) {
+    await tut.goto('about:blank');
+    await tut.goto(`http://localhost:${PORT}/tutorial.html#${id}`);
+    await tut.waitForSelector('[data-testid=tutorial-view] canvas', { timeout: 20000 });
+    const steps = await tut.evaluate(() => window.__tutorial?.steps);
+    for (let k = 1; k < steps; k++) {
+      await tut.waitForFunction(() => window.__tutorial && !window.__tutorial.playing, null, { timeout: 20000 });
+      await tut.click('[data-testid=tutorial-next]');
+    }
+    await tut.waitForFunction(() => window.__tutorial && !window.__tutorial.playing, null, { timeout: 20000 });
+    const end = await tut.evaluate(() => window.__tutorial.t);
+    await tut.screenshot({ path: `${OUT}/tutorial-${id}-phone.png` });
+    check(`Online tutorial: ${id} is listed, plays through all its steps to the settled drape`, tutList.includes(`tutorial-${id}`) && end >= 5.9 && tutErrors.length === 0, { tutList, end, tutErrors });
+  }
   await tutCtx.close();
 
   check('no network requests outside the app (bundled assets only)', external.length === 0, { external });

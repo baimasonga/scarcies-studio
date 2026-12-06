@@ -67,6 +67,50 @@ export const TUTORIALS: Tutorial[] = [
       { lesson: 'reshape', label: 'Change lengths with Reshape' },
     ],
   },
+  {
+    id: 'iro-buba',
+    title: 'Iro and buba in 3D',
+    summary: 'A loose blouse sewn from four pieces over a wrapper tied at the waist: watch the two pieces of the outfit come together on the body.',
+    replay: 'iro-buba',
+    steps: [
+      {
+        title: 'Five pieces of cloth',
+        text: 'The buba is a front, a back and two sleeves. The iro is one long rectangle of cloth, 1.8 m wide, with no seams at all. Every buba piece comes from the client’s measurements, with extra ease at the waist and hip so the blouse sits over the wrapper.',
+        from: -2,
+        to: -2,
+      },
+      {
+        title: 'Wrapper first',
+        text: 'The iro goes on first. It is wrapped round the body and its top edge is tucked and tied at the waist, so in the studio that edge is held in place while the rest of the cloth hangs. The buba pieces are placed round the chest and arms over it.',
+        from: -2,
+        to: 0,
+      },
+      {
+        title: 'Sewing the buba',
+        text: 'The shoulders and side seams close, then each sleeve is set into its armhole. The sleeve head is a little longer than the armhole, and that extra is eased in so the sleeve sits smoothly over the shoulder.',
+        from: 0,
+        to: 1,
+      },
+      {
+        title: 'Two layers settle',
+        text: 'The buba drops over the wrapper and the wrapper falls to the ankle. The blouse has to be wide enough at the hip to hang over the iro without pulling; if it were tight, you would see it ride up and crease.',
+        from: 1,
+        to: 3,
+      },
+      {
+        title: 'Check the fit',
+        text: 'Turn the figure to see the back and the side. Check that the buba hem clears the hip evenly, the sleeves end where the client wants them, and the iro hangs straight with its hem just off the floor.',
+        from: 3,
+        to: 6,
+        spin: true,
+      },
+    ],
+    tryIt: [
+      { lesson: 'seams', label: 'Seams that sew together' },
+      { lesson: 'allowances', label: 'Seam and hem allowances' },
+      { lesson: 'fit', label: 'Fit it on the avatar' },
+    ],
+  },
 ];
 
 export const tutorialById = (id: string) => TUTORIALS.find((t) => t.id === id);
