@@ -67,9 +67,13 @@ self.addEventListener('fetch', (event) => {
   event.respondWith(
     (async () => {
       const cache = await caches.open(CACHE);
-      // opening the app (or reloading any page of it) gets this version's index.html
-      const key = req.mode === 'navigate' ? new URL('./', self.registration.scope).href : req;
-      const hit = await cache.match(key, { ignoreSearch: req.mode === 'navigate' });
+      // opening a page gets this version's copy of it (the studio or the tutorials);
+      // any other address of the site gets the studio
+      if (req.mode === 'navigate') {
+        const page = (await cache.match(url.origin + url.pathname, { ignoreSearch: true })) ?? (await cache.match(new URL('./', self.registration.scope).href));
+        if (page) return page;
+      }
+      const hit = await cache.match(req);
       if (hit) return hit;
       const res = await fetch(req);
       if (res.ok && /\/assets\//.test(url.pathname)) await cache.put(req, res.clone());

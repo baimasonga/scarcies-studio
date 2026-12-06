@@ -1448,6 +1448,29 @@ try {
   check('Offline web app: after one visit the app opens again with the connection off, and it can be installed (manifest)', swReady && offlineOpen && manifest === './manifest.webmanifest' && swKept.some((f) => /^FittingRoom-/.test(f)), { swReady, offlineOpen, manifest, swKept });
   await offCtx.close();
 
+  // online tutorial: a recorded 3D drape stepped through on a phone, then "try it" opens the lesson in the studio
+  const tutCtx = await browser.newContext({ viewport: { width: 412, height: 915 }, isMobile: true, hasTouch: true, serviceWorkers: 'block' });
+  await tutCtx.route('**/*', (route) => (route.request().url().startsWith(`http://localhost:${PORT}`) ? route.continue() : (external.push(route.request().url()), route.abort())));
+  const tut = await tutCtx.newPage();
+  const tutErrors = [];
+  tut.on('pageerror', (e) => tutErrors.push(e.message));
+  await tut.goto(`http://localhost:${PORT}/tutorial.html`);
+  await tut.click('[data-testid=tutorial-kaftan]');
+  await tut.waitForSelector('[data-testid=tutorial-view] canvas', { timeout: 20000 });
+  const tutSteps = [];
+  for (let k = 0; k < 4; k++) {
+    await tut.waitForFunction(() => window.__tutorial && !window.__tutorial.playing, null, { timeout: 20000 });
+    tutSteps.push(await tut.evaluate(() => window.__tutorial.t));
+    await tut.click('[data-testid=tutorial-next]');
+  }
+  await tut.waitForSelector('[data-testid=tutorial-try] a', { timeout: 5000 });
+  await tut.screenshot({ path: `${OUT}/tutorial-phone-last-step.png` });
+  const tryHref = await tut.getAttribute('[data-testid=tutorial-try] a >> nth=2', 'href');
+  await tut.click('[data-testid=tutorial-try] a >> nth=2');
+  const lessonOpen = await tut.waitForSelector('[data-testid=lesson-view]', { timeout: 20000 }).then(() => true, () => false);
+  check('Online tutorial: the kaftan replay steps from flat pieces to settled on a phone screen, and "try it" opens the Reshape lesson in the studio', tutSteps.length === 4 && tutSteps[0] === -2 && tutSteps[3] >= 1 && lessonOpen && tutErrors.length === 0, { tutSteps, tryHref, lessonOpen, tutErrors });
+  await tutCtx.close();
+
   check('no network requests outside the app (bundled assets only)', external.length === 0, { external });
   check('no page errors', errors.length === 0, { errors });
 } catch (e) {

@@ -1250,6 +1250,19 @@ export function App() {
     if (!progress.seen) setProgress({ ...progress, seen: true });
   };
   const startLesson = (id: string) => (setLessonId(id), openLearn('lessons'));
+  // a tutorial's "Try it" link opens the studio at a lesson: ./#lesson=<id>
+  useEffect(() => {
+    const open = () => {
+      const m = /^#lesson=([\w-]+)$/.exec(location.hash);
+      if (!m || !LESSONS.some((l) => l.id === m[1])) return;
+      startLesson(m[1]);
+      window.history.replaceState(null, '', location.pathname + location.search);
+    };
+    open();
+    window.addEventListener('hashchange', open);
+    return () => window.removeEventListener('hashchange', open);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   /** a fresh project for a lesson that needs a particular garment, on the same client */
   const practice = (g: GarmentType) => {
     if (dirtyRef.current) return guardUnsaved('starting the practice garment', () => practice(g));
@@ -1462,6 +1475,7 @@ export function App() {
       run: () => (goStage(stage === 'print' ? 'design' : stage), setFocusMode((x) => !x)),
     },
     // Help
+    ...(isDesktop() ? [] : [{ id: 'help.tutorials', group: 'Help', label: 'Tutorials in 3D…', keywords: 'student lesson tutorial video watch learn sew drape', hint: 'Watch a garment sewn and draped, step by step; opens in a new tab', run: () => void window.open('./tutorial.html', '_blank') }]),
     { id: 'help.learn', group: 'Help', label: 'Learn: guided lessons…', keys: 'Ctrl+Shift+L', global: true, keywords: 'student lesson tutorial course teach school', hint: 'Short lessons you do in the app; each step checks your work', run: () => (learnOpen ? setLearnOpen(false) : openLearn('lessons')) },
     { id: 'help.glossary', group: 'Help', label: 'Glossary of tailoring terms…', keywords: 'words meaning definition ease dart grain student', run: () => openLearn('glossary') },
     { id: 'help.practice', group: 'Help', label: 'Practice exercises and assignments…', keywords: 'student exercise homework class teacher marking', run: () => openLearn('practice') },
