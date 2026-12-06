@@ -93,6 +93,8 @@ export interface LearnPanelProps {
   onHandIn(): void;
   onWorksheet(): void;
   onMakeAssignment(a: Assignment, startFrom: 'block' | 'design'): void;
+  /** the student checked their work: keep the mark for their courses */
+  onScored?(assignmentId: string, percent: number): void;
 }
 
 const GARMENT_WORD: Partial<Record<GarmentType, string>> = { kaftan: 'kaftan' };
@@ -402,6 +404,7 @@ function Practice(props: LearnPanelProps) {
               <b>{ex.title}</b>
               <small>
                 {ex.level} · {ex.minutes} min · {ex.criteria.length} check{ex.criteria.length === 1 ? '' : 's'}
+                {progress.scores?.[ex.id] ? ` · best ${progress.scores[ex.id].best}%` : ''}
               </small>
             </div>
             <button onClick={() => onStartExercise(ex)} data-testid={`exercise-${ex.id}`}>
@@ -484,7 +487,7 @@ function AssignmentCard(props: LearnPanelProps & { assignment: Assignment }) {
         </div>
       )}
       <div className="row">
-        <button className="primary" onClick={() => setChecked(true)} data-testid="check-work">
+        <button className="primary" onClick={() => (setChecked(true), props.onScored?.(a.id, g.percent))} data-testid="check-work">
           {checked ? 'Check again' : 'Check my work'}
         </button>
         <button onClick={onWorksheet} data-testid="worksheet">

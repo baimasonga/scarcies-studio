@@ -30,8 +30,9 @@ export function storedNum(key: string, fallback: number): number {
 
 /** Copy for a history step. Assets (possibly large photos) are shared, never edited in place. */
 export function cloneProject(p: Project): Project {
-  const { assets, ...rest } = p;
-  return { ...structuredClone(rest), assets: { ...assets } } as Project;
+  // assets and sketch pictures are never changed in place, so history steps share them
+  const { assets, sketches, ...rest } = p;
+  return { ...structuredClone(rest), assets: { ...assets }, ...(sketches ? { sketches } : {}) } as Project;
 }
 
 /** A parameter's value as a drag on it starts: an automatic (0) value counts as what the draft uses. */
@@ -40,7 +41,7 @@ export function startValue(p: Project, param: string): number {
   return resolveAutoParams(d, p.client.measurements, designParams(p), [{ visible: true, deltas: { [param]: 1 } }])[param];
 }
 
-export const PIECE_NAMES: Record<string, string> = { front: 'Front', back: 'Back', sleeve: 'Sleeve', wrapper: 'Wrapper', cuff: 'Cuff', collar: 'Collar stand', placket: 'Placket strip', pocket: 'Chest pocket', legFront: 'Trouser front', legBack: 'Trouser back', skirtFront: 'Skirt front', skirtBack: 'Skirt back', yoke: 'Applied yoke', hipPocket: 'Hip pocket', peplumFront: 'Peplum front', peplumBack: 'Peplum back', ruffleFront: 'Hem ruffle front', ruffleBack: 'Hem ruffle back', sleeveRuffle: 'Sleeve ruffle', gele: 'Gele', filaBand: 'Fila band', filaCrown: 'Fila crown', gobiFront: 'Gobi front', gobiBack: 'Gobi back' };
+export const PIECE_NAMES: Record<string, string> = { front: 'Front', back: 'Back', sleeve: 'Sleeve', wrapper: 'Wrapper', cuff: 'Cuff', collar: 'Collar stand', placket: 'Placket strip', pocket: 'Chest pocket', legFront: 'Trouser front', legBack: 'Trouser back', skirtFront: 'Skirt front', skirtBack: 'Skirt back', yoke: 'Applied yoke', hipPocket: 'Hip pocket', peplumFront: 'Peplum front', peplumBack: 'Peplum back', ruffleFront: 'Hem ruffle front', ruffleBack: 'Hem ruffle back', sleeveRuffle: 'Sleeve ruffle', gele: 'Gele', filaBand: 'Fila band', filaCrown: 'Fila crown', gobiFront: 'Gobi front', gobiBack: 'Gobi back', abetiR: 'Abeti aja right side', abetiL: 'Abeti aja left side', sideFrontR: 'Side front (right)', sideFrontL: 'Side front (left)', sideBackR: 'Side back (right)', sideBackL: 'Side back (left)' };
 /** a right and left pair (sleeve#R, sleeve#L) is drawn and edited once, as its right piece */
 export const isLeftTwin = (id: string) => id.endsWith('#L');
 /** Tools a beginner does not see until they ask for more: free point editing, the pen, warping and recolouring. */

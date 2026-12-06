@@ -11,10 +11,13 @@ import { Unit } from '../core/measurements';
 import { BakedPiece } from '../render/texture';
 import { ToolId, Handle, handleDelta, warpDelta, edgeAt, insidePiece, EDGE_NAMES, basePieceId, WarpZone } from '../core/tools';
 import { ResolvedNode, ShapeEdits, ShapeOptions, moveNode, moveEdge, setHandles, insertNode, deleteNode, toggleSmooth, nearestOnEdge, newPointId, nodeName, shapePiece, combineShapes, mirrorEdgeId } from '../core/shape';
-import { Dart, addDart, defaultDart, dartTowards, newDartId } from '../core/darts';
+import { Dart, addDart, addFishEye, defaultDart, defaultFishEye, dartTowards, newDartId, FishEye } from '../core/darts';
 import { edgeLength, diagnose } from '../core/pattern';
 import { SeamLengthLabels, seamMatches } from './SeamLengths';
 import { DRAG_KEY_PREFIX } from '../core/layers';
+import { DrawnPattern, emptyDrawn } from '../core/drawn';
+import { DrawMode, useDrawTools } from './DrawTools';
+import type { BodyGuide } from './app/bodyGuide';
 
 export type Selection =
   | { kind: 'client' }
@@ -24,6 +27,7 @@ export type Selection =
   | { kind: 'alteration'; id: string }
   | { kind: 'motif'; id: string }
   | { kind: 'trim'; id: string }
+  | { kind: 'texture'; id: string }
   | { kind: 'edge'; piece: string; edge: string }
   | { kind: 'node'; piece: string; key: string }
   | { kind: 'dart'; piece: string; id: string };
@@ -78,7 +82,14 @@ interface Props {
   onShape(dragId: string, label: string, fn: ShapeFn, link?: boolean): void;
   onShapeEnd(dragId: string, select?: Selection): void;
   /** Dart tool: change a dart where it is (its layer); one drag is one undo step */
-  onDart?(base: string, id: string, label: string, patch: Partial<Pick<Dart, 'length' | 'angle'>>, dragId: string): void;
+  onDart?(base: string, id: string, label: string, patch: Partial<Pick<Dart, 'length' | 'angle' | 'u' | 'v'>>, dragId: string): void;
+  /** pieces the tailor drew (Draw Piece, Scissors, Sew) */
+  drawn?: DrawnPattern;
+  drawMode?: DrawMode;
+  /** the client's body at full size, to draw pieces over */
+  guide?: BodyGuide | null;
+  onDrawn?(fn: (d: DrawnPattern) => DrawnPattern, label: string, key?: string, select?: Selection): void;
+  onNotice?(text: string, kind?: 'info' | 'warn'): void;
 }
 
 interface View {
@@ -97,7 +108,8 @@ type Drag =
   | { kind: 'hdl'; piece: string; key: string; which: 'hin' | 'hout'; orig: Vec2; other: Vec2 | null; start: Vec2; id: string; free: boolean }
   | { kind: 'edge'; piece: string; edgeId: string; start: Vec2; normal: Vec2; id: string; free: boolean }
   | { kind: 'pull'; piece: string; edgeId: string; t: number; at: Vec2; pid: string; start: Vec2; id: string }
-  | { kind: 'dart'; piece: string; dartId: string; mid: Vec2; T: Vec2; N: Vec2; off: Vec2; id: string };
+  | { kind: 'dart'; piece: string; dartId: string; mid: Vec2; T: Vec2; N: Vec2; off: Vec2; id: string }
+  | { kind: 'fisheye'; piece: string; dartId: string; start: Vec2; u0: number; v0: number; w: number; h: number; id: string };
 
 const pathD = (pts: Vec2[], closed = true) => pts.map((p, i) => `${i ? 'L' : 'M'}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ') + (closed ? 'Z' : '');
 
@@ -126,7 +138,7 @@ export function CuttingMat(props: Props) {
   // in one column after them with room for their labels; frozen during a drag
   // so the piece under the pointer does not jump
   const computeLayout = () => {
-    const all = pattern.pieces.filter((p) => !p.id.endsWith('#L')).map((piece) => ({ piece, b: bounds(cuttingLoop(piece)) }));
+    const all = pattern.pieces.filter((p) => !p.id.endsWith('#L') && !p.drawn).map((piece) => ({ piece, b: bounds(cuttingLoop(piece)) }));
     const small = ({ b }: { b: ReturnType<typeof bounds> }) => Math.min(b.maxX - b.minX, b.maxY - b.minY) < 150;
     let x = 0;
     const out = all.filter((a) => !small(a)).map(({ piece, b }) => {
@@ -143,6 +155,11 @@ export function CuttingMat(props: Props) {
       out.push({ piece, off: v(x - b.minX, y - b.minY), w: b.maxX - b.minX, h: b.maxY - b.minY, right: x + colW, bottom: y + b.maxY - b.minY });
       y += b.maxY - b.minY + Math.max(GAP, 250);
     }
+    // pieces drawn freehand stay where they were drawn
+    for (const piece of pattern.pieces.filter((p) => p.drawn)) {
+      const b = bounds(cuttingLoop(piece));
+      out.push({ piece, off: v(0, 0), w: b.maxX - b.minX, h: b.maxY - b.minY, right: b.maxX, bottom: b.maxY });
+    }
     return out;
   };
   const liveLayout = useMemo(computeLayout, [pattern]);
@@ -153,10 +170,14 @@ export function CuttingMat(props: Props) {
     .filter((l) => l.piece && shown.some((s) => s.id === l.piece.id));
   const extent = useMemo(() => {
     // a blank canvas has no pieces yet: keep a mat the size of a body
-    const w = liveLayout.length ? Math.max(...liveLayout.map((l) => l.right)) : 1200;
-    const h = liveLayout.length ? Math.max(...liveLayout.map((l) => l.bottom)) : 1400;
+    let w = liveLayout.length ? Math.max(...liveLayout.map((l) => l.right)) : 1200;
+    let h = liveLayout.length ? Math.max(...liveLayout.map((l) => l.bottom)) : 1400;
+    if (props.guide && !liveLayout.some((l) => !l.piece.drawn)) {
+      w = Math.max(w, props.guide.origin.x + props.guide.halfWidth + 400);
+      h = Math.max(h, props.guide.bottom + 40);
+    }
     return { w, h };
-  }, [liveLayout]);
+  }, [liveLayout, props.guide]);
 
   useLayoutEffect(() => {
     const el = wrap.current!;
@@ -360,6 +381,28 @@ export function CuttingMat(props: Props) {
     }
     return out;
   };
+  // fish-eye darts inside the shown pieces, with the piece's box (they are placed by fractions of it)
+  const shownFishEyes = () => {
+    const out: { piece: string; f: FishEye; off: Vec2; box: { minX: number; minY: number; w: number; h: number } }[] = [];
+    for (const l of layout) {
+      if (l.piece.id.endsWith('#L') || !l.piece.fishEyes?.length) continue;
+      // the box before edge darts dip into the line
+      const b = bounds(l.piece.edges.flatMap((e) => e.points.filter((_, i) => !e.darts?.includes(i))));
+      for (const f of l.piece.fishEyes) out.push({ piece: basePieceId(l.piece.id), f, off: l.off, box: { minX: b.minX, minY: b.minY, w: b.maxX - b.minX || 1, h: b.maxY - b.minY || 1 } });
+    }
+    return out;
+  };
+  const fishEyeAt = (c: Vec2) => {
+    for (const fe of shownFishEyes()) {
+      const q = sub(c, fe.off);
+      const { f } = fe;
+      // inside the diamond, or within a few pixels of it
+      const dx = Math.abs(q.x - f.centre.x) / (f.width / 2 + 6 / view.s);
+      const dy = q.y < f.centre.y ? (f.centre.y - q.y) / (f.centre.y - f.top.y + 6 / view.s) : (q.y - f.centre.y) / (f.bottom.y - f.centre.y + 6 / view.s);
+      if (dx + dy <= 1) return fe;
+    }
+    return null;
+  };
   const dartAt = (c: Vec2) => {
     let best: (ReturnType<typeof shownDarts>[number] & { d: number }) | null = null;
     for (const dt of shownDarts()) {
@@ -372,6 +415,21 @@ export function CuttingMat(props: Props) {
 
   const panning = tool === 'hand' || spaceDown;
 
+  const draw = useDrawTools({
+    tool,
+    mode: props.drawMode ?? 'pen',
+    drawn: props.drawn ?? emptyDrawn(),
+    pattern,
+    layout,
+    scale: view.s,
+    selection,
+    guide: props.guide ?? null,
+    fmt,
+    onSelect: props.onSelect,
+    onDrawn: (fn, label, key, select) => props.onDrawn?.(fn, label, key, select),
+    onNotice: (t, k) => props.onNotice?.(t, k),
+  });
+
   const onPointerDown = (e: React.PointerEvent) => {
     if (e.button === 2) return;
     (e.currentTarget as Element).setPointerCapture(e.pointerId);
@@ -382,6 +440,7 @@ export function CuttingMat(props: Props) {
       setDrag({ kind: 'pan', x0: sx, y0: sy, v0: view });
       return;
     }
+    if (draw.down(e, c)) return;
     const hit = pieceAt(c);
     if (tool === 'tape') {
       setDrag({ kind: 'tape', a: c, b: c, sx, sy });
@@ -412,6 +471,13 @@ export function CuttingMat(props: Props) {
         setDrag({ kind: 'dart', piece: dt.piece, dartId: dt.id, mid, T, N, off: dt.off, id: nextDragId('dart') });
         return;
       }
+      const fe = fishEyeAt(c);
+      if (fe) {
+        props.onSelect({ kind: 'dart', piece: fe.piece, id: fe.f.id });
+        const { box } = fe;
+        setDrag({ kind: 'fisheye', piece: fe.piece, dartId: fe.f.id, start: c, u0: (fe.f.centre.x - box.minX) / box.w, v0: (fe.f.centre.y - box.minY) / box.h, w: box.w, h: box.h, id: nextDragId('dart') });
+        return;
+      }
       const ed = edgeHit(c);
       if (ed) {
         const id = nextDragId('dart');
@@ -430,7 +496,22 @@ export function CuttingMat(props: Props) {
         props.onShapeEnd(id, { kind: 'dart', piece: ed.piece, id: dartId });
         return;
       }
-      if (hit) props.onSelect({ kind: 'piece', id: basePieceId(hit.l.piece.id) });
+      // inside a piece, away from its lines: a fish-eye dart, pointed at both ends
+      if (hit) {
+        const base = basePieceId(hit.l.piece.id);
+        const id = nextDragId('dart');
+        const dartId = newDartId();
+        const bp = props.basePattern;
+        const so = props.shapeOpts;
+        props.onShape(id, 'Dart: added a fish-eye dart', (layer, others) => {
+          const pc = bp.pieces.find((x) => basePieceId(x.id) === base)!;
+          const b = bounds(sewingLoop(shapePiece(pc, combineShapes([others, layer])[base])));
+          const at = { u: (hit.local.x - b.minX) / (b.maxX - b.minX || 1), v: (hit.local.y - b.minY) / (b.maxY - b.minY || 1) };
+          const mirror = so.mirror && pc.edges.some((x) => mirrorEdgeId(x.id) !== x.id);
+          return addFishEye(layer, base, at, defaultFishEye(b.maxY - b.minY), mirror, dartId).shapes;
+        });
+        props.onShapeEnd(id, { kind: 'dart', piece: base, id: dartId });
+      }
       return;
     }
     if (tool === 'point' || tool === 'pen') {
@@ -495,6 +576,11 @@ export function CuttingMat(props: Props) {
   const onPointerMove = (e: React.PointerEvent) => {
     const { sx, sy } = screen(e);
     const c = toContent(sx, sy);
+    if (!drag && draw.active) {
+      draw.move(e, c);
+      setHover({ content: c, piece: null });
+      return;
+    }
     if (!drag) {
       const hit = pieceAt(c);
       setHover({ content: c, piece: hit ? { id: hit.l.piece.id, local: hit.local } : null });
@@ -548,6 +634,10 @@ export function CuttingMat(props: Props) {
       const length = Math.round(Math.hypot(d.x, d.y));
       const angle = Math.round((Math.atan2(d.x * drag.T.x + d.y * drag.T.y, d.x * drag.N.x + d.y * drag.N.y) * 180) / Math.PI);
       props.onDart?.(drag.piece, drag.dartId, 'Dart: moved its point', { length: Math.min(400, Math.max(20, length)), angle: Math.min(60, Math.max(-60, angle)) }, drag.id);
+    } else if (drag.kind === 'fisheye') {
+      const d = sub(c, drag.start);
+      const r = (x: number) => Math.round(Math.min(1, Math.max(0, x)) * 1000) / 1000;
+      props.onDart?.(drag.piece, drag.dartId, 'Dart: moved the fish-eye dart', { u: r(drag.u0 + d.x / drag.w), v: r(drag.v0 + d.y / drag.h) }, drag.id);
     } else if (drag.kind === 'warp') {
       const now = sub(c, drag.off);
       setDrag({ ...drag, now });
@@ -556,6 +646,11 @@ export function CuttingMat(props: Props) {
   };
 
   const onPointerUp = (e: React.PointerEvent) => {
+    if (!drag && draw.active) {
+      const { sx, sy } = screen(e);
+      draw.up(e, toContent(sx, sy));
+      return;
+    }
     if (!drag) return;
     const { sx, sy } = screen(e);
     if (drag.kind === 'tape') {
@@ -568,7 +663,7 @@ export function CuttingMat(props: Props) {
     if (drag.kind === 'node' || drag.kind === 'hdl') props.onShapeEnd(drag.id, { kind: 'node', piece: drag.piece, key: drag.key });
     if (drag.kind === 'edge') props.onShapeEnd(drag.id, { kind: 'edge', piece: drag.piece, edge: drag.edgeId });
     if (drag.kind === 'pull') props.onShapeEnd(drag.id, { kind: 'edge', piece: drag.piece, edge: drag.edgeId });
-    if (drag.kind === 'dart') props.onSelect({ kind: 'dart', piece: drag.piece, id: drag.dartId });
+    if (drag.kind === 'dart' || drag.kind === 'fisheye') props.onSelect({ kind: 'dart', piece: drag.piece, id: drag.dartId });
     setDrag(null);
   };
 
@@ -589,7 +684,7 @@ export function CuttingMat(props: Props) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [view, size, unit]);
 
-  const cursor = panning ? (drag?.kind === 'pan' ? 'grabbing' : 'grab') : tool === 'tape' || tool === 'pen' ? 'crosshair' : tool === 'point' ? 'default' : tool === 'fill' || tool === 'colourway' ? 'cell' : tool === 'stamp' ? 'copy' : tool === 'warp' ? 'ew-resize' : 'default';
+  const cursor = panning ? (drag?.kind === 'pan' ? 'grabbing' : 'grab') : draw.cursor ? draw.cursor : tool === 'tape' || tool === 'pen' ? 'crosshair' : tool === 'point' ? 'default' : tool === 'fill' || tool === 'colourway' ? 'cell' : tool === 'stamp' ? 'copy' : tool === 'warp' ? 'ew-resize' : 'default';
 
   const hoverZone = useMemo(() => {
     if (tool !== 'warp' || !hover?.piece) return null;
@@ -673,6 +768,21 @@ export function CuttingMat(props: Props) {
         </g>,
       );
     }
+    for (const fe of shownFishEyes()) {
+      const isSel = sel && sel.piece === fe.piece && sel.id === fe.f.id;
+      const { f } = fe;
+      g.push(
+        <path
+          key={`${fe.piece}-${f.id}`}
+          transform={`translate(${fe.off.x} ${fe.off.y})`}
+          className={`dart-mark fisheye ${isSel ? 'sel' : ''}`}
+          data-testid={`fisheye-${fe.piece}`}
+          d={pathD([f.top, f.right, f.bottom, f.left])}
+          fill="rgba(255,255,255,0.25)"
+          strokeWidth={px(isSel ? 3 : 2)}
+        />,
+      );
+    }
     return <g className="darts">{g}</g>;
   }
   function freeformBubble() {
@@ -696,6 +806,10 @@ export function CuttingMat(props: Props) {
       const l = shownPiece(hoverEdge.piece);
       const e = l?.piece.edges.find((x) => x.id === hoverEdge.edgeId);
       if (l && e) return <Bubble at={toScreen(add(hoverEdge.local, l.off))} text={tool === 'pen' ? `Click to add a point on the ${edgeName(e.id).toLowerCase()}` : tool === 'dart' ? `Click to add a dart on the ${edgeName(e.id).toLowerCase()}` : `${edgeName(e.id)}: ${fmt(edgeLength(e))}`} />;
+    }
+    if (tool === 'dart' && hover && !drag) {
+      const hit = pieceAt(hover.content);
+      if (hit && !fishEyeAt(hover.content) && !dartAt(hover.content)) return <Bubble at={toScreen(hover.content)} text="Click inside to add a fish-eye dart (pointed at both ends)" />;
     }
     return null;
   }
@@ -753,6 +867,13 @@ export function CuttingMat(props: Props) {
                   return <path key={i} d={pathD([p, add(p, scale(out, e.allowance))], false)} stroke="#c1121f" strokeWidth={px(2.4)} />;
                 })}
                 <line x1={piece.grainline[0].x} y1={piece.grainline[0].y} x2={piece.grainline[1].x} y2={piece.grainline[1].y} stroke="#1b1b1b" strokeWidth={px(1.8)} markerEnd="url(#grain-arrow)" markerStart="url(#grain-arrow)" />
+                {(piece.fishEyes ?? []).map((f) => (
+                  <g key={`fe${f.id}`} className="fisheye-line">
+                    <path d={pathD([f.top, f.right, f.bottom, f.left])} fill="none" stroke="#1b1b1b" strokeWidth={px(1.3)} />
+                    <line x1={f.top.x} y1={f.top.y} x2={f.bottom.x} y2={f.bottom.y} stroke="#1b1b1b" strokeWidth={px(0.8)} strokeDasharray={`${px(3)} ${px(3)}`} />
+                    <title>Fish-eye dart</title>
+                  </g>
+                ))}
                 {(piece.marks ?? []).map((mk, k) =>
                   mk.kind !== 'button' ? (
                     <polyline key={`mk${k}`} className="piece-mark" points={mk.pts.map((q) => `${q.x},${q.y}`).join(' ')} fill="none" stroke="#1b1b1b" strokeWidth={px(1.4)} strokeDasharray={mk.kind === 'slash' ? `${px(8)} ${px(3)} ${px(2)} ${px(3)}` : `${px(4)} ${px(4)}`}>
@@ -848,12 +969,17 @@ export function CuttingMat(props: Props) {
           {hoverZone && !drag && hover && <circle cx={hover.content.x} cy={hover.content.y} r={70} className="warp-brush idle" strokeWidth={px(1.5)} />}
           {(tool === 'point' || tool === 'pen') && freeformOverlay()}
           {tool === 'dart' && dartOverlay()}
+          {draw.overlay()}
         </g>
         {/* screen-space overlays */}
         {drag?.kind === 'tape' && <TapeLine a={toScreen(drag.a)} b={toScreen(drag.b)} label={fmt(dist(drag.a, drag.b))} />}
         {tape && 'a' in tape && <TapeLine a={toScreen(tape.a)} b={toScreen(tape.b)} label={tape.label} />}
         {tape && 'edge' in tape && <Bubble at={toScreen(tape.edge.at)} text={`${EDGE_NAMES[tape.edge.id] ?? tape.edge.id}: ${fmt(tape.edge.length)} on the sewing line`} testId="tape-edge" />}
         {(tool === 'point' || tool === 'pen' || tool === 'dart') && freeformBubble()}
+        {(() => {
+          const b = draw.bubble();
+          return b && !panning ? <Bubble at={toScreen(b.at)} text={b.text} testId="draw-bubble" /> : null;
+        })()}
         {hoverZone && !drag && hover && <Bubble at={toScreen(hover.content)} text={`Warp the ${hoverZone.name}`} />}
         {drag?.kind === 'warp' && <Bubble at={toScreen(add(drag.now, drag.off))} text={`${drag.zone.name}: ${warpDelta(drag.zone, drag.start, drag.now) >= 0 ? 'let out' : 'take in'} ${fmt(Math.abs(warpDelta(drag.zone, drag.start, drag.now)))}`} />}
         <Rulers view={view} size={size} unit={unit} ruler={RULER} cursor={hover?.content ?? null} />

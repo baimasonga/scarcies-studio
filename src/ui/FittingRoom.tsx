@@ -62,9 +62,13 @@ interface Props {
   pull?: boolean;
   /** solver substeps per frame (fewer on phones, see src/device/quality.ts) */
   substeps?: number;
+  /** a click (not a drag) on the garment: the baked key of the piece under the pointer */
+  onPickPiece?: (key: string) => void;
 }
 
 const TARGET = new THREE.Vector3(0, 1050, 0);
+/** how strongly the relief channel bends the light (three.js bump scale) */
+const RELIEF_SCALE = 3;
 
 function viewPosition(v: ViewName, d = 4300) {
   if (v === 'front') return new THREE.Vector3(0, 1100, d);
@@ -72,7 +76,7 @@ function viewPosition(v: ViewName, d = 4300) {
   return new THREE.Vector3(d, 1100, 0);
 }
 
-export const FittingRoom = forwardRef<FittingRoomHandle, Props>(function FittingRoom({ mesh, initial, body, fabric, baked, applied = [], headwear = [], onStats, paused = false, mannequin = null, pose = 'fitting', view = 'print', pull = false, substeps }, ref) {
+export const FittingRoom = forwardRef<FittingRoomHandle, Props>(function FittingRoom({ mesh, initial, body, fabric, baked, applied = [], headwear = [], onStats, paused = false, mannequin = null, pose = 'fitting', view = 'print', pull = false, substeps, onPickPiece }, ref) {
   const host = useRef<HTMLDivElement>(null);
   const three = useRef<{
     renderer: THREE.WebGLRenderer;
@@ -109,6 +113,9 @@ export const FittingRoom = forwardRef<FittingRoomHandle, Props>(function Fitting
   viewRef.current = view;
   const pullRef = useRef(pull);
   pullRef.current = pull;
+  const pickRef = useRef(onPickPiece);
+  pickRef.current = onPickPiece;
+  const pressAt = useRef<{ x: number; y: number; at: number } | null>(null);
   /** the cloth held by the pointer: the drag plane goes through `point`, facing the camera */
   const held = useRef<{ pointerId: number; plane: THREE.Plane } | null>(null);
   const [holding, setHolding] = useState(false);
@@ -338,12 +345,25 @@ export const FittingRoom = forwardRef<FittingRoomHandle, Props>(function Fitting
       if (repeat) tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
       return tex;
     };
+    // the texture layers' relief (raised embroidery, braid, topstitching) and shine (satin thread)
+    const channels = (mat: THREE.MeshStandardMaterial, b: BakedPiece | null) => {
+      mat.bumpMap?.dispose();
+      mat.roughnessMap?.dispose();
+      mat.bumpMap = b?.relief ? texture(b.relief, false) : null;
+      if (mat.bumpMap) mat.bumpMap.colorSpace = THREE.NoColorSpace;
+      mat.bumpScale = RELIEF_SCALE;
+      mat.roughnessMap = b?.rough ? texture(b.rough, false) : null;
+      if (mat.roughnessMap) mat.roughnessMap.colorSpace = THREE.NoColorSpace;
+      // the map holds the roughness itself; without one the cloth is plain matt
+      mat.roughness = mat.roughnessMap ? 1 : 0.85;
+    };
     for (const pm of pieceMeshes.current) {
       const b = baked.get(pm.mesh.name);
       const mat = pm.mesh.material as THREE.MeshStandardMaterial;
       const uv = pm.mesh.geometry.getAttribute('uv') as THREE.BufferAttribute;
       mat.map?.dispose();
       mat.map = null;
+      channels(mat, null);
       mat.vertexColors = mapView;
       if (check) {
         // the check is laid on the cut piece at its real size, along the grain
@@ -356,6 +376,7 @@ export const FittingRoom = forwardRef<FittingRoomHandle, Props>(function Fitting
           uv.setXY(i, (x - b.minX) / b.widthMm, 1 - (y - b.minY) / b.heightMm);
         }
         mat.map = texture(b.canvas, false);
+        channels(mat, b);
       }
       uv.needsUpdate = true;
       mat.needsUpdate = true;
@@ -371,6 +392,7 @@ export const FittingRoom = forwardRef<FittingRoomHandle, Props>(function Fitting
       uv.needsUpdate = true;
       mat.map?.dispose();
       mat.map = texture(b.canvas, false);
+      channels(mat, mapView ? null : b);
       mat.needsUpdate = true;
     }
     three.current?.invalidate();
@@ -390,7 +412,20 @@ export const FittingRoom = forwardRef<FittingRoomHandle, Props>(function Fitting
       ray.setFromCamera(ndc(ev), t.camera);
       return ray.ray;
     };
+    // a click on the garment picks its piece (for its texture layers); a drag still turns the view
+    const pick = (ev: PointerEvent) => {
+      const at = pressAt.current;
+      pressAt.current = null;
+      if (!at || !pickRef.current || Math.hypot(ev.clientX - at.x, ev.clientY - at.y) > 5 || performance.now() - at.at > 600) return;
+      ray.setFromCamera(ndc(ev), t.camera);
+      const shown = [...pieceMeshes.current.map((pm) => pm.mesh), ...extraMeshes.current.filter((em) => em.mesh.visible).map((em) => em.mesh)];
+      const hit = ray.intersectObjects(shown, false)[0];
+      if (!hit) return;
+      const em = extraMeshes.current.find((x) => x.mesh === hit.object);
+      pickRef.current(em ? em.key : hit.object.name);
+    };
     const down = (ev: PointerEvent) => {
+      if (ev.button === 0 && !pullRef.current) pressAt.current = { x: ev.clientX, y: ev.clientY, at: performance.now() };
       if (!pullRef.current || ev.button !== 0 || held.current) return;
       const st = latest.current;
       if (!st || st.phase === 'sewing' || pausedRef.current) return;
@@ -421,6 +456,7 @@ export const FittingRoom = forwardRef<FittingRoomHandle, Props>(function Fitting
       if (p) worker.current?.postMessage({ type: 'drag', target: [p.x, p.y, p.z] } satisfies ToWorker);
     };
     const up = (ev: PointerEvent) => {
+      if (pressAt.current) pick(ev);
       const h = held.current;
       if (!h || ev.pointerId !== h.pointerId) return;
       held.current = null;

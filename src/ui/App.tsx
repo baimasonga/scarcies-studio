@@ -10,6 +10,11 @@ import { garmentDef } from '../core/garments';
 import { printablePieces } from '../core/kaftan';
 import { diagnose } from '../core/pattern';
 import { Alteration, History, historyStart, historyPush, historyGo, canUndo, canRedo, newId, visibleShapes, hasShape } from '../core/layers';
+import { withDrawn, DrawnPattern, emptyDrawn, isDrawnId, removeDrawnPiece, rectanglePiece } from '../core/drawn';
+import { DrawMode } from './DrawTools';
+import { Sketchbook } from './sketch/Sketchbook';
+import type { SketchBook } from '../core/sketch';
+import { bodyGuide } from './app/bodyGuide';
 import { ShapeEdits, ShapeOptions, mirrorEdgeId, applyShapes, resolvePiece, trueSleeveToArmholes, moveNode, deleteNode, nodeName, selfIntersects, ResolvedNode, shapePiece, combineShapes } from '../core/shape';
 import { v, polylineLength } from '../core/geometry';
 import { addDart, updateDart, removeDart, findDart, defaultDart, dartTowards, bustApexes, newDartId } from '../core/darts';
@@ -31,7 +36,7 @@ import { LearnPanel, LearnTab, TermProvider } from './Learn';
 import { LESSONS, LearnAction, LearnEvent, LearnProgress, parseProgress } from '../learn/lessons';
 import { learnState } from '../learn/state';
 import { termById } from '../learn/glossary';
-import { Assignment, Exercise, grade as gradeAssignment } from '../learn/assignments';
+import { Assignment, EXERCISES, Exercise, grade as gradeAssignment } from '../learn/assignments';
 import { exerciseProject } from '../learn/start';
 import { worksheet } from '../export/worksheet';
 import { buildPdf } from '../export/pdf';
@@ -42,6 +47,12 @@ import { recolourAsset, loadUserLibrary, storeUserLibrary, loadBlocks, storeBloc
 import { BlockLibrary, projectFromBlock } from '../core/blocks';
 import { useDrape } from './app/useDrape';
 import { useClientBook } from './app/useClientBook';
+import { useGrading } from './app/useGrading';
+import { useCuttingRoom } from './app/useCuttingRoom';
+import { useWorkshop } from './app/useWorkshop';
+import { useCollections } from './app/useCollections';
+import { useCourses } from './app/useCourses';
+import { recordScore } from '../learn/courses';
 import { MirrorPanel, CLOTH_VIEWS } from './app/MirrorPanel';
 import type { ClothView } from './FittingRoom';
 import { POSES, poseById } from '../sim/pose';
@@ -52,6 +63,8 @@ import { PanelStrip, PaneId } from './app/PanelStrip';
 import { EmptyMat } from './app/EmptyMat';
 import { renderInspector, InspectorCtx } from './inspector';
 import { useBakedPieces } from './app/useBakedPieces';
+import { textureActions } from './app/textureActions';
+import { MirrorTextures } from './app/MirrorTextures';
 import { useAutosave } from './app/useAutosave';
 import { Recovery, unpackRecovery } from './app/autosave';
 import { SaveChangesDialog, RecoveryDialog } from './app/UnsavedDialogs';
@@ -69,7 +82,7 @@ export function App() {
   const worn = useMemo(() => wornGarments(fullProject), [fullProject]);
   const [path, setPath] = useState<string | null>(null);
   const [dirty, setDirty] = useState(false);
-  const [tab, setTab] = useState<'studio' | 'print'>('studio');
+  const [tab, setTab] = useState<'studio' | 'print' | 'sketch'>('studio');
   const [workspace, setWorkspace] = useState<'measure' | 'design' | 'fit'>('design');
   // one panel dock on the right, like a photo editor: Properties (or the docked mirror) above, Layers | History below
   const [dockShown, setDockShown] = useState(true);
@@ -131,8 +144,14 @@ export function App() {
   /** how the mirror shows the cloth, whether pressing on it pulls it, and seam lengths on the mat */
   const [clothView, setClothView] = useState<ClothView>('print');
   const [pullCloth, setPullCloth] = useState(false);
+  // the mirror's texture layer drawer, and the piece it shows when nothing on a piece is selected
+  const [texDrawer, setTexDrawer] = useState(false);
+  const [texPieceState, setTexPiece] = useState('front');
   const [seamLengths, setSeamLengths] = useState(false);
   const [shapeOpts, setShapeOpts] = useState<ShapeOptions>({ mirror: true, link: true });
+  // own pieces: how Draw Piece draws, and the client's body chalked on the mat to draw over
+  const [drawMode, setDrawMode] = useState<DrawMode>('pen');
+  const [showGuide, setShowGuide] = useState(true);
   const [edgeAnchor, setEdgeAnchor] = useState<'start' | 'end'>('start');
   const [paused, setPaused] = useState(false);
   // cloth detail for this device: automatic (phones get a coarser, faster drape), or chosen in View > Fitting mirror
@@ -170,6 +189,26 @@ export function App() {
   };
   // the client book and the fabric and price calculator (Clients menu)
   const cbook = useClientBook({ project: fullProject, update, setNotice });
+  // grade sizes (Garment menu)
+  const grading = useGrading({ project: fullProject, setNotice });
+  // the cutting room: marker, spread, bundle tickets (Garment menu)
+  const cutroom = useCuttingRoom({ project: fullProject, setNotice });
+  // the workshop: job board, people, stock (Clients menu), linked to the client book
+  const workshop = useWorkshop({ project: fullProject, book: cbook.book, setBook: cbook.setBook, setNotice });
+  // collections: mood boards and seasonal lines, with this design added as a look
+  const collections = useCollections({
+    project: fullProject,
+    currency: cbook.book.currency,
+    clientNames: cbook.book.clients.map((c) => c.name),
+    snapshot: () => {
+      try {
+        return fitting.current ? fitting.current.renderViews(480, 640).front.toDataURL('image/png') : null;
+      } catch {
+        return null;
+      }
+    },
+    setNotice,
+  });
   // ensemble: wear another garment with this one, or take one off (both undoable)
   const wearWith = (type: GarmentType) => {
     const cur = history.entries[history.index].state;
@@ -254,9 +293,35 @@ export function App() {
   const garment = projectGarment(project);
   const design = useMemo(() => designParams(project), [project.garment, project.alterations, garment]);
   // free-form point edits of every visible layer, applied on top of the drafted block
+  /** Draw Piece, Scissors and Sew: the tailor's own pieces belong to the main (outer) garment */
+  const onDrawn = (fn: (d: DrawnPattern) => DrawnPattern, label: string, key?: string, select?: Selection) => {
+    if (activeRef.current !== 0) {
+      setNotice({ kind: 'warn', text: 'Pieces you draw belong to the outer garment. Switch to its tab to draw, cut and sew them.' });
+      return;
+    }
+    learned('drawn:edit');
+    update((p) => ({ ...p, drawn: fn(p.drawn ?? emptyDrawn()) }), label, key);
+    if (select) setSelection(select);
+  };
+  /** a length of fabric (115 cm wide, 2 m long) beside the body guide, to cut pieces from with the Scissors */
+  const layFabric = () => {
+    const g = bodyGuide(project.client.measurements);
+    const x0 = g.origin.x + g.halfWidth + 250;
+    const others = (projectRef.current.drawn?.pieces ?? []).filter((x) => x.name.startsWith('Fabric')).length;
+    const pc = rectanglePiece(others ? `Fabric ${others + 1}` : 'Fabric', v(x0 + others * 1300, 0), v(x0 + others * 1300 + 1150, 2000));
+    onDrawn((d) => ({ ...d, pieces: [...d.pieces, { ...pc, dx: -(x0 + others * 1300 + 575), dy: 0 }] }), 'Laid out a length of fabric', undefined, { kind: 'piece', id: pc.id });
+    setTool('scissors');
+    setNotice({ kind: 'info', text: 'A 115 cm by 2 m length of fabric is on the mat. Cut your pieces from it with the Scissors (X), then delete what is left over.' });
+  };
   const shapesAll = useMemo(() => visibleShapes(project.alterations), [project.alterations]);
-  const basePattern = useMemo(() => garment.draft(project.client.measurements, design), [project.client.measurements, design, garment]);
+  const basePattern = useMemo(() => withDrawn(garment.draft(project.client.measurements, design), project.drawn), [project.client.measurements, design, garment, project.drawn]);
   const pattern = useMemo(() => applyShapes(basePattern, shapesAll), [basePattern, shapesAll]);
+  // the body chalked on the mat: while drawing your own pieces, and on a mat with only drawn pieces (or none)
+  const ownPiecesOnly = pattern.pieces.every((x) => x.drawn);
+  const guide = useMemo(
+    () => (showGuide && (tool === 'draw' || tool === 'scissors' || tool === 'sew' || ownPiecesOnly) ? bodyGuide(project.client.measurements) : null),
+    [showGuide, tool, ownPiecesOnly, project.client.measurements],
+  );
   // the parts library previews a design on this client, with this garment's alterations when it is already built from parts
   const draftWith = useCallback(
     (params: GarmentParams) => draftProject({ ...project, template: { ...project.template, garment: 'parts' }, garment: params, alterations: garment.id === 'parts' ? project.alterations : [] }),
@@ -296,9 +361,12 @@ export function App() {
 
   // ---------- file actions ----------
   /** true once the work is on disk (false if the person cancelled the Save dialog or it failed) */
+  const sketchFlush = useRef<(() => SketchBook | undefined) | null>(null);
   const saveProject = async (as: boolean): Promise<boolean> => {
     try {
-      const text = serializeProject(fullProject, BUNDLED_ASSETS);
+      // strokes from the last half second are still only on the sketch canvases
+      const sketches = sketchFlush.current?.();
+      const text = serializeProject(sketches ? { ...fullProject, sketches } : fullProject, BUNDLED_ASSETS);
       const safeName = project.name.replace(/[^\w\- ,]+/g, '').trim() || garment.name.toLowerCase().replace(/\s+/g, '-');
       const written = await saveBytes(`${safeName}.scarcies`, text, PROJECT_FILTER, 'application/json', as ? null : path);
       if (written) {
@@ -807,9 +875,16 @@ export function App() {
     setSelection({ kind: 'alteration', id });
   };
 
+  const tex = textureActions(update, setSelection, projectRef, findAsset, () => fabricAssets.find((a) => a.id !== projectRef.current.fabric.assetId) ?? fabricAssets[0]);
+
   const deleteSelected = () => {
     const s = selectionRef.current;
-    if (s.kind === 'alteration') {
+    if (s.kind === 'texture') tex.remove(s.id);
+    else if (s.kind === 'piece' && isDrawnId(s.id)) {
+      const pc = projectRef.current.drawn?.pieces.find((x) => x.id === s.id);
+      if (pc) update((p) => ({ ...p, drawn: removeDrawnPiece(p.drawn ?? emptyDrawn(), s.id) }), `Deleted ${pc.name}`);
+      setSelection({ kind: 'block' });
+    } else if (s.kind === 'alteration') {
       update((p) => ((p.alterations = p.alterations.filter((x) => x.id !== s.id)), p), 'Deleted alteration');
       setSelection({ kind: 'block' });
     } else if (s.kind === 'motif') {
@@ -840,7 +915,7 @@ export function App() {
         saveProject(e.shiftKey);
         return;
       }
-      if (typing || tab !== 'studio' || libTab || partsTab || paletteOpen || newOpen || sheetOpen || cbook.open) return;
+      if (typing || tab !== 'studio' || libTab || partsTab || paletteOpen || newOpen || sheetOpen || cbook.open || grading.open || cutroom.open || workshop.open || collections.open || courses.open) return;
       if (mod && e.key.toLowerCase() === 'z') {
         e.preventDefault();
         e.shiftKey ? redo() : undo();
@@ -896,6 +971,10 @@ export function App() {
       },
       renderAt: (w: number, h: number, at: [number, number, number], from: [number, number, number]) => fitting.current!.renderAt(w, h, at, from).toDataURL('image/png'),
       history: () => ({ index: history.index, labels: history.entries.map((e) => e.label) }),
+      baked: (key: string) => {
+        const b = bakedAll.get(key);
+        return b ? { relief: !!b.relief, rough: !!b.rough, w: b.canvas.width, h: b.canvas.height } : null;
+      },
     };
   });
 
@@ -969,6 +1048,7 @@ export function App() {
     setAlteration,
     setMotif,
     deleteSelected,
+    tex,
     shapeOnce,
     editDart,
     addDartOn,
@@ -976,9 +1056,10 @@ export function App() {
   const inspector = () => renderInspector(inspectorCtx, selection);
 
   // ---------- menu bar, workflow stages and command palette ----------
-  const stage: StageId = tab === 'print' ? 'print' : workspace;
+  const stage: StageId = tab === 'print' ? 'print' : tab === 'sketch' ? 'sketch' : workspace;
   const goStage = (s: StageId) => {
     if (s === 'print') return setTab('print');
+    if (s === 'sketch') return setTab('sketch');
     setTab('studio');
     setWorkspace(s);
     if (s === 'measure') setSelection({ kind: 'client' });
@@ -989,7 +1070,16 @@ export function App() {
   };
   const seamProblems = diagnostics.problems.length;
   const cutCount = printablePieces(pattern).length;
+  const sketchPages = fullProject.sketches?.pages.length ?? 0;
   const stages: Stage[] = [
+    {
+      id: 'sketch',
+      label: 'Sketch',
+      keys: 'Ctrl+0',
+      tone: sketchPages ? 'ok' : 'idle',
+      status: sketchPages ? `${sketchPages} page${sketchPages > 1 ? 's' : ''}` : 'Blank sketchbook',
+      hint: 'Sketch the design first: fashion figures, flats, pencil, marker, fabric prints, layers.',
+    },
     {
       id: 'measure',
       label: 'Measure',
@@ -1114,7 +1204,7 @@ export function App() {
   const studioClass = [
     'studio',
     `stage-${workspace}`,
-    tab === 'print' ? 'hidden' : '',
+    tab !== 'studio' ? 'hidden' : '',
     dockOpen ? '' : 'no-dock',
     dockCollapsed ? 'dock-collapsed' : '',
     dockCollapsed && flyout ? 'fly' : '',
@@ -1199,7 +1289,7 @@ export function App() {
     else if (kind === 'focus') focusMeasurement(arg);
   };
   const learnNow = useMemo(
-    () => (learnOpen ? learnState(project, { stage, tool, selection: selection.kind, seams: diagnostics.seams.length, seamProblems: diagnostics.problems.length, events: learnEvents }) : null),
+    () => (learnOpen ? learnState(project, { stage: stage === 'sketch' ? 'design' : stage, tool, selection: selection.kind, seams: diagnostics.seams.length, seamProblems: diagnostics.problems.length, events: learnEvents }) : null),
     [learnOpen, project, stage, tool, selection.kind, diagnostics, learnEvents],
   );
   // ---------- practice, assignments and the student worksheet ----------
@@ -1219,7 +1309,7 @@ export function App() {
   const assignmentState = useMemo(() => {
     if (!assignment || !learnOpen) return null;
     const d = active === 0 ? diagnostics : diagnose(mainPattern);
-    return learnState(mainView, { stage, tool, selection: selection.kind, seams: d.seams.length, seamProblems: d.problems.length, events: learnEvents });
+    return learnState(mainView, { stage: stage === 'sketch' ? 'design' : stage, tool, selection: selection.kind, seams: d.seams.length, seamProblems: d.problems.length, events: learnEvents });
   }, [assignment, learnOpen, active, diagnostics, mainPattern, mainView, stage, tool, selection.kind, learnEvents]);
   const studentNow = assignment?.student ?? progress.student ?? { name: '', group: '' };
   const startExercise = (ex: Exercise) => {
@@ -1235,6 +1325,17 @@ export function App() {
     setProgress({ ...progress, student: st });
     if (assignment && !assignment.submittedAt) updateTop((p) => (p.assignment!.student = { ...st }), 'Student name', 'student-name');
   };
+  // courses: lessons and exercises in units, marks kept from Check my work, certificates and the class register
+  const courses = useCourses({
+    progress,
+    onStudent: setStudent,
+    onLesson: startLesson,
+    onExercise: (id) => {
+      const ex = EXERCISES.find((x) => x.id === id);
+      if (ex) startExercise(ex);
+    },
+    setNotice,
+  });
   const saveWorksheet = async () => {
     const lessonsDone = LESSONS.filter((l) => (progress.done[l.id]?.length ?? 0) >= l.steps.length).map((l) => l.title);
     // marked on the main garment, whichever garment tab is open
@@ -1308,7 +1409,7 @@ export function App() {
     // Edit
     { id: 'edit.undo', group: 'Edit', label: history.index > 0 ? `Undo ${history.entries[history.index].label}` : 'Undo', keys: 'Ctrl+Z', bind: false, enabled: canUndo(history), run: undo },
     { id: 'edit.redo', group: 'Edit', label: canRedo(history) ? `Redo ${history.entries[history.index + 1].label}` : 'Redo', keys: 'Ctrl+Y', bind: false, enabled: canRedo(history), run: redo },
-    { id: 'edit.delete', group: 'Edit', label: 'Delete selected', keys: 'Delete', bind: false, enabled: ['alteration', 'motif', 'trim', 'dart', 'node'].includes(selection.kind), keywords: 'remove', run: deleteSelected },
+    { id: 'edit.delete', group: 'Edit', label: 'Delete selected', keys: 'Delete', bind: false, enabled: ['alteration', 'motif', 'trim', 'texture', 'dart', 'node'].includes(selection.kind), keywords: 'remove', run: deleteSelected },
     { id: 'edit.newAlteration', group: 'Edit', label: 'New alteration layer', keywords: 'layer', run: () => (goStage('design'), newAlteration()) },
     { id: 'edit.newFreehand', group: 'Edit', label: 'New freehand layer', keywords: 'layer shape draw', run: () => (goStage('design'), newFreehandLayer()) },
     { id: 'app.palette', group: 'Edit', label: 'Find a command…', keys: 'Ctrl+K, Ctrl+Shift+P', global: true, palette: false, keywords: 'search palette', run: () => setPaletteOpen(true) },
@@ -1320,14 +1421,19 @@ export function App() {
     { id: 'garment.outfits', group: 'Garment', label: 'Outfits from parts…', keywords: 'senator kaba boubou', run: () => setPartsTab('outfits') },
     ...PART_CHOICES.map((c) => ({ id: `wear.${c.type}`, group: 'Garment', label: `Wear with ${c.name.toLowerCase()}`, keywords: 'ensemble add layer', run: () => wearWith(c.type) })),
     { id: 'garment.seams', group: 'Garment', label: seamProblems ? `Seam check (${seamProblems} problem${seamProblems > 1 ? 's' : ''})` : 'Seam check', keywords: 'match length', run: () => setSeamsOpen(true) },
+    ...grading.commands,
+    ...cutroom.commands,
     // Clients
     ...cbook.commands,
+    ...workshop.commands,
+    ...collections.commands,
+    ...courses.commands,
     // Library
     ...LIB_NAMES.map(([t, label, keys]) => ({ id: `lib.${t}`, group: 'Library', label, keys, run: () => setLibTab(t) })),
     // Tools
     ...TOOL_ORDER.map((id) => {
       const t = TOOLS.find((x) => x.id === id)!;
-      return { id: `tool.${t.id}`, group: 'Tools', label: t.name, keys: t.key, bind: false, checked: tool === t.id, keywords: `${t.like} ${t.workroom}`, hint: t.workroom, run: () => (tab === 'print' && goStage('design'), setTool(t.id)) };
+      return { id: `tool.${t.id}`, group: 'Tools', label: t.name, keys: t.key, bind: false, checked: tool === t.id, keywords: `${t.like} ${t.workroom}`, hint: t.workroom, run: () => (tab !== 'studio' && goStage('design'), setTool(t.id)) };
     }),
     // View
     ...stages.map((s) => ({ id: `stage.${s.id}`, group: 'View', label: s.id === 'print' ? 'Cut & print' : `${s.label} workspace`, keys: s.keys, checked: stage === s.id, hint: s.hint, keywords: 'stage workflow', run: () => goStage(s.id) })),
@@ -1340,6 +1446,7 @@ export function App() {
     { id: 'view.ghost', group: 'View', label: 'Show the original block', checked: showGhost, keywords: 'ghost outline', run: () => setShowGhost((x) => !x) },
     { id: 'view.seamLengths', group: 'View', label: 'Seam lengths on the pattern', checked: seamLengths, keywords: 'measure edge length walk seams match', hint: 'Every edge shows its length; seams turn green when they match the piece they are sewn to, red when not', run: () => setSeamLengths((x) => !x) },
     { id: 'mirror.pull', group: 'Fitting mirror', label: 'Pull the cloth', checked: pullCloth, keywords: 'drag fabric drape hand grab adjust', hint: 'Press on the garment in the mirror and drag to move the cloth; let go and it settles', run: () => setPullCloth((x) => !x) },
+    { id: 'mirror.layers', group: 'Fitting mirror', label: 'Texture layers in the mirror', checked: texDrawer, keywords: 'texture layer print dye colour topstitch stitching embroidery trim opacity blend relief shine', hint: 'Edit the prints, dyes, topstitching, motifs and trims of each piece beside the 3D garment', run: () => (revealPane('mirror'), setTexDrawer((x) => !x)) },
     { id: 'drape.auto', group: 'Fitting mirror', label: `Drape detail: automatic (${drapeQuality === 'phone' ? 'phone' : 'full'} on this device)`, checked: drapeSetting === 'auto', keywords: 'quality speed slow phone mobile cloth detail', run: () => chooseDrape('auto') },
     { id: 'drape.full', group: 'Fitting mirror', label: 'Drape detail: full', checked: drapeSetting === 'full', keywords: 'quality fine cloth detail', hint: 'Finest cloth; needs a laptop or desktop', run: () => chooseDrape('full') },
     { id: 'drape.phone', group: 'Fitting mirror', label: 'Drape detail: phone (faster)', checked: drapeSetting === 'phone', keywords: 'quality speed slow phone mobile fast', hint: 'Coarser cloth, about 3 times faster; patterns and prints are not affected', run: () => chooseDrape('phone') },
@@ -1386,12 +1493,35 @@ export function App() {
     ...printablePieces(pattern).map((pc) => ({ id: `piece.${pc.id}`, group: 'Pieces', label: `Select ${pc.name.toLowerCase()}`, keywords: 'piece pattern', browse: false, run: () => (goStage('design'), setSelection({ kind: 'piece', id: pc.id })) })),
     ...project.alterations.map((a) => ({ id: `layer.${a.id}`, group: 'Layers', label: `Select layer ${a.name}`, keywords: 'layer alteration', browse: false, run: () => (goStage('design'), setSelection({ kind: 'alteration', id: a.id })) })),
   ];
+  const cutPieces: [string, string][] = printablePieces(pattern).map((pc) => [pc.id, pc.name]);
+  const selPiece =
+    selection.kind === 'piece'
+      ? selection.id
+      : selection.kind === 'texture'
+        ? project.textureLayers?.find((x) => x.id === selection.id)?.pieceId
+        : selection.kind === 'motif'
+          ? project.motifs.find((x) => x.id === selection.id)?.pieceId
+          : selection.kind === 'trim'
+            ? project.trims.find((x) => x.id === selection.id)?.pieceId
+            : undefined;
+  const texPiece = [selPiece, texPieceState].map((x) => x && basePieceId(x)).find((x) => x && cutPieces.some(([id]) => id === x)) ?? cutPieces[0]?.[0] ?? 'front';
+  const showTexPiece = (id: string) => (setTexPiece(id), setSelection({ kind: 'piece', id }));
+  // a click on the garment in the mirror: that piece's layers (switching to its garment in an ensemble)
+  const pickInMirror = (key: string) => {
+    const at = key.indexOf(':');
+    const w = at > 0 ? worn.find((x) => x.prefix === key.slice(0, at + 1)) : worn.find((x) => x.index === 0);
+    const id = basePieceId(at > 0 ? key.slice(at + 1) : key);
+    if (w && w.index !== active) setActivePart(w.index);
+    setTexPiece(id);
+    setSelection({ kind: 'piece', id });
+    setTexDrawer(true);
+  };
   const mirrorPanel = (
     <MirrorPanel
       mirrorAt={mirrorAt}
       paused={paused}
       fitting={fitting}
-      room={{ mesh, initial, body, mannequin: mannequinView, pose: figured.fit ? poseId : 'fitting', fabric: fabricPhysics, baked: bakedAll, applied, headwear, paused, view: clothView, pull: pullCloth, substeps: DRAPE_SETTINGS[drapeQuality].substeps, onStats: (st, ms) => setSimInfo({ s: st, ms }) }}
+      room={{ mesh, initial, body, mannequin: mannequinView, pose: figured.fit ? poseId : 'fitting', fabric: fabricPhysics, baked: bakedAll, applied, headwear, paused, view: clothView, pull: pullCloth, substeps: DRAPE_SETTINGS[drapeQuality].substeps, onPickPiece: pickInMirror, onStats: (st, ms) => setSimInfo({ s: st, ms }) }}
       fit={figured.fit}
       armAngleDeg={project.avatar.armAngleDeg}
       poseId={poseId}
@@ -1406,10 +1536,12 @@ export function App() {
       pull={pullCloth}
       onPull={setPullCloth}
       onResew={() => fitting.current?.resew()}
+      textures={texDrawer ? <MirrorTextures ctx={inspectorCtx} selection={selection} pieceId={texPiece} pieces={cutPieces} onPiece={showTexPiece} onClose={() => setTexDrawer(false)} /> : null}
+      onTextures={(open) => (setTexDrawer(open), open && setSelection({ kind: 'piece', id: texPiece }))}
     />
   );
   const commandMap = new Map(commandList.map((c) => [c.id, c]));
-  const overlayOpen = paletteOpen || newOpen || sheetOpen || !!libTab || !!partsTab || cbook.open;
+  const overlayOpen = paletteOpen || newOpen || sheetOpen || !!libTab || !!partsTab || cbook.open || grading.open || cutroom.open || workshop.open || collections.open || courses.open;
   useHotkeys(commandList, overlayOpen, pushRecent);
   const initials = project.client.name.split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join('') || '?';
 
@@ -1494,6 +1626,11 @@ export function App() {
             onShowGhost={setShowGhost}
             shapeOpts={shapeOpts}
             onShapeOpts={setShapeOpts}
+            drawMode={drawMode}
+            onDrawMode={setDrawMode}
+            showGuide={showGuide}
+            onShowGuide={setShowGuide}
+            onLayFabric={layFabric}
           />
           <nav className="part-tabs" aria-label="Garments in this ensemble">
             {worn.length > 1 &&
@@ -1519,7 +1656,7 @@ export function App() {
             </select>
           </nav>
           </div>
-{pattern.pieces.length === 0 && <EmptyMat blankCanvas={garment.id === 'parts'} clientName={project.client.name} snapParts={snapParts} onOpenParts={setPartsTab} />}
+{pattern.pieces.length === 0 && tool !== 'draw' && tool !== 'scissors' && tool !== 'sew' && <EmptyMat blankCanvas={garment.id === 'parts'} clientName={project.client.name} snapParts={snapParts} onOpenParts={setPartsTab} onDraw={() => (setTool('draw'), setDrawMode('pen'), setShowGuide(true))} onLayFabric={layFabric} />}
           <CuttingMat
             seamLengths={seamLengths}
             pattern={pattern}
@@ -1548,6 +1685,11 @@ export function App() {
             onShape={onShape}
             onShapeEnd={onShapeEnd}
             onDart={(base, id, label, patch, dragId) => editDart(base, id, label, (s) => updateDart(s, base, id, patch), dragId)}
+            drawn={project.drawn}
+            drawMode={drawMode}
+            guide={guide}
+            onDrawn={onDrawn}
+            onNotice={(text, kind) => setNotice({ kind: kind ?? 'info', text })}
           />
         </section>
         <aside className="dockcol" aria-label="Panels">
@@ -1591,6 +1733,7 @@ export function App() {
                 onSelect={setSelection}
                 onToggleAlteration={toggleAlteration}
                 onToggleMotif={(id) => setMotif(id, (m) => (m.hidden = !m.hidden), 'Motif visibility')}
+                onToggleEntry={(kind, id, hidden) => tex.look({ kind, id }, { hidden }, hidden ? 'Hid a layer' : 'Showed a layer')}
                 onTogglePiece={togglePiece}
                 onNewAlteration={newAlteration}
                 onNewFreehand={newFreehandLayer}
@@ -1710,6 +1853,11 @@ export function App() {
       )}
       {recovery && <RecoveryDialog recovery={recovery} onRestore={() => restoreRecovery(recovery)} onDiscard={discardRecovery} />}
       {cbook.dialogs}
+      {grading.dialogs}
+      {cutroom.dialogs}
+      {workshop.dialogs}
+      {collections.dialogs}
+      {courses.dialogs}
       {sheetOpen && (
         <ShortcutSheet
           menus={MENUS}
@@ -1720,7 +1868,19 @@ export function App() {
           onClose={() => setSheetOpen(false)}
         />
       )}
-      {tab === 'print' && <PrintDesk project={project} pattern={pattern} fitting={fitting} baked={baked} onNotice={(t, k) => setNotice({ kind: k ?? 'info', text: t })} onExported={(what) => learned(what === 'pattern' ? 'print:pattern' : 'print:techsheet')} onQuote={cbook.openQuote} />}
+      {tab === 'sketch' && (
+        <Sketchbook
+          book={fullProject.sketches}
+          measurements={fullProject.client.measurements}
+          fabrics={fabricAssets}
+          projectName={fullProject.name}
+          onChange={(b, label, key) => updateTop((p) => void (p.sketches = b), label, key)}
+          onNotice={(text, kind) => setNotice({ kind: kind ?? 'info', text })}
+          onDrew={() => learned('sketch:draw')}
+          flushRef={sketchFlush}
+        />
+      )}
+      {tab === 'print' && <PrintDesk project={project} pattern={pattern} fitting={fitting} baked={baked} onNotice={(t, k) => setNotice({ kind: k ?? 'info', text: t })} onExported={(what) => learned(what === 'pattern' ? 'print:pattern' : 'print:techsheet')} onQuote={cbook.openQuote} onGrade={grading.openGrade} onCut={cutroom.openCut} />}
       {learnOpen && learnNow && (
         <LearnPanel
           tab={learnTab}
@@ -1742,6 +1902,7 @@ export function App() {
           onHandIn={handIn}
           onWorksheet={saveWorksheet}
           onMakeAssignment={makeAssignment}
+          onScored={(id, percent) => EXERCISES.some((x) => x.id === id) && setProgress(recordScore(progress, id, percent, new Date().toISOString().slice(0, 10)))}
         />
       )}
     </div>

@@ -13,7 +13,7 @@
 // as positions along the shaped edge, so they move with a new measurement.
 
 import { Pattern, PatternPiece, PieceEdge, Seam, sewingLoop } from './pattern';
-import { Vec2, v, add, sub, scale, dist, len, pointAt, polylineLength, pointInPolygon, splitAtLengths } from './geometry';
+import { Vec2, v, add, sub, scale, dist, len, pointAt, polylineLength, pointInPolygon, splitAtLengths, bounds, resample } from './geometry';
 import type { ShapeEdits, PieceShape } from './shape';
 import { Measurements, bodyValue, isTaken } from './measurements';
 
@@ -28,9 +28,43 @@ export interface Dart {
   length: number;
   /** tilt from square to the edge, degrees (positive turns towards the edge's end) */
   angle: number;
+  /**
+   * A fish-eye (double-pointed) dart sits inside the piece, not on an edge:
+   * widest at its centre (u, v: fractions across and down the piece's
+   * sewing-line box), pointed `length` above and `down` below it. Its edgeId
+   * is empty and t / angle are unused.
+   */
+  kind?: 'fisheye';
+  u?: number;
+  v?: number;
+  down?: number;
 }
 
 export const DART_LIMITS = { width: [4, 120], length: [20, 400], angle: [-60, 60] } as const;
+
+/** Where a fish-eye dart sits on a piece, its four corners in piece coordinates. */
+export interface FishEye {
+  id: string;
+  top: Vec2;
+  bottom: Vec2;
+  left: Vec2;
+  right: Vec2;
+  /** the widest line, where the dart takes the most cloth */
+  centre: Vec2;
+  width: number;
+}
+
+export const isFishEye = (d: Dart) => d.kind === 'fisheye';
+
+/** A fish-eye's corners on a piece (the piece as shaped, before darts). */
+export function fishEyeGeometry(piece: PatternPiece, d: Dart): FishEye {
+  const b = bounds(sewingLoop(piece));
+  const c = v(b.minX + clamp(d.u ?? 0.5, 0, 1) * (b.maxX - b.minX), b.minY + clamp(d.v ?? 0.5, 0, 1) * (b.maxY - b.minY));
+  const w = clamp(d.width, DART_LIMITS.width[0], DART_LIMITS.width[1]);
+  const up = clamp(d.length, DART_LIMITS.length[0], DART_LIMITS.length[1]);
+  const dn = clamp(d.down ?? d.length, DART_LIMITS.length[0], DART_LIMITS.length[1]);
+  return { id: d.id, top: v(c.x, c.y - up), bottom: v(c.x, c.y + dn), left: v(c.x - w / 2, c.y), right: v(c.x + w / 2, c.y), centre: c, width: w };
+}
 
 const clamp = (x: number, a: number, b: number) => Math.min(b, Math.max(a, x));
 
@@ -74,8 +108,15 @@ export function dartGeometry(piece: PatternPiece, pts: Vec2[], d: Dart): { m1: V
 }
 
 /** One piece with its darts cut into the sewing line. */
-export function applyDarts(piece: PatternPiece, darts: Dart[] | undefined): PatternPiece {
-  if (!darts?.length) return piece;
+export function applyDarts(piece: PatternPiece, all: Dart[] | undefined): PatternPiece {
+  if (!all?.length) return piece;
+  const fish = all.filter(isFishEye);
+  const darts = all.filter((d) => !isFishEye(d));
+  // fish-eyes stay inside the piece: drawn and printed, closed only for the drape
+  const fishEyes = fish.map((d) => fishEyeGeometry(piece, d)).filter((f) => pointInPolygon(f.centre, sewingLoop(piece)));
+  const withFish = fishEyes.length ? { ...piece, fishEyes } : piece;
+  if (!darts.length) return withFish;
+  piece = withFish;
   const edges = piece.edges.map((e) => {
     const mine = darts.filter((d) => d.edgeId === e.id).sort((a, b) => a.t - b.t);
     if (!mine.length) return e;
@@ -244,6 +285,50 @@ export function splitDarts(p: Pattern): Pattern {
   return { ...p, pieces, seams, ...(anchors ? { anchors } : {}) };
 }
 
+/**
+ * For the 3D drape only: each fish-eye dart closed, the way it is sewn. The
+ * outline on either side of the dart is drawn in by half its width at the
+ * dart's centre, tapering to nothing at its two points, so the piece is that
+ * much narrower round the waist and the cloth shapes over the bust and seat.
+ */
+export function closeFishEyes(p: Pattern): Pattern {
+  if (!p.pieces.some((pc) => pc.fishEyes?.length)) return p;
+  return {
+    ...p,
+    pieces: p.pieces.map((pc) => {
+      if (!pc.fishEyes?.length) return pc;
+      const shift = (q: Vec2) => {
+        let dx = 0;
+        for (const f of pc.fishEyes!) {
+          const y0 = f.top.y, y1 = f.bottom.y, cy = f.centre.y;
+          if (q.y <= y0 || q.y >= y1) continue;
+          const taper = q.y < cy ? (q.y - y0) / (cy - y0) : (y1 - q.y) / (y1 - cy);
+          // a point just over the dart's centre line moves less, so nothing crosses
+          const side = clamp((q.x - f.centre.x) / (f.width / 2), -1, 1);
+          dx -= (side * f.width * taper) / 2;
+        }
+        return v(q.x + dx, q.y);
+      };
+      // edges are sampled finely first so a straight side seam takes the curve
+      const edges = pc.edges.map((e) => {
+        const L = polylineLength(e.points);
+        const fine = L > 20 && !e.darts?.length ? resample(e.points, Math.ceil(L / 10)) : e.points;
+        // with a point exactly where it crosses each dart's points and widest line
+        const ys = pc.fishEyes!.flatMap((f) => [f.top.y, f.centre.y, f.bottom.y]);
+        const pts: Vec2[] = [fine[0]];
+        for (let k = 1; k < fine.length; k++) {
+          const a = fine[k - 1], b = fine[k];
+          const cross = ys.filter((y) => (y - a.y) * (y - b.y) < 0).map((y) => (y - a.y) / (b.y - a.y));
+          cross.sort((x, z) => x - z).forEach((f) => pts.push(v(a.x + f * (b.x - a.x), a.y + f * (b.y - a.y))));
+          pts.push(b);
+        }
+        return { ...e, points: pts.map(shift) };
+      });
+      return { ...pc, edges, labelAt: shift(pc.labelAt) };
+    }),
+  };
+}
+
 // ---------- editing ----------
 
 let seq = 0;
@@ -310,6 +395,24 @@ export function addDart(s: ShapeEdits | undefined, base: string, dart: Omit<Dart
   return { shapes: out, id };
 }
 
+/** Sensible first size for a fish-eye dart on a piece this long. */
+export function defaultFishEye(pieceLen: number): Pick<Dart, 'width' | 'length' | 'down'> {
+  return { width: 24, length: Math.round(clamp(pieceLen * 0.14, 60, 160)), down: Math.round(clamp(pieceLen * 0.16, 60, 180)) };
+}
+
+/**
+ * Add a fish-eye dart centred at (u, v) of the piece's box. With `mirror` a
+ * twin goes on the other half, the same distance the other side of centre.
+ */
+export function addFishEye(s: ShapeEdits | undefined, base: string, at: { u: number; v: number }, size: Pick<Dart, 'width' | 'length' | 'down'>, mirror: boolean, id = newDartId()): { shapes: ShapeEdits; id: string } {
+  const out = structuredClone(s ?? {});
+  const ps = (out[base] ??= emptyPiece());
+  const d: Dart = { id, kind: 'fisheye', edgeId: '', t: 0, angle: 0, u: at.u, v: at.v, ...size };
+  ps.darts = [...(ps.darts ?? []), d];
+  if (mirror && Math.abs(at.u - 0.5) > 0.05) ps.darts.push({ ...d, id: twinId(id), u: 1 - at.u });
+  return { shapes: out, id };
+}
+
 /** Change a dart (and its mirrored twin, if it has one). */
 export function updateDart(s: ShapeEdits | undefined, base: string, id: string, patch: Partial<Omit<Dart, 'id' | 'edgeId'>>): ShapeEdits {
   const out = structuredClone(s ?? {});
@@ -321,6 +424,7 @@ export function updateDart(s: ShapeEdits | undefined, base: string, id: string, 
       const m: Partial<Dart> = { ...patch };
       if (patch.t !== undefined) m.t = 1 - patch.t;
       if (patch.angle !== undefined) m.angle = -patch.angle;
+      if (patch.u !== undefined) m.u = 1 - patch.u;
       return { ...d, ...m };
     }
     return d;

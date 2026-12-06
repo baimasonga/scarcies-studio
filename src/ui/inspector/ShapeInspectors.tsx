@@ -1,6 +1,6 @@
-import { DART_LIMITS, dartsOf, findDart, updateDart } from '../../core/darts';
-import { polylineLength, v } from '../../core/geometry';
-import { edgeLength } from '../../core/pattern';
+import { DART_LIMITS, dartsOf, findDart, isFishEye, updateDart } from '../../core/darts';
+import { bounds, polylineLength, v } from '../../core/geometry';
+import { edgeLength, sewingLoop } from '../../core/pattern';
 import { edgeAngle, mirrorEdgeId, moveEdge, moveNode, nodeName, seamPartners, setEdgeAngle, setEdgeLength, shapePiece, shapedEdgeLength, toggleSmooth } from '../../core/shape';
 import { EDGE_NAMES, basePieceId } from '../../core/tools';
 import { PIECE_NAMES, isLeftTwin } from '../app/helpers';
@@ -63,6 +63,32 @@ export function dartInspector(ctx: InspectorCtx, base: string, id: string) {
   const nm = edgeLabel(d.edgeId).toLowerCase();
   const twin = findDart(shapesAll, base, id.endsWith('m') ? id.slice(0, -1) : `${id}m`);
   const set = (label: string, patch: Parameters<typeof updateDart>[3]) => editDart(base, id, `Dart: ${label}`, (s) => updateDart(s, base, id, patch));
+  if (isFishEye(d)) {
+    const fe = shownPieceOf(base).fishEyes?.find((x) => x.id === id);
+    const b = bounds(sewingLoop(shapePiece(pc, shapesAll[base])));
+    const W = b.maxX - b.minX || 1, H = b.maxY - b.minY || 1;
+    return (
+      <>
+        <h2>Fish-eye dart</h2>
+        <p className="sub">
+          Inside the {pieceTitle(base)}
+          {twin ? ', with its mirror on the other half' : ''}. Pointed at both ends and widest at the waist: fold on the centre line and stitch from point to point. It takes in the waist without a seam, and shapes over the bust above and the seat below.
+        </p>
+        <NumField key={`fw-${id}`} label="Width at the waist (cloth taken in)" mm={d.width} unit={unit} min={DART_LIMITS.width[0]} max={DART_LIMITS.width[1]} testId="fisheye-width" onChange={(mm) => set(`width ${f(mm)}`, { width: mm })} />
+        <NumField key={`fu-${id}`} label="Length up to the top point" mm={d.length} unit={unit} min={DART_LIMITS.length[0]} max={DART_LIMITS.length[1]} testId="fisheye-up" onChange={(mm) => set(`up ${f(mm)}`, { length: mm })} />
+        <NumField key={`fd-${id}`} label="Length down to the bottom point" mm={d.down ?? d.length} unit={unit} min={DART_LIMITS.length[0]} max={DART_LIMITS.length[1]} testId="fisheye-down" onChange={(mm) => set(`down ${f(mm)}`, { down: mm })} />
+        <NumField key={`fx-${id}`} label="Across, from the left of the piece" mm={Math.round((d.u ?? 0.5) * W)} unit={unit} min={0} max={W} testId="fisheye-x" onChange={(mm) => set('moved across', { u: mm / W })} />
+        <NumField key={`fy-${id}`} label="Widest line, down from the top of the piece" mm={Math.round((d.v ?? 0.5) * H)} unit={unit} min={0} max={H} testId="fisheye-y" onChange={(mm) => set('moved up or down', { v: mm / H })} />
+        {!fe && <p className="sub">Its centre is off the piece, so it is not drawn. Move it back onto the piece.</p>}
+        <div className="row">
+          <button onClick={deleteSelected} data-testid="dart-delete">
+            Delete dart
+          </button>
+        </div>
+        <p className="sub">With the Dart tool (D), drag the dart to move it, or click inside a piece to add another.</p>
+      </>
+    );
+  }
   const shown = shownPieceOf(base).edges.find((x) => x.id === d.edgeId);
   return (
     <>

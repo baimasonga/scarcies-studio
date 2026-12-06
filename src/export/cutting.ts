@@ -89,6 +89,12 @@ export function pieceOps(piece: PatternPiece, meta: PatternMeta): Op[] {
       const c = v(apex.x + ((mid.x - apex.x) / L) * 10, apex.y + ((mid.y - apex.y) / L) * 10);
       ops.push({ t: 'path', pts: Array.from({ length: 12 }, (_, k) => v(c.x + 1.5 * Math.cos((k / 12) * 2 * Math.PI), c.y + 1.5 * Math.sin((k / 12) * 2 * Math.PI))), closed: true, width: 0.4, stroke: '#000000' });
     }
+  // fish-eye darts: the diamond drawn solid, with a drill hole 10 mm in from each point
+  for (const f of piece.fishEyes ?? []) {
+    ops.push({ t: 'path', pts: [f.top, f.right, f.bottom, f.left], closed: true, width: 0.4, stroke: '#000000' });
+    for (const c of [v(f.top.x, f.top.y + 10), v(f.bottom.x, f.bottom.y - 10)])
+      ops.push({ t: 'path', pts: Array.from({ length: 12 }, (_, k) => v(c.x + 1.5 * Math.cos((k / 12) * 2 * Math.PI), c.y + 1.5 * Math.sin((k / 12) * 2 * Math.PI))), closed: true, width: 0.4, stroke: '#000000' });
+  }
   // a slash is cut along the line; a button is marked with a small circle
   for (const mk of piece.marks ?? []) {
     if (mk.kind !== 'button') {

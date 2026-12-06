@@ -73,7 +73,7 @@ interface Profile {
 }
 
 /** Rotate a loop so its grainline runs straight down (along the selvedge). */
-function grainAligned(piece: PatternPiece): Vec2[] {
+export function grainAligned(piece: PatternPiece): Vec2[] {
   const [a, b] = piece.grainline;
   const ang = Math.atan2(b.x - a.x, b.y - a.y); // angle from straight down
   const c = Math.cos(ang);
@@ -81,14 +81,14 @@ function grainAligned(piece: PatternPiece): Vec2[] {
   return cuttingLoop(piece).map((p) => ({ x: p.x * c - p.y * s, y: p.x * s + p.y * c }));
 }
 
-const shiftToOrigin = (loop: Vec2[]): Vec2[] => {
+export const shiftToOrigin = (loop: Vec2[]): Vec2[] => {
   const bb = bounds(loop);
   return loop.map((p) => ({ x: p.x - bb.minX, y: p.y - bb.minY }));
 };
 
-const flipX = (loop: Vec2[]) => shiftToOrigin(loop.map((p) => ({ x: -p.x, y: p.y })));
-const turn180 = (loop: Vec2[]) => shiftToOrigin(loop.map((p) => ({ x: -p.x, y: -p.y })));
-const turn90 = (loop: Vec2[]) => shiftToOrigin(loop.map((p) => ({ x: p.y, y: -p.x })));
+export const flipX = (loop: Vec2[]) => shiftToOrigin(loop.map((p) => ({ x: -p.x, y: p.y })));
+export const turn180 = (loop: Vec2[]) => shiftToOrigin(loop.map((p) => ({ x: -p.x, y: -p.y })));
+export const turn90 = (loop: Vec2[]) => shiftToOrigin(loop.map((p) => ({ x: p.y, y: -p.x })));
 
 /** Where the vertical line x = X crosses the loop: lowest and highest y, or null. */
 function spanAt(loop: Vec2[], X: number): [number, number] | null {
@@ -146,7 +146,7 @@ export function isSymmetric(loop: Vec2[], tolMm = 6): boolean {
 }
 
 /** The right half of a symmetric piece, its centre line at x = 0, to lay against the fold. */
-function halfForFold(loop: Vec2[]): Vec2[] {
+export function halfForFold(loop: Vec2[]): Vec2[] {
   const l = shiftToOrigin(loop);
   const mid = bounds(l).maxX / 2;
   // clip the loop to x >= mid (Sutherland-Hodgman against one line)
@@ -173,7 +173,7 @@ interface Job {
   cuts?: number;
 }
 
-function loopArea(loop: Vec2[]): number {
+export function loopArea(loop: Vec2[]): number {
   let a = 0;
   for (let i = 0; i < loop.length; i++) {
     const p = loop[i];

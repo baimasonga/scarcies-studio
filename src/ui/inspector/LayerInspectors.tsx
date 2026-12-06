@@ -8,22 +8,24 @@ import { basePieceId } from '../../core/tools';
 import { PIECE_NAMES } from '../app/helpers';
 import type { InspectorCtx } from './context';
 import { NumField } from '../fields';
+import { lookControls, textureStack } from './TextureInspector';
 
-export function pieceInspector(ctx: InspectorCtx, s: Extract<Selection, { kind: 'piece' }>) {
+export function pieceInspector(ctx: InspectorCtx, s: Extract<Selection, { kind: 'piece' }>, drawn = false) {
   const { diagnostics, f, hiddenPieces, onFill, pattern, project, togglePiece, unit, update } = ctx;
-  const piece = pattern.pieces.find((x) => basePieceId(x.id) === s.id)!;
+  const piece = pattern.pieces.find((x) => basePieceId(x.id) === s.id);
+  if (!piece) return null;
   const fill = project.pieceFabrics[s.id];
   return (
     <>
-      <h2>{PIECE_NAMES[s.id]}</h2>
-      <p className="sub">
+      {!drawn && <h2>{PIECE_NAMES[s.id] ?? piece.name}</h2>}
+      {!drawn && <p className="sub">
         {(() => {
           const pr = printablePieces(pattern).find((x) => x.id === s.id);
           const n = pr?.cutQuantity ?? 1;
           return `Cut ${n}${pr?.mirror === 'mirror-pair' ? ' (a mirrored pair)' : ''}`;
         })()}{' '}
         {pattern.pieces.filter((x) => basePieceId(x.id) === s.id).length === 1 && piece.name !== PIECE_NAMES[s.id] ? `(${piece.name})` : ''} · {piece.edges.length} edges · {piece.notches.length} notches
-      </p>
+      </p>}
       <label className="check">
         <input type="checkbox" checked={!hiddenPieces.has(s.id)} onChange={() => togglePiece(s.id)} /> Show on the cutting mat
       </label>
@@ -39,8 +41,9 @@ export function pieceInspector(ctx: InspectorCtx, s: Extract<Selection, { kind: 
       ) : (
         <p className="sub">Main fabric. Pick Fabric Fill (F) and click this piece to cut it from another fabric.</p>
       )}
-      <h3>Seams on this piece</h3>
-      <ul className="seams">
+      {textureStack(ctx, s.id)}
+      {!drawn && <h3>Seams on this piece</h3>}
+      {!drawn && <ul className="seams">
         {diagnostics.seams
           .filter((x) => pattern.seams.find((sm) => sm.id === x.seamId && (basePieceId(sm.a.piece) === s.id || basePieceId(sm.b.piece) === s.id)))
           .map((x) => (
@@ -48,7 +51,7 @@ export function pieceInspector(ctx: InspectorCtx, s: Extract<Selection, { kind: 
               {x.name}: {f(x.lengthA)} / {f(x.lengthB)}
             </li>
           ))}
-      </ul>
+      </ul>}
     </>
   );
 }
@@ -146,6 +149,7 @@ export function motifInspector(ctx: InspectorCtx, s: Extract<Selection, { kind: 
         {paletteSelect(project.assets[m.assetId]?.recipe?.paletteId ?? '', (id) => recolourMotif(m.id, id), 'motif-colourway')}
       </label>
       <NumField label="Rotation" mm={m.rotationDeg} unit={unit} raw="deg" min={-180} max={180} onChange={(n) => setMotif(m.id, (x) => (x.rotationDeg = n), 'Motif rotated')} />
+      {lookControls(ctx, { kind: 'motif', id: m.id, item: m })}
       <button onClick={deleteSelected}>Delete motif</button>
     </>
   );
@@ -161,7 +165,11 @@ export function trimInspector(ctx: InspectorCtx, s: Extract<Selection, { kind: '
       <p className="sub">
         Trim along the {t.pieceId} {t.edgeId}.
       </p>
+      <label className="check">
+        <input type="checkbox" checked={!t.hidden} onChange={() => ctx.tex.look({ kind: 'trim', id: t.id }, { hidden: !t.hidden }, t.hidden ? 'Showed trim' : 'Hid trim')} /> Visible
+      </label>
       <NumField label="Width" mm={t.widthMm} unit={unit} min={5} max={120} onChange={(n) => update((p) => ((p.trims.find((x) => x.id === t.id)!.widthMm = n), p), 'Trim width')} />
+      {lookControls(ctx, { kind: 'trim', id: t.id, item: t })}
       <button onClick={deleteSelected}>Remove trim</button>
     </>
   );
