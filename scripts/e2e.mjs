@@ -23,7 +23,9 @@ const check = (name, ok, detail) => {
 };
 
 const browser = await chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] });
-const context = await browser.newContext({ viewport: { width: 1600, height: 950 }, acceptDownloads: true });
+// service workers are blocked here so every request goes through the network check below;
+// the offline copy is checked in its own context at the end
+const context = await browser.newContext({ viewport: { width: 1600, height: 950 }, acceptDownloads: true, serviceWorkers: 'block' });
 const external = [];
 await context.route('**/*', (route) => {
   const url = route.request().url();
@@ -151,7 +153,7 @@ function diffCentroid(a, b) {
 
 try {
   // the older checks click pieces across the whole mat: start with the mirror docked, not floating over it
-  await page.addInitScript(() => { try { if (!sessionStorage.getItem('e2e-init')) { sessionStorage.setItem('e2e-init', '1'); localStorage.setItem('scarcies.mirror', 'dock'); } } catch {} });
+  await page.addInitScript(() => { try { if (!sessionStorage.getItem('e2e-init')) { sessionStorage.setItem('e2e-init', '1'); localStorage.setItem('scarcies.mirror', 'dock'); localStorage.setItem('scarcies.drapeQuality', 'full'); } } catch {} });
   await page.goto(`http://localhost:${PORT}/`);
   await page.waitForFunction(() => !!window.__scarcies);
   const s0 = await waitSettled();
@@ -544,7 +546,7 @@ try {
   await page.click('[data-testid="lib-ed-save"]');
   await page.fill('[data-testid="lib-search"]', 'freetown');
   const found = await page.locator('.lib-grid .lib-card:not(.add)', { hasText: 'Freetown sunset' }).count();
-  const stored = await H(() => localStorage.getItem('scarcies-studio.user-library.v1') ?? '');
+  const stored = await H(() => window.__scarcies.stored('scarcies-studio.user-library.v1') ?? '');
   check('Library: a new palette is added, searchable, and kept on this computer', found === 1 && stored.includes('Freetown sunset'), { found, storedBytes: stored.length });
   await page.keyboard.press('Escape');
   await page.keyboard.press('v');
@@ -748,7 +750,7 @@ try {
   await page.fill('[data-testid=lib-ed-width]', '30');
   await page.click('[data-testid=lib-ed-save]');
   await page.click('[data-testid="lib-use-trim"]');
-  const userTrim = await H(() => JSON.parse(localStorage.getItem('scarcies-studio.user-library.v1') ?? '{}').trims?.map((t) => ({ name: t.name, w: t.widthPx, h: t.heightPx, mm: t.widthMm })) ?? []);
+  const userTrim = await H(() => JSON.parse(window.__scarcies.stored('scarcies-studio.user-library.v1') ?? '{}').trims?.map((t) => ({ name: t.name, w: t.widthPx, h: t.heightPx, mm: t.widthMm })) ?? []);
   await page.click('[data-testid="trim-back-hem"] input');
   await page.waitForTimeout(300);
   const usedTrim = await H(() => window.__scarcies.getProject().trims.filter((t) => t.pieceId === 'back' && t.edgeId === 'hem').map((t) => ({ id: t.assetId, w: t.widthMm, kind: window.__scarcies.getProject().assets[t.assetId]?.kind })));
@@ -764,7 +766,7 @@ try {
   await page.click('[data-testid=save-as-block]');
   await page.fill('[data-testid=block-name]', 'House agbada, short');
   await page.click('[data-testid=block-save]');
-  const blkStored = await H(() => JSON.parse(localStorage.getItem('scarcies-studio.blocks.v1') ?? '{}').blocks?.map((b) => b.name) ?? []);
+  const blkStored = await H(() => JSON.parse(window.__scarcies.stored('scarcies-studio.blocks.v1') ?? '{}').blocks?.map((b) => b.name) ?? []);
   await page.click('[data-testid=menu-file]');
   await page.click('[data-testid="cmd-file.new"]');
   await page.click('[data-testid=new-tab-blocks]');
@@ -1125,7 +1127,7 @@ try {
   await page.click('[data-testid=menu-clients]');
   await page.click('[data-testid="cmd-clients.book"]');
   await page.waitForTimeout(800); // the book is written to this computer shortly after a change
-  const book = await H(() => JSON.parse(localStorage.getItem('scarcies-studio.clients.v1')));
+  const book = await H(() => JSON.parse(window.__scarcies.stored('scarcies-studio.clients.v1')));
   const order = book?.clients?.[0]?.orders?.[0];
   const yd = (t) => Number(/Buy ([\d.]+) yd/.exec(t)?.[1] ?? NaN);
   check('Client book: the client is saved with phone and an order; payments leave a balance; the order shows under Orders due; the fabric and price calculator puts its price on the order',
@@ -1418,6 +1420,34 @@ try {
     crsCount === 2 && /measurements/i.test(crsExercise ?? '') && /^best \d+%/.test(crsMark ?? '') && typeof crsLearn?.scores?.['ex-measure-inches']?.best === 'number' && crsOwn?.courses?.[0]?.title === 'Kaftan in a week' && crsOwn.courses[0].units[0].items.length === 2,
     { crsCount, crsExercise, crsMark, own: crsOwn?.courses?.[0]?.units?.[0]?.items });
   await page.keyboard.press('Escape');
+
+  // the web version keeps its records in IndexedDB (up to hundreds of MB), not local storage
+  await page.waitForTimeout(500);
+  const where = await H(async () => {
+    const db = await new Promise((res, rej) => { const r = indexedDB.open('scarcies-studio'); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+    const keys = await new Promise((res) => { const r = db.transaction('records').objectStore('records').getAllKeys(); r.onsuccess = () => res(r.result); });
+    db.close();
+    return { idb: keys, local: Object.keys(localStorage).filter((k) => /clients|user-library|blocks|autosave/.test(k)) };
+  });
+  check('Web storage: the client book, library and blocks are kept in IndexedDB, none left in local storage', ['scarcies-studio.clients.v1', 'scarcies-studio.user-library.v1', 'scarcies-studio.blocks.v1'].every((k) => where.idb.includes(k)) && where.local.length === 0, where);
+
+  // the installed web app opens with no signal: a fresh visitor, then the connection drops
+  const offCtx = await browser.newContext({ viewport: { width: 412, height: 915 }, isMobile: true, hasTouch: true });
+  const off = await offCtx.newPage();
+  await off.goto(`http://localhost:${PORT}/`);
+  await off.waitForSelector('[data-testid=menu-file]', { timeout: 30000 });
+  const swReady = await off.evaluate(() => navigator.serviceWorker.ready.then((r) => !!r.active)).catch(() => false);
+  // the page is in the worker's hands, and everything the studio starts with is kept (the 3D mirror too)
+  await off.waitForFunction(() => !!navigator.serviceWorker.controller, null, { timeout: 30000 }).catch(() => {});
+  const swKept = await off.evaluate(async () => { const c = await caches.open((await caches.keys()).find((k) => k.startsWith('scarcies-'))); return (await c.keys()).map((r) => r.url.split('/').pop()); }).catch(() => []);
+  await offCtx.setOffline(true);
+  await off.reload();
+  const offlineOpen = await off.waitForSelector('[data-testid=menu-file]', { timeout: 15000 }).then(() => true, () => false);
+  const manifest = await off.evaluate(() => document.querySelector('link[rel=manifest]')?.getAttribute('href'));
+  await off.screenshot({ path: `${OUT}/web-offline-phone.png` });
+  check('Offline web app: after one visit the app opens again with the connection off, and it can be installed (manifest)', swReady && offlineOpen && manifest === './manifest.webmanifest' && swKept.some((f) => /^FittingRoom-/.test(f)), { swReady, offlineOpen, manifest, swKept });
+  await offCtx.close();
+
   check('no network requests outside the app (bundled assets only)', external.length === 0, { external });
   check('no page errors', errors.length === 0, { errors });
 } catch (e) {

@@ -8,7 +8,7 @@ import { PoseDriver, PosedBody } from './posing';
 import { FitMapKind, vertexEase, vertexStretch } from './fitMap';
 
 export type ToWorker =
-  | { type: 'init'; generation: number; mesh: ClothMesh; positions: Float32Array; body: BodyModel; fabric: FabricPhysics; pose: string }
+  | { type: 'init'; generation: number; mesh: ClothMesh; positions: Float32Array; body: BodyModel; fabric: FabricPhysics; pose: string; substeps?: number }
   | { type: 'fabric'; fabric: FabricPhysics }
   | { type: 'pose'; pose: string }
   | { type: 'pause'; paused: boolean }
@@ -38,6 +38,8 @@ let driver: PoseDriver | null = null;
 /** flat starting positions of the current garment, for re-sewing */
 let start: Float32Array | null = null;
 let generation = 0;
+/** solver substeps per frame: 16 at full quality, fewer on phones */
+let substeps = 16;
 let paused = false;
 let pose = 'fitting';
 let timer: ReturnType<typeof setTimeout> | null = null;
@@ -78,6 +80,8 @@ self.onmessage = (ev: MessageEvent<ToWorker>) => {
     start = new Float32Array(msg.positions);
     pose = msg.pose;
     solver = new ClothSolver(msg.mesh, msg.positions, msg.body, msg.fabric);
+    substeps = msg.substeps ?? solver.substeps;
+    solver.substeps = substeps;
     driver = new PoseDriver(msg.body);
     driver.setTarget(pose);
     bodyOut = undefined;
@@ -87,6 +91,7 @@ self.onmessage = (ev: MessageEvent<ToWorker>) => {
     // itself stays put), which hides the real difference between fabrics.
     // Sewing happens in the fitting pose; the figure moves to the pose again after.
     solver = new ClothSolver(solver.mesh, start, driver.restBody, msg.type === 'fabric' ? msg.fabric : solver.fabric);
+    solver.substeps = substeps;
     if (driver.rig) bodyOut = { positions: new Float32Array(driver.restBody.surface!.positions), lift: 0 };
     driver.reset();
     driver.setTarget(pose);

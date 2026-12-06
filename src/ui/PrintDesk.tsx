@@ -7,7 +7,7 @@ import { buildPdf } from '../export/pdf';
 import { techSheet } from '../export/techsheet';
 import { canvasBlob, composeIllustration, fabricSwatch, illustrationPdf, sheetToCanvas } from '../export/browser';
 import { saveBytes } from '../platform';
-import { FittingRoomHandle } from './FittingRoom';
+import type { FittingRoomHandle } from './FittingRoom';
 import { BakedPiece } from '../render/texture';
 
 interface Props {
@@ -68,8 +68,10 @@ export function PrintDesk({ project, pattern, fitting, onNotice, onExported, onQ
   };
 
   const illustration = (bg: 'transparent' | string) => {
-    const views = fitting.current!.renderViews(1100, 1400);
-    const stats = fitting.current!.stats();
+    const room = fitting.current;
+    if (!room) throw new Error('the fitting mirror is still loading; try again in a moment');
+    const views = room.renderViews(1100, 1400);
+    const stats = room.stats();
     return composeIllustration(views, {
       title: project.name,
       subtitle: `${project.client.name} · ${projectGarment(project).name}, length ${fmt(pattern.dimensions.length, unit)} · ${project.assets[project.fabric.assetId]?.name ?? ''} · ${stats?.phase === 'settled' ? 'simulated drape' : 'drape still settling'} · ${today()}`,

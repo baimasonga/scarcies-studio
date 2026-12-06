@@ -28,7 +28,9 @@ import { NewDialog } from './NewDialog';
 import { PopoutWindow } from './Popout';
 import { Command, pushRecent } from './commands';
 import { fmtSigned } from './fields';
-import { FittingRoomHandle } from './FittingRoom';
+import type { FittingRoomHandle } from './FittingRoom';
+import { appStore } from '../storage/store';
+import { DRAPE_SETTINGS, DrapeQualitySetting, loadQualitySetting, resolveQuality, storeQualitySetting } from '../device/quality';
 import { PrintDesk } from './PrintDesk';
 import { LearnPanel, LearnTab, TermProvider } from './Learn';
 import { LESSONS, LearnAction, LearnEvent, LearnProgress, parseProgress } from '../learn/lessons';
@@ -152,6 +154,10 @@ export function App() {
   const [showGuide, setShowGuide] = useState(true);
   const [edgeAnchor, setEdgeAnchor] = useState<'start' | 'end'>('start');
   const [paused, setPaused] = useState(false);
+  // cloth detail for this device: automatic (phones get a coarser, faster drape), or chosen in View > Fitting mirror
+  const [drapeSetting, setDrapeSetting] = useState<DrapeQualitySetting>(loadQualitySetting);
+  const drapeQuality = useMemo(() => resolveQuality(drapeSetting), [drapeSetting]);
+  const chooseDrape = (v: DrapeQualitySetting) => (setDrapeSetting(v), storeQualitySetting(v));
   const [simInfo, setSimInfo] = useState<{ s: SimStats; ms: number } | null>(null);
   const [seamsOpen, setSeamsOpen] = useState(false);
   // design library: the user's own additions, the open browser tab, and designs picked this session
@@ -335,7 +341,7 @@ export function App() {
     const d = diagnose(pattern);
     return { ...d, problems: [...shapeProblems, ...d.problems] };
   }, [pattern, shapeProblems]);
-  const { mannequins, figured, body, mannequinView, mesh, initial, applied, headwear, fabricPhysics } = useDrape(fullProject, worn);
+  const { mannequins, figured, body, mannequinView, mesh, initial, applied, headwear, fabricPhysics } = useDrape(fullProject, worn, DRAPE_SETTINGS[drapeQuality].spacing);
   const poseId = poseById(project.avatar.pose).id;
   const setPose = (id: string) => {
     if (id === poseId) return;
@@ -955,6 +961,7 @@ export function App() {
         return { positions: Array.from(r.positions), pieces, rest2D: Array.from(r.mesh.rest2D) };
       },
       body: () => body,
+      stored: (key: string) => appStore().get(key),
       applied: () => fitting.current?.appliedIds() ?? [],
       pauseSim: (paused: boolean) => fitting.current?.pause(paused),
       pullCloth: (from: [number, number], to: [number, number], holdMs?: number) => fitting.current?.pullCloth(from, to, holdMs) ?? Promise.resolve(false),
@@ -1427,6 +1434,9 @@ export function App() {
     { id: 'view.seamLengths', group: 'View', label: 'Seam lengths on the pattern', checked: seamLengths, keywords: 'measure edge length walk seams match', hint: 'Every edge shows its length; seams turn green when they match the piece they are sewn to, red when not', run: () => setSeamLengths((x) => !x) },
     { id: 'mirror.pull', group: 'Fitting mirror', label: 'Pull the cloth', checked: pullCloth, keywords: 'drag fabric drape hand grab adjust', hint: 'Press on the garment in the mirror and drag to move the cloth; let go and it settles', run: () => setPullCloth((x) => !x) },
     { id: 'mirror.layers', group: 'Fitting mirror', label: 'Texture layers in the mirror', checked: texDrawer, keywords: 'texture layer print dye colour topstitch stitching embroidery trim opacity blend relief shine', hint: 'Edit the prints, dyes, topstitching, motifs and trims of each piece beside the 3D garment', run: () => (revealPane('mirror'), setTexDrawer((x) => !x)) },
+    { id: 'drape.auto', group: 'Fitting mirror', label: `Drape detail: automatic (${drapeQuality === 'phone' ? 'phone' : 'full'} on this device)`, checked: drapeSetting === 'auto', keywords: 'quality speed slow phone mobile cloth detail', run: () => chooseDrape('auto') },
+    { id: 'drape.full', group: 'Fitting mirror', label: 'Drape detail: full', checked: drapeSetting === 'full', keywords: 'quality fine cloth detail', hint: 'Finest cloth; needs a laptop or desktop', run: () => chooseDrape('full') },
+    { id: 'drape.phone', group: 'Fitting mirror', label: 'Drape detail: phone (faster)', checked: drapeSetting === 'phone', keywords: 'quality speed slow phone mobile fast', hint: 'Coarser cloth, about 3 times faster; patterns and prints are not affected', run: () => chooseDrape('phone') },
     { id: 'mirror.resew', group: 'Fitting mirror', label: 'Drape again from flat', keywords: 'reset resew simulation', hint: 'Sews the garment on again, undoing any pulling', run: () => fitting.current?.resew() },
     ...CLOTH_VIEWS.map((cv) => ({ id: `cloth.${cv.id}`, group: 'Fitting mirror', label: `Show cloth: ${cv.label.toLowerCase()}`, checked: clothView === cv.id, keywords: `cloth view ${cv.keywords}`, hint: cv.hint, run: () => setClothView(cv.id) })),
     { id: 'mirror.window', group: 'View', label: 'Mirror in its own window', checked: mirrorAt === 'window', keywords: 'pop out second screen 3d', run: () => setMirror(mirrorAt === 'window' ? 'float' : 'window') },
@@ -1497,7 +1507,7 @@ export function App() {
       mirrorAt={mirrorAt}
       paused={paused}
       fitting={fitting}
-      room={{ mesh, initial, body, mannequin: mannequinView, pose: figured.fit ? poseId : 'fitting', fabric: fabricPhysics, baked: bakedAll, applied, headwear, paused, view: clothView, pull: pullCloth, onPickPiece: pickInMirror, onStats: (st, ms) => setSimInfo({ s: st, ms }) }}
+      room={{ mesh, initial, body, mannequin: mannequinView, pose: figured.fit ? poseId : 'fitting', fabric: fabricPhysics, baked: bakedAll, applied, headwear, paused, view: clothView, pull: pullCloth, substeps: DRAPE_SETTINGS[drapeQuality].substeps, onPickPiece: pickInMirror, onStats: (st, ms) => setSimInfo({ s: st, ms }) }}
       fit={figured.fit}
       armAngleDeg={project.avatar.armAngleDeg}
       poseId={poseId}

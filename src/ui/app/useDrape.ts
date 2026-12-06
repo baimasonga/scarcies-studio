@@ -14,7 +14,7 @@ import { appliedPieces, headwearShapes } from '../../render/applied';
 import { presetById } from '../../sim/solver';
 import { useDebounced } from './helpers';
 
-export function useDrape(fullProject: Project, worn: ReturnType<typeof wornGarments>) {
+export function useDrape(fullProject: Project, worn: ReturnType<typeof wornGarments>, spacing = 30) {
   // the 3D re-drape waits for typing or dragging to pause; debounce on a value key, objects are recreated every render
   // every garment worn (an ensemble's undergarments too), innermost first
   const simKey = useDebounced(
@@ -50,7 +50,7 @@ export function useDrape(fullProject: Project, worn: ReturnType<typeof wornGarme
     () => (figured.fit && mannequins ? { fit: figured.fit, data: mannequins, look: JSON.parse(lookKey) } : null),
     [figured, mannequins, lookKey],
   );
-  const dressed = useMemo(() => dressLayers(simLayers, body), [simLayers, body]);
+  const dressed = useMemo(() => dressLayers(simLayers, body, spacing), [simLayers, body, spacing]);
   const mesh = dressed.mesh;
   const initial = dressed.initial;
   // pockets, yokes and placket strips sewn flat onto the draped cloth, and caps on the head

@@ -60,6 +60,8 @@ interface Props {
   view?: ClothView;
   /** pressing on the cloth takes hold of it (drag to refine the drape); elsewhere still turns the view */
   pull?: boolean;
+  /** solver substeps per frame (fewer on phones, see src/device/quality.ts) */
+  substeps?: number;
   /** a click (not a drag) on the garment: the baked key of the piece under the pointer */
   onPickPiece?: (key: string) => void;
 }
@@ -74,7 +76,7 @@ function viewPosition(v: ViewName, d = 4300) {
   return new THREE.Vector3(d, 1100, 0);
 }
 
-export const FittingRoom = forwardRef<FittingRoomHandle, Props>(function FittingRoom({ mesh, initial, body, fabric, baked, applied = [], headwear = [], onStats, paused = false, mannequin = null, pose = 'fitting', view = 'print', pull = false, onPickPiece }, ref) {
+export const FittingRoom = forwardRef<FittingRoomHandle, Props>(function FittingRoom({ mesh, initial, body, fabric, baked, applied = [], headwear = [], onStats, paused = false, mannequin = null, pose = 'fitting', view = 'print', pull = false, substeps, onPickPiece }, ref) {
   const host = useRef<HTMLDivElement>(null);
   const three = useRef<{
     renderer: THREE.WebGLRenderer;
@@ -285,7 +287,7 @@ export const FittingRoom = forwardRef<FittingRoomHandle, Props>(function Fitting
     // a new drape is sewn in the fitting pose
     bodyPose.current = null;
     if (t.avatar && mannequin) poseAvatar(t.avatar, { positions: mannequin.fit.positions, lift: 0 });
-    const msg: ToWorker = { type: 'init', generation: gen.current, mesh, positions: initial, body, fabric, pose: poseRef.current };
+    const msg: ToWorker = { type: 'init', generation: gen.current, mesh, positions: initial, body, fabric, pose: poseRef.current, substeps };
     worker.current.postMessage(msg);
     t.invalidate();
     // eslint-disable-next-line react-hooks/exhaustive-deps
