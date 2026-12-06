@@ -111,6 +111,50 @@ export const TUTORIALS: Tutorial[] = [
       { lesson: 'fit', label: 'Fit it on the avatar' },
     ],
   },
+  {
+    id: 'agbada',
+    title: 'Agbada in 3D',
+    summary: 'Two broad panels and no sleeves: see how the width of the cloth folds over the arms to become the sleeve of a grand agbada.',
+    replay: 'agbada',
+    steps: [
+      {
+        title: 'Two broad panels',
+        text: 'An agbada robe is cut as one front and one back, each about as wide as the arms spread out. There are no sleeves to cut: the width of the panel, folded over the arms, is the sleeve. The big chest pocket is cut separately and sewn on flat, so it is not shown here.',
+        from: -2,
+        to: -2,
+      },
+      {
+        title: 'Held over the arms',
+        text: 'The front panel goes before the body and the back behind it, with the top edges lying along the shoulders and out over the arms.',
+        from: -2,
+        to: 0,
+      },
+      {
+        title: 'One long shoulder seam',
+        text: 'Each top edge is sewn from the neck out to the wrist in one long seam. Down the outer edges, the top part is left open for the hands to come through and the rest is sewn closed to the hem.',
+        from: 0,
+        to: 1,
+      },
+      {
+        title: 'Heavy cloth falls in folds',
+        text: 'This is a stiff, heavy damask (bazin). It falls from the arms in deep folds and stands away from the body, which is what gives the agbada its grand shape. A soft cotton would hang flat and cling instead.',
+        from: 1,
+        to: 3,
+      },
+      {
+        title: 'Check the fit',
+        text: 'Turn the figure. The shoulder seam should sit on the top of the shoulder and run down the arm, the hem should fall below the knee, and the arm openings should be wide enough for the hands to pass through easily.',
+        from: 3,
+        to: 6,
+        spin: true,
+      },
+    ],
+    tryIt: [
+      { lesson: 'measure', label: 'Take your client’s measurements' },
+      { lesson: 'fabric', label: 'Fabric, grain and prints' },
+      { lesson: 'fit', label: 'Fit it on the avatar' },
+    ],
+  },
 ];
 
 export const tutorialById = (id: string) => TUTORIALS.find((t) => t.id === id);
