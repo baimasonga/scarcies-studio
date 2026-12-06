@@ -1,9 +1,12 @@
 // Records the drape replays the online tutorials play back (src/tutorial/data/*.json).
-//   npx tsx scripts/record-replay.ts
+//   npx tsx scripts/record-replay.ts            (all of them)
+//   npx tsx scripts/record-replay.ts iro-buba   (one)
 // Runs the real cloth solver once, at phone detail, and keeps frames: often while the
 // seams are sewn and the cloth drops, less often while it settles.
 import { writeFileSync } from 'node:fs';
 import { draftKaftan, DEFAULT_KAFTAN } from '../src/core/kaftan';
+import { draftIroBuba, DEFAULT_IRO_BUBA } from '../src/core/iroBuba';
+import { Pattern } from '../src/core/pattern';
 import { DEFAULT_MEASUREMENTS } from '../src/core/measurements';
 import { buildClothMesh, ClothMesh } from '../src/sim/clothMesh';
 import { buildBody } from '../src/sim/body';
@@ -37,12 +40,19 @@ function flatLayout(mesh: ClothMesh, gap = 120, z = 700): Float32Array {
   return out;
 }
 
-function recordKaftan(): Replay {
-  const pat = draftKaftan(DEFAULT_MEASUREMENTS, DEFAULT_KAFTAN);
+type Recording = { id: string; title: string; fabric: string; draft: () => Pattern };
+
+const RECORDINGS: Recording[] = [
+  { id: 'kaftan', title: 'Classic kaftan', fabric: 'ankara', draft: () => draftKaftan(DEFAULT_MEASUREMENTS, DEFAULT_KAFTAN) },
+  { id: 'iro-buba', title: 'Iro and buba', fabric: 'ankara', draft: () => draftIroBuba(DEFAULT_MEASUREMENTS, DEFAULT_IRO_BUBA) },
+];
+
+function record(rec: Recording): Replay {
+  const pat = rec.draft();
   const mesh = buildClothMesh(pat, DRAPE_SETTINGS.phone.spacing);
   const body = buildBody(DEFAULT_MEASUREMENTS);
   const placed = initialPlacement(pat, mesh, body);
-  const s = new ClothSolver(mesh, placed, body, presetById('ankara'));
+  const s = new ClothSolver(mesh, placed, body, presetById(rec.fabric));
   s.substeps = DRAPE_SETTINGS.phone.substeps;
   const frames: ReplayFrame[] = [
     { t: -2, phase: 'flat' },
@@ -63,8 +73,8 @@ function recordKaftan(): Replay {
   return {
     format: 'scarcies-replay',
     version: 1,
-    garment: 'kaftan',
-    title: 'Classic kaftan',
+    garment: rec.id,
+    title: rec.title,
     vertexCount: mesh.vertexCount,
     triangles: Array.from(mesh.triangles),
     uv: Array.from(mesh.rest2D, (v) => Math.round(v)),
@@ -76,7 +86,10 @@ function recordKaftan(): Replay {
   };
 }
 
-const r = recordKaftan();
-const text = JSON.stringify(r);
-writeFileSync(new URL('../src/tutorial/data/kaftan.replay.json', import.meta.url), text);
-console.log(`kaftan: ${r.frames.length} frames, ${r.vertexCount} points, ${(text.length / 1024).toFixed(0)} KB, seam gap ${r.result.maxSeamGap} mm`);
+const wanted = process.argv.slice(2);
+for (const rec of RECORDINGS.filter((x) => !wanted.length || wanted.includes(x.id))) {
+  const r = record(rec);
+  const text = JSON.stringify(r);
+  writeFileSync(new URL(`../src/tutorial/data/${rec.id}.replay.json`, import.meta.url), text);
+  console.log(`${rec.id}: ${r.frames.length} frames, ${r.vertexCount} points, ${(text.length / 1024).toFixed(0)} KB, seam gap ${r.result.maxSeamGap} mm, penetration ${r.result.maxPenetration} mm, last phase ${r.frames[r.frames.length - 1].phase}`);
+}
