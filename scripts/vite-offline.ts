@@ -1,11 +1,14 @@
 // Vite plugin: writes sw.js (the offline service worker) next to index.html at build
-// time, with the list of core files to keep on the device. The 3D mirror chunk, the
-// mannequins and the cloth worker are left to load (and be kept) when first used.
+// time, with the list of files to keep on the device. Everything the studio loads when
+// it starts is kept (the 3D mirror, the cloth worker and the mannequins too: the studio
+// opens with the mirror, and a page that loaded them before the service worker took
+// over would otherwise find them missing offline). Only the tutorials' recorded drapes
+// wait until a tutorial is first opened.
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import type { Plugin } from 'vite';
 
-const LAZY = /(FittingRoom|mannequins|worker)-/;
+const LAZY = /\.replay-/;
 
 export function offlinePlugin(): Plugin {
   return {

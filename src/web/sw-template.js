@@ -33,7 +33,9 @@ self.addEventListener('install', (event) => {
         const hashed = /\/assets\//.test(url);
         const old = hashed ? await fromOldCaches(url) : null;
         if (old) await cache.put(url, old);
-        else await cache.add(new Request(url, { cache: 'reload' }));
+        // hashed files never change, so the browser's own copy from loading the page is
+        // as good as a fresh one (no second download); pages are always fetched fresh
+        else await cache.add(new Request(url, { cache: hashed ? 'default' : 'reload' }));
       }
       // carry over the lazily loaded chunks the last version kept (mannequins, 3D mirror)
       for (const name of await caches.keys()) {

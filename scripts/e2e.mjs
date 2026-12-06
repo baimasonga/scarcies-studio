@@ -1437,13 +1437,15 @@ try {
   await off.goto(`http://localhost:${PORT}/`);
   await off.waitForSelector('[data-testid=menu-file]', { timeout: 30000 });
   const swReady = await off.evaluate(() => navigator.serviceWorker.ready.then((r) => !!r.active)).catch(() => false);
-  await off.waitForFunction(async () => (await caches.keys()).some((k) => k.startsWith('scarcies-')), null, { timeout: 15000 }).catch(() => {});
+  // the page is in the worker's hands, and everything the studio starts with is kept (the 3D mirror too)
+  await off.waitForFunction(() => !!navigator.serviceWorker.controller, null, { timeout: 30000 }).catch(() => {});
+  const kept = await off.evaluate(async () => { const c = await caches.open((await caches.keys()).find((k) => k.startsWith('scarcies-'))); return (await c.keys()).map((r) => r.url.split('/').pop()); }).catch(() => []);
   await offCtx.setOffline(true);
   await off.reload();
   const offlineOpen = await off.waitForSelector('[data-testid=menu-file]', { timeout: 15000 }).then(() => true, () => false);
   const manifest = await off.evaluate(() => document.querySelector('link[rel=manifest]')?.getAttribute('href'));
   await off.screenshot({ path: `${OUT}/web-offline-phone.png` });
-  check('Offline web app: after one visit the app opens again with the connection off, and it can be installed (manifest)', swReady && offlineOpen && manifest === './manifest.webmanifest', { swReady, offlineOpen, manifest });
+  check('Offline web app: after one visit the app opens again with the connection off, and it can be installed (manifest)', swReady && offlineOpen && manifest === './manifest.webmanifest' && kept.some((f) => /^FittingRoom-/.test(f)), { swReady, offlineOpen, manifest, kept });
   await offCtx.close();
 
   check('no network requests outside the app (bundled assets only)', external.length === 0, { external });
