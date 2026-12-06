@@ -5,7 +5,9 @@ import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import type { Plugin } from 'vite';
 
-const LAZY = /(FittingRoom|mannequins|worker)-/;
+// loaded (and kept) the first time they are used: the 3D mirror, mannequins, the cloth
+// worker, three.js shared by the tutorials, and the tutorials' recorded drapes
+const LAZY = /(FittingRoom|mannequins|worker|avatarMesh|\.replay)-/;
 
 export function offlinePlugin(): Plugin {
   return {
@@ -13,7 +15,7 @@ export function offlinePlugin(): Plugin {
     apply: 'build',
     generateBundle(_opts, bundle) {
       const files = Object.keys(bundle).filter((f) => !f.endsWith('.map'));
-      const core = ['./', ...files.filter((f) => f !== 'index.html' && !LAZY.test(f)).map((f) => `./${f}`), './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png'];
+      const core = ['./', './tutorial.html', ...files.filter((f) => !f.endsWith('.html') && !LAZY.test(f)).map((f) => `./${f}`), './manifest.webmanifest', './icons/icon-192.png', './icons/icon-512.png'];
       const version = createHash('sha256').update(files.sort().join('\n')).digest('hex').slice(0, 12);
       const template = readFileSync(new URL('../src/web/sw-template.js', import.meta.url), 'utf8');
       const source = template.replace("'__VERSION__'", JSON.stringify(version)).replace('= __CORE__;', `= ${JSON.stringify(core)};`);

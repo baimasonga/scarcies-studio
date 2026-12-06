@@ -11,6 +11,6 @@ export default defineConfig({
   clearScreen: false,
   server: { port: 1420, strictPort: true },
   worker: { format: 'es' },
-  build: { target: 'es2022', chunkSizeWarningLimit: 2000 },
+  build: { target: 'es2022', chunkSizeWarningLimit: 2000, rollupOptions: { input: { main: 'index.html', tutorial: 'tutorial.html' } } },
   test: { environment: 'node', include: ['tests/**/*.test.ts'] },
 } as any);
