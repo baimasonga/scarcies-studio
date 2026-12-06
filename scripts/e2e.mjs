@@ -1471,7 +1471,7 @@ try {
   const lessonOpen = await tut.waitForSelector('[data-testid=lesson-view]', { timeout: 20000 }).then(() => true, () => false);
   check('Online tutorial: the kaftan replay steps from flat pieces to settled on a phone screen, and "try it" opens the Reshape lesson in the studio', tutSteps.length === 4 && tutSteps[0] === -2 && tutSteps[3] >= 1 && lessonOpen && tutErrors.length === 0, { tutSteps, tryHref, lessonOpen, tutErrors });
   // the other recorded tutorials open and settle too
-  for (const id of ['iro-buba', 'agbada']) {
+  for (const id of ['iro-buba', 'agbada', 'kaba']) {
     await tut.goto('about:blank');
     await tut.goto(`http://localhost:${PORT}/tutorial.html#${id}`);
     await tut.waitForSelector('[data-testid=tutorial-view] canvas', { timeout: 20000 });

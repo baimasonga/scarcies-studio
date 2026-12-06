@@ -155,6 +155,50 @@ export const TUTORIALS: Tutorial[] = [
       { lesson: 'fit', label: 'Fit it on the avatar' },
     ],
   },
+  {
+    id: 'kaba',
+    title: 'Princess-line kaba in 3D',
+    summary: 'A fitted kaba dress shaped with princess seams in front and fish-eye darts in the back, with no waist seam: see how seams and darts take the cloth in to the body.',
+    replay: 'kaba',
+    steps: [
+      {
+        title: 'Panels instead of darts',
+        text: 'The front and back are each cut into a centre panel and two side panels. The princess seam runs from the armhole over the bust point down to the hem, so the curve of each panel does the shaping a bust dart would do. The sleeves are short and set in.',
+        from: -2,
+        to: -2,
+      },
+      {
+        title: 'Fish-eye darts in the back',
+        text: 'The dress has no waist seam, so the back is taken in with two fish-eye darts: pointed at both ends and widest at the waist, each taking in 2.6 cm there and nothing at the shoulder blades or the hip. They are sewn closed before the dress goes on the body.',
+        from: -2,
+        to: 0,
+      },
+      {
+        title: 'Sewing the panels',
+        text: 'The princess seams close first, then the shoulders and side seams, then the sleeves go into the armholes. Each curved panel edge is the same length as the edge it is sewn to, even though the shapes are different; that is what makes the seam lie flat.',
+        from: 0,
+        to: 1,
+      },
+      {
+        title: 'Shaped to the body',
+        text: 'As the cloth settles, see how it follows the bust and comes in at the waist, front and back, with no folds pulling across. A dress cut straight would hang from the bust like a tent.',
+        from: 1,
+        to: 3,
+      },
+      {
+        title: 'Check the fit',
+        text: 'Turn to the back. The fish-eye darts should take the back in at the waist without dimples at their points, and the princess seams should run smoothly over the bust. If a seam pulls, it is usually too short for its partner.',
+        from: 3,
+        to: 6,
+        spin: true,
+      },
+    ],
+    tryIt: [
+      { lesson: 'darts', label: 'Shape with a dart' },
+      { lesson: 'seams', label: 'Seams that sew together' },
+      { lesson: 'parts', label: 'Design from garment parts' },
+    ],
+  },
 ];
 
 export const tutorialById = (id: string) => TUTORIALS.find((t) => t.id === id);

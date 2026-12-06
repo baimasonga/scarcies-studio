@@ -5,8 +5,9 @@ import { LESSONS } from '../src/learn/lessons';
 import kaftan from '../src/tutorial/data/kaftan.replay.json';
 import iroBuba from '../src/tutorial/data/iro-buba.replay.json';
 import agbada from '../src/tutorial/data/agbada.replay.json';
+import kaba from '../src/tutorial/data/kaba.replay.json';
 
-const REPLAYS: Record<string, Replay> = { kaftan: kaftan as unknown as Replay, 'iro-buba': iroBuba as unknown as Replay, agbada: agbada as unknown as Replay };
+const REPLAYS: Record<string, Replay> = { kaftan: kaftan as unknown as Replay, 'iro-buba': iroBuba as unknown as Replay, agbada: agbada as unknown as Replay, kaba: kaba as unknown as Replay };
 
 describe('drape replays', () => {
   it('frames survive packing to whole millimetres', () => {
