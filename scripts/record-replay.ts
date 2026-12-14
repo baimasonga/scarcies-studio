@@ -6,6 +6,7 @@
 import { writeFileSync } from 'node:fs';
 import { draftKaftan, DEFAULT_KAFTAN } from '../src/core/kaftan';
 import { draftIroBuba, DEFAULT_IRO_BUBA } from '../src/core/iroBuba';
+import { draftAgbada, DEFAULT_AGBADA } from '../src/core/agbada';
 import { Pattern } from '../src/core/pattern';
 import { DEFAULT_MEASUREMENTS } from '../src/core/measurements';
 import { buildClothMesh, ClothMesh } from '../src/sim/clothMesh';
@@ -45,6 +46,7 @@ type Recording = { id: string; title: string; fabric: string; draft: () => Patte
 const RECORDINGS: Recording[] = [
   { id: 'kaftan', title: 'Classic kaftan', fabric: 'ankara', draft: () => draftKaftan(DEFAULT_MEASUREMENTS, DEFAULT_KAFTAN) },
   { id: 'iro-buba', title: 'Iro and buba', fabric: 'ankara', draft: () => draftIroBuba(DEFAULT_MEASUREMENTS, DEFAULT_IRO_BUBA) },
+  { id: 'agbada', title: 'Agbada', fabric: 'bazin', draft: () => draftAgbada(DEFAULT_MEASUREMENTS, DEFAULT_AGBADA) },
 ];
 
 function record(rec: Recording): Replay {

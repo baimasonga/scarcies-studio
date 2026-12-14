@@ -212,7 +212,7 @@ export function Player({ tutorial, replay }: { tutorial: Tutorial; replay: Repla
         <p>{s.text}</p>
         {lastStep && (
           <p className="tut-result">
-            In this recording the seams closed to within {replay.result.maxSeamGap} mm and the cloth rests on the body without passing into it.
+            In this recording the seams closed to within {replay.result.maxSeamGap < 1 ? '1' : replay.result.maxSeamGap} mm and the cloth rests on the body without passing into it.
           </p>
         )}
         <div className="tut-nav">
