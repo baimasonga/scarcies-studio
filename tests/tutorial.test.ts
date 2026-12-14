@@ -3,8 +3,9 @@ import { decodeFrames, encodeFrames, positionsAt, Replay, replayEnd, replayStart
 import { TUTORIALS } from '../src/tutorial/tutorials';
 import { LESSONS } from '../src/learn/lessons';
 import kaftan from '../src/tutorial/data/kaftan.replay.json';
+import iroBuba from '../src/tutorial/data/iro-buba.replay.json';
 
-const REPLAYS: Record<string, Replay> = { kaftan: kaftan as unknown as Replay };
+const REPLAYS: Record<string, Replay> = { kaftan: kaftan as unknown as Replay, 'iro-buba': iroBuba as unknown as Replay };
 
 describe('drape replays', () => {
   it('frames survive packing to whole millimetres', () => {
@@ -18,8 +19,9 @@ describe('drape replays', () => {
     expect(mid[5]).toBeCloseTo(1007);
   });
 
-  it('the recorded kaftan decodes, runs forward in time, ends settled with closed seams', () => {
-    const r = REPLAYS.kaftan;
+  it.each(Object.keys(REPLAYS))('the recorded %s decodes, runs forward in time, ends settled with closed seams', (id) => {
+    const r = REPLAYS[id];
+    expect(r.garment).toBe(id);
     const frames = decodeFrames(r);
     expect(frames).toHaveLength(r.frames.length);
     expect(r.triangles.length % 3).toBe(0);
